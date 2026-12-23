@@ -1,5 +1,11 @@
 # COMPATIBILITY
 
-*Stub — filled from actual testing only; no untested compatibility is to be claimed.*
-Targets: Windows 11, Linux, Steam Deck (LCD/OLED). Controllers: XInput, SDL, USB/Bluetooth.
-Branch B needs a working Vulkan driver; Branch C's Windows build needs AVX2 (compat build otherwise).
+Only what was actually tested.
+
+| System | State |
+|---|---|
+| Windows 11, GTX 1650 | Boots, menus, opening, dock gameplay, radar, Codec, pause, state save and load, clean exit |
+| Steam Deck | Not built yet |
+
+Not tested on Windows yet: a visible window with a real controller, the launcher's menus, speakers, a Codec
+save, and everything after the dock.

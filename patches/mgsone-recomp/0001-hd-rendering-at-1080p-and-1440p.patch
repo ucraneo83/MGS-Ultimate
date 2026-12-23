@@ -1,0 +1,16 @@
+diff --git a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+index 167898e..8e328c7 100644
+--- a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
++++ b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+@@ -373,7 +373,10 @@ bool supportsFirstLiveGeometryProfile(const RendererOptions &options) {
+   // silently fell back to native pixels even for fully precise geometry.
+   // Other scales and geometric near clipping retain their separate gates.
+   return (options.internalScale == 4 ||
+-          (games::mgs::active() && options.internalScale == 12)) &&
++          // MGS presents at 720/1080/1440/2160, i.e. 4x/6x/8x/12x.
++          (games::mgs::active() &&
++           (options.internalScale == 6 || options.internalScale == 8 ||
++            options.internalScale == 12))) &&
+          options.pgxp && !options.pgxpNearClip && options.trueDepth &&
+          (options.trueDepthMode == "hybrid" ||
+           options.trueDepthMode == "strict") &&

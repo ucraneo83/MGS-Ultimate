@@ -1,5 +1,11 @@
 # KNOWN ISSUES
 
+- **Fixed by us (patch 0001): 1080p and 1440p were not HD.** Upstream's renderer accepted only 720p and 4K and
+  silently showed original PlayStation pixels at the other two sizes offered in its menu.
+- **Opening slows down and its sound breaks up when the PC is busy** (PERFORMANCE_BASELINE.md). Not yet
+  measured on a quiet PC.
+- One upstream Python test (`test_mgs_shutdown`) fails at random: it reads a file before it is written.
+
 - **mgsone-recomp is alpha/UNTESTED:** no certified full campaign; full fights, jeep combat, and a
   continuous playthrough still need work. (Upstream, not ours.)
 - **mgs-snakes locks 60 FPS** (logic tied to frame rate); disc 2 under‑tested; Windows build needs AVX2.
