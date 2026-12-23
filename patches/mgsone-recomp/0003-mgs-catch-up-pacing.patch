@@ -1,0 +1,137 @@
+diff --git a/engine/ps1Runtime/include/runtime/vblank_scheduler.h b/engine/ps1Runtime/include/runtime/vblank_scheduler.h
+index 70d8330..bb15625 100644
+--- a/engine/ps1Runtime/include/runtime/vblank_scheduler.h
++++ b/engine/ps1Runtime/include/runtime/vblank_scheduler.h
+@@ -29,15 +29,26 @@ struct PacingCreditRebase {
+   uint64_t coalesced = 0;
+ };
+ 
++// `keepCredits` is one unless a title asks for more. MGS draws 20-30 pictures a
++// second, so a frame a little over its two- or three-VBlank budget may repay one
++// extra credit instead of losing a whole period.
+ constexpr PacingCreditRebase planPacingCreditRebase(uint64_t processed,
+-                                                    uint64_t due) {
++                                                    uint64_t due,
++                                                    uint64_t keepCredits = 1) {
+   if (due <= processed)
+     return {processed, 0};
+   const uint64_t retainedDue =
+-      processed == UINT64_MAX ? UINT64_MAX : processed + 1u;
++      processed + std::min(due - processed, std::max<uint64_t>(1, keepCredits));
+   return {retainedDue, due - retainedDue};
+ }
+ 
++// A tick whose successor is already overdue may postpone its presentation once.
++// Never twice in a row: the player always sees at least every second VBlank.
++constexpr bool postponePresentation(bool allowed, bool postponedLast,
++                                    uint64_t processed, uint64_t due) {
++  return allowed && !postponedLast && due > processed;
++}
++
+ constexpr VblankSlice planVblankSlice(uint64_t processed, uint64_t due,
+                                       uint64_t requestedLimit) {
+   if (due <= processed)
+diff --git a/engine/ps1Runtime/src/main_host.cpp b/engine/ps1Runtime/src/main_host.cpp
+index f5951e4..e07bfa4 100644
+--- a/engine/ps1Runtime/src/main_host.cpp
++++ b/engine/ps1Runtime/src/main_host.cpp
+@@ -1576,6 +1576,15 @@ int main(int argc, char *argv[]) {
+       std::clamp<uint64_t>(runtimeConfig.video.maxVblanksPerPresent, 1, 16);
+   ps1::metrics::setState("timing.vblank_slice_limit",
+                          static_cast<int64_t>(maxVblanksPerPresent));
++  // Presenting after every tick makes the game thread wait for a full picture
++  // before its next VBlank, even when nothing was drawn. For MGS, repay an
++  // overdue tick first. Each tick is still admitted only on guest demand.
++  // PS1_MGS_CATCH_UP=0 restores the former pacing for comparison.
++  const char *catchUpEnv = std::getenv("PS1_MGS_CATCH_UP");
++  const bool catchUp = mgsProfile && !diagnosticHeadless && !tas.active() &&
++                       !(catchUpEnv && std::strcmp(catchUpEnv, "0") == 0);
++  const uint64_t keepCredits = catchUp ? 2u : 1u;
++  bool presentationPostponed = false;
+   fmt::print("[VBlank] pacing slice: at most {} tick(s) per present; excess "
+              "host pulses coalesce\n",
+              maxVblanksPerPresent);
+@@ -2405,14 +2414,15 @@ int main(int argc, char *argv[]) {
+       const uint64_t scheduledBeforeRebase =
+           scheduledVblanks.load(std::memory_order_acquire);
+       const ps1::timing::PacingCreditRebase pacingRebase =
+-          ps1::timing::planPacingCreditRebase(processedVblanks,
+-                                              scheduledBeforeRebase);
++          ps1::timing::planPacingCreditRebase(
++              processedVblanks, scheduledBeforeRebase, keepCredits);
+       uint64_t coalesced = 0;
+       if (pacingRebase.coalesced != 0) {
+         const uint64_t observed = scheduledVblanks.exchange(
+             pacingRebase.retainedDue, std::memory_order_acq_rel);
+         coalesced =
+-            ps1::timing::planPacingCreditRebase(processedVblanks, observed)
++            ps1::timing::planPacingCreditRebase(processedVblanks, observed,
++                                                keepCredits)
+                 .coalesced;
+       }
+       ps1::metrics::setState("timing.vblank_host_pulses_coalesced_last",
+@@ -2427,13 +2437,14 @@ int main(int argc, char *argv[]) {
+       // the former 20 ms performance cliff without ever replaying several
+       // callbacks as guest fast-forward.
+       const ps1::timing::PacingCreditRebase idleRebase =
+-          ps1::timing::planPacingCreditRebase(processedVblanks, dueVblanks);
++          ps1::timing::planPacingCreditRebase(processedVblanks, dueVblanks,
++                                              keepCredits);
+       if (idleRebase.coalesced != 0) {
+         const uint64_t scheduledBeforeRebase = scheduledVblanks.exchange(
+             idleRebase.retainedDue, std::memory_order_acq_rel);
+         const ps1::timing::PacingCreditRebase observedRebase =
+-            ps1::timing::planPacingCreditRebase(processedVblanks,
+-                                                scheduledBeforeRebase);
++            ps1::timing::planPacingCreditRebase(
++                processedVblanks, scheduledBeforeRebase, keepCredits);
+         if (observedRebase.coalesced != 0) {
+           ps1::metrics::count("timing.vblank_host_pulses_coalesced",
+                               observedRebase.coalesced);
+@@ -2466,7 +2477,15 @@ int main(int argc, char *argv[]) {
+       running = false;
+       continue;
+     }
+-    if (guestAdvanced) {
++    if (guestAdvanced &&
++        ps1::timing::postponePresentation(
++            catchUp && !diagnosticExitAfterPresent, presentationPostponed,
++            processedVblanks,
++            scheduledVblanks.load(std::memory_order_acquire))) {
++      presentationPostponed = true;
++      ps1::metrics::count("host.present_postponed");
++    } else if (guestAdvanced) {
++      presentationPostponed = false;
+       const auto presentStart = std::chrono::steady_clock::now();
+       if (diagnosticHeadless) {
+         // Replay capture is normally configured by RendererVulkan::init(). A
+diff --git a/engine/ps1Test/runtime/test_vblank_scheduler.cpp b/engine/ps1Test/runtime/test_vblank_scheduler.cpp
+index 3b25743..bc9f14b 100644
+--- a/engine/ps1Test/runtime/test_vblank_scheduler.cpp
++++ b/engine/ps1Test/runtime/test_vblank_scheduler.cpp
+@@ -61,6 +61,25 @@ TEST(VblankSchedulerTest, IdleGameRetainsExactlyOnePendingClockCredit) {
+   EXPECT_EQ(backlog.coalesced, 6u);
+ }
+ 
++TEST(VblankSchedulerTest, KeepCreditsRepaysOnlyTheAllowedBacklog) {
++  constexpr uint64_t keepCredits = 2;
++  EXPECT_EQ(planPacingCreditRebase(100, 101, keepCredits).retainedDue, 101u);
++  EXPECT_EQ(planPacingCreditRebase(100, 101, keepCredits).coalesced, 0u);
++  EXPECT_EQ(planPacingCreditRebase(100, 107, keepCredits).retainedDue, 102u);
++  EXPECT_EQ(planPacingCreditRebase(100, 107, keepCredits).coalesced, 5u);
++  EXPECT_EQ(planPacingCreditRebase(100, 90, keepCredits).retainedDue, 100u);
++  EXPECT_EQ(planPacingCreditRebase(UINT64_MAX - 1, UINT64_MAX, keepCredits).retainedDue, UINT64_MAX);
++  EXPECT_EQ(planPacingCreditRebase(100, 107, 0).retainedDue, 101u);
++}
++
++TEST(VblankSchedulerTest, PresentationIsNeverPostponedTwiceInARow) {
++  using ps1::timing::postponePresentation;
++  EXPECT_TRUE(postponePresentation(true, false, 100, 101));
++  EXPECT_FALSE(postponePresentation(true, true, 100, 101));
++  EXPECT_FALSE(postponePresentation(true, false, 100, 100));
++  EXPECT_FALSE(postponePresentation(false, false, 100, 101));
++}
++
+ TEST(VblankSchedulerTest, IdleRebaseHandlesStaleAndMaximalCounters) {
+   const auto stale = planPacingCreditRebase(100, 90);
+   EXPECT_EQ(stale.retainedDue, 100u);

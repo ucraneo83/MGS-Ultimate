@@ -38,6 +38,6 @@ builds/ patches/ backups/   (git-ignored)                  documentation/  the d
 `CHANGELOG.md`, `KNOWN_ISSUES.md`, `BUILD_INSTRUCTIONS.md`.
 
 ## Next steps
-1. Branch B: Windows candidate 1 is built (see `documentation/PLAYING.md`); the Steam Deck version is compiling.
+1. Branch B: Windows candidate 2 and Steam Deck candidate 1 are built. Next: play-test (`documentation/PLAYING.md`).
 2. Write the Twin Snakes model reader and view its Snake beside the original.
 3. Get Twin Snakes disc 2, then build `mgs-snakes` (Branch C).

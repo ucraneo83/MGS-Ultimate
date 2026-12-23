@@ -1,0 +1,49 @@
+diff --git a/packaging/appimage/AppRun b/packaging/appimage/AppRun
+index 77fff3f..581437d 100644
+--- a/packaging/appimage/AppRun
++++ b/packaging/appimage/AppRun
+@@ -4,7 +4,15 @@ appdir="${APPDIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)}"
+ export PYTHONHOME="$appdir/usr"
+ export PYTHONNOUSERSITE=1
+ unset PYTHONPATH
+-export LD_LIBRARY_PATH="$appdir/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
++# The system's own libraries come first: its graphics driver may need newer ones
++# than ours (X11, Wayland, libstdc++). The bundled copies fill in what is missing.
++# MGS_BUNDLED_LIBS=1 tests the bundled set by putting it first.
++if [[ "${MGS_BUNDLED_LIBS:-0}" == 1 ]]; then
++  libraries="$appdir/usr/lib"
++else
++  libraries="/usr/lib/x86_64-linux-gnu:/usr/lib64:/usr/lib:$appdir/usr/lib"
++fi
++export LD_LIBRARY_PATH="$libraries${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+ export SDL_VIDEO_X11_WMCLASS=MGSRecomp
+ export SDL_VIDEO_WAYLAND_WMCLASS=io.github.mgsrecomp.MGSRecomp
+ exec "$appdir/usr/bin/python3" "$appdir/usr/share/mgs-recomp/scripts/mgs_alpha.py" "$@"
+diff --git a/scripts/package_portable.py b/scripts/package_portable.py
+index d151350..6059dc9 100644
+--- a/scripts/package_portable.py
++++ b/scripts/package_portable.py
+@@ -42,7 +42,7 @@ def needed(path):
+ 
+ 
+ def dependencies(seeds, sdk):
+-    roots=[sdk/'usr/lib/x86_64-linux-gnu',sdk/'lib/x86_64-linux-gnu',sdk/'usr/lib',sdk/'lib']
++    roots=[sdk/'usr/lib/x86_64-linux-gnu',sdk/'usr/lib/x86_64-linux-gnu/pulseaudio',sdk/'lib/x86_64-linux-gnu',sdk/'usr/lib',sdk/'lib']
+     found={};queue=list(seeds)
+     while queue:
+         p=queue.pop()
+@@ -53,6 +53,14 @@ def dependencies(seeds, sdk):
+             resolved=path.resolve()
+             if not resolved.is_relative_to(sdk):raise ValueError('SDK symlink escapes its root: '+str(path))
+             found[name]=resolved;queue.append(resolved)
++            # Current Steam Runtimes ship sdl2-compat as SDL2. It opens SDL3 with
++            # dlopen, so SDL3 never appears among the NEEDED entries.
++            if name=='libSDL2-2.0.so.0' and b'libSDL3.so.0' in resolved.read_bytes():
++                sdl3=next((r/'libSDL3.so.0' for r in roots if (r/'libSDL3.so.0').is_file()),None)
++                if sdl3 is None:raise ValueError('sdl2-compat needs libSDL3.so.0, missing from the SDK')
++                sdl3=sdl3.resolve()
++                if not sdl3.is_relative_to(sdk):raise ValueError('SDK symlink escapes its root: libSDL3.so.0')
++                found['libSDL3.so.0']=sdl3;queue.append(sdl3)
+     return found
+ 
+ 

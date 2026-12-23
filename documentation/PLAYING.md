@@ -21,8 +21,8 @@ F5 / F9 save and load a quick state.
 **Save through the Codec (140.96), as in the original.** Quick states can stop loading in a later build.
 
 ## Steam Deck
-1. In Desktop Mode, copy `MGS-Recomp-x86_64.AppImage` and the four disc files (two `.cue`, two `.bin`,
-   each pair in one folder) to the Deck.
+1. In Desktop Mode, copy `builds\steam-deck\MGS-Recomp-x86_64.AppImage` and the two folders
+   `assets-local\mgs-psx\disc1` and `disc2` (a `.cue` and a `.bin` in each, 1.4 GB together) to the Deck.
 2. Right-click the AppImage > Properties > Permissions > allow running as a program.
 3. In Steam: Add a Non-Steam Game > browse to the AppImage. In its Properties, set the launch options to
    `--big-picture`, and pick the **Gamepad** controller layout.
@@ -46,8 +46,9 @@ For any fault: where it happened, what you did just before, and a screenshot (St
 The launcher's support menu can export a diagnostics file.
 
 ## Good to know
-- Close heavy programs first. The second half of the opening is the most demanding part found so far; on a busy
-  PC it slows down and its sound breaks up.
+- The second half of the opening runs slowly and its sound may break up. Start skips it. Gameplay at the dock runs at
+  full speed.
+- Close heavy programs before playing.
 - On a GTX 1650 use 1080p. 4K is too heavy for it.
 
 ## Not confirmed to work

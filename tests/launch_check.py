@@ -51,6 +51,10 @@ def main():
     p.add_argument('--as-played', action='store_true', help='no counters or GPU timers: they cost a lot of speed')
     p.add_argument('--record-audio', action='store_true', help='write the sound to audio.raw instead of the speakers')
     p.add_argument('--no-ao', action='store_true', help='ambient occlusion off')
+    p.add_argument('--runtime', type=Path, help='another mgs-runtime.exe in the package bin folder')
+    p.add_argument('--catch-up', help='late VBlanks the game may repay (patch 0003); 0 is the old pacing')
+    p.add_argument('--visible', action='store_true', help='show the window: Windows 11 slows the timers of hidden ones')
+    p.add_argument('--env', action='append', default=[], metavar='NAME=VALUE', help='extra variable for the game')
     p.add_argument('--save-at', type=int, help='write a state at this VBlank and exit (runs without graphics)')
     p.add_argument('--load', type=Path, help='output folder of an earlier --save-at run, to start from its state')
     a = p.parse_args()
@@ -90,15 +94,20 @@ def main():
     if a.capture_every:
         env.update(PS1_VULKAN_REPLAY_READBACK='all', PS1_VULKAN_REPLAY_READBACK_INTERVAL=str(a.capture_every),
                    PS1_VULKAN_REPLAY_READBACK_DUMP_DIRECTORY=str(out / 'gpu'))
+    if a.catch_up:
+        env['PS1_MGS_CATCH_UP'] = a.catch_up
+    if a.visible:
+        env.pop('PS1_VULKAN_HIDDEN_WINDOW')
     if a.record_audio:
         env.update(SDL_AUDIODRIVER='disk', SDL_DISKAUDIOFILE=str(out / 'audio.raw'))
     if a.as_played:
         for key in ('PS1_METRICS', 'PS1_VULKAN_GPU_TIMINGS'):
             env.pop(key)
+    env.update(e.split('=', 1) for e in a.env)
     start = time.monotonic()
     with (out / 'runtime.log').open('wb') as log:
         try:
-            code = subprocess.run([str(root / 'bin/mgs-runtime.exe'), '--config', str(out / 'runtime.toml')], cwd=root,
+            code = subprocess.run([str(a.runtime.resolve() if a.runtime else root / 'bin/mgs-runtime.exe'), '--config', str(out / 'runtime.toml')], cwd=root,
                                   env=env, stdout=log, creationflags=subprocess.HIGH_PRIORITY_CLASS if a.high_priority else 0, stderr=subprocess.STDOUT, timeout=a.frames / 60 * 2 + 60).returncode
         except subprocess.TimeoutExpired:
             code = 'timeout'

@@ -82,6 +82,7 @@ def main():
     raw = C.create_string_buffer(1232 + 16)
     ctx = (C.addressof(raw) + 15) & ~15
     stack = (C.c_uint64 * 600)()
+    pair = collections.defaultdict(collections.Counter)
     leaf, incl, total = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter), collections.Counter()
     c0, t0 = {t: cpu(th[t]) for t in busy}, time.perf_counter()
     while time.perf_counter() - t0 < seconds:
@@ -99,6 +100,8 @@ def main():
                 continue
             total[t] += 1
             leaf[t][where(ip)] += 1
+            near = [where(v) for v in stack[:n.value // 8] if base <= v < base + size][:2]
+            pair[t][' <- '.join([where(ip)[:70]] + [s[:70] for s in near])] += 1
             seen = {where(ip)} | {where(v) for v in stack[:n.value // 8] if base <= v < base + size}
             incl[t].update(seen)
         time.sleep(0.004)
@@ -109,6 +112,7 @@ def main():
             continue
         print(f'\n== thread {t}: {used:.0%} of a core, {total[t]} samples')
         print('  leaf');  [print(f'   {n / total[t]:6.1%}  {s}') for s, n in leaf[t].most_common(16)]
+        print('  leaf with nearest return addresses'); [print(f'   {n / total[t]:6.1%}  {s}') for s, n in pair[t].most_common(45)]
         print('  on stack'); [print(f'   {n / total[t]:6.1%}  {s}') for s, n in incl[t].most_common(22)]
 
 

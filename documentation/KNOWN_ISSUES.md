@@ -4,10 +4,14 @@
   silently showed original PlayStation pixels at the other two sizes offered in its menu.
 - **Fixed by us (patch 0002): black launcher window.** SDL's default Direct3D 9 drawing stayed black on this PC
   (Intel UHD Graphics 27.20.100.8280). The launcher now asks for Direct3D 11.
-- **Open: the visible game window.** Started from the launcher it runs and uses the GPU, but our screen capture
-  of it is black. Hidden-window captures of the final picture are correct. Needs a look by a person.
-- **Opening slows down and its sound breaks up when the PC is busy** (PERFORMANCE_BASELINE.md). Not yet
-  measured on a quiet PC.
+- **Fixed by us (patch 0004): the AppImage crashed at start** ("Failed loading SDL3 library"). The packager left out
+  SDL3, which today's SDL2 loads while running. System libraries now come first and ours fill the gaps.
+- The game window itself is fine on Windows. Earlier black captures were of a dark part of the intro.
+- **The second half of the opening is slow**, also on a quiet PC: about 73% speed over the scene, lowest in the
+  control room. Resolution makes no difference. Cause not found: neither thread is fully busy, and the many
+  see-through sprites already use the fast route. It is not interactive. Not yet timed on a Deck.
+- Patch 0003 (catch-up pacing) gave no measurable gain in that scene. It is kept because it only acts when a tick is
+  already late; `PS1_MGS_CATCH_UP=0` switches it off.
 - One upstream Python test (`test_mgs_shutdown`) fails at random: it reads a file before it is written.
 
 - **mgsone-recomp is alpha/UNTESTED:** no certified full campaign; full fights, jeep combat, and a
