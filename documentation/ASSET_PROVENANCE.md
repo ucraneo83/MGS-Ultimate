@@ -4,25 +4,31 @@ All game assets are owner‑supplied from lawfully‑obtained copies, kept under
 (git‑ignored) and **immutable** — every modification happens on a working copy elsewhere. Record a
 SHA‑256 and source for each original here before processing it.
 
-## Owner‑stated sources (2026‑12‑23)
-- **MGS Master Collection (Steam)** — downloading to `D:\SteamLibrary`. Lawful reference copy.
-- **Twin Snakes (GameCube)** — owner dumping the 2‑disc set next. → Branch C input (`mgs-snakes`).
-- **MGS1 original PSX discs** — owner owns both **US (SLUS‑00594/00776)** and **Integral (SLPM, JP)**.
-  → Branch B uses the **US SLUS** discs (the only region `mgsone-recomp` accepts). Integral is kept as
-  reference only (no native Integral target now that Branch A is dropped).
+## Sources stated by the owner (2026-12-23)
+- MGS1 PSX discs, US and Integral: owned. Integral is reference only.
+- The Twin Snakes, 2-disc GameCube set: owned.
+- MGS Master Collection (Steam): installed at `D:\SteamLibrary\steamapps\common\MGS1`, reference.
 
-## What each branch needs (checklist)
-| Branch | Needed | Format | Have? |
-|---|---|---|---|
-| B | MGS1 US disc 1 + 2 | MODE2/2352 BIN/CUE (SLUS‑00594/00776) | US discs owned ✓ — dump pending |
-| C | Twin Snakes disc 1 (+2) | ISO/RVZ (GGSEA4/GGSPA4/GGSJA4 rev0) | dumping now |
-| B2 | TTS character models | from the TTS dump via kmy2obj | pending TTS dump |
-| C4 | MGS1 audio cues | from MGS1 disc/Master Collection | pending |
+The three archives below were supplied by the owner through their own Google Drive on 2026-12-23.
+How each image was dumped is not recorded; the Twin Snakes image inside its archive is dated 2019-11-27.
 
-## Provenance log (fill as files arrive)
+## Status
+| Branch | Needed | Have |
+|---|---|---|
+| B | MGS1 US v1.0 disc 1 + 2, exact hashes | yes, both match mgsone-recomp's required SHA-256 |
+| C | Twin Snakes disc 1, revision 0 | yes: GGSEA4, disc 1, revision 0, NKit v01 |
+| C | Twin Snakes disc 2 | **missing** |
+
+## Provenance log (SHA-256)
 ```
-# <file>  <sha256>  <source>  <date>  <notes>
+af59d9b247489d4bb4be4da30b5cdd1d236d0d2052b78dd3cd14b8656578e141  mgs-psx/disc1/Metal Gear Solid (USA) (Disc 1).bin  705,614,112
+d213ea8be0379c823d176ca3d23d59b9a3e1defe4ddf2c55d79a6753caaaba94  mgs-psx/disc2/Metal Gear Solid (USA) (Disc 2).bin  731,911,824
+e3580d6471a6930995ad633c10f96f6d41a5ee96477daeba994c5ca5ddc55870  twin-snakes/disc1/...The Twin Snakes (USA) (Disc 1).nkit.iso  1,304,332,288
+b953baece48fb410d210eefe42fc3fb918a0ba2de4fcab6790e1a3f75e104f7b  incoming: Metal Gear Solid (USA) (Disc 1).zip
+aa25db27a170c43d39e0c4e7ca17b317e6c9357116f9ab74a0ed70a62f535a53  incoming: Metal Gear Solid (USA) (Disc 2).zip
+f6af6fc1148ab7adb6066d71bf817599c127759f37cac6c70da7bfd82fba1ebe  incoming: Metal Gear Solid_ The Twin Snakes.zip.7z
 ```
+Extracted images are marked read-only. Everything derived from them goes to `assets-local/derived/`.
 
 ## Rules
 - Never commit, upload, or publish any file under `assets-local/`, `builds/`, `patches/*` outputs.

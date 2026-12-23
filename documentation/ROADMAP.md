@@ -6,7 +6,8 @@
 - [x] Create the project tree + git exclusions.
 - [x] Confirm owner's lawful source files: Master Collection (ref), Twin Snakes GC (dumping),
       MGS1 **US SLUS** + Integral PSX discs.
-- [ ] Dump SLUS (MODE2/2352 BIN/CUE) and Twin Snakes (ISO/RVZ); log provenance + checksums.
+- [x] MGS1 US discs 1 + 2 verified by SHA-256; Twin Snakes disc 1 verified (USA, revision 0).
+- [ ] Twin Snakes disc 2.
 - [ ] Install build deps (pending owner OK on WSL apt + Blender).
 
 ## Milestone B1 — MGS1 runs natively from the owner's discs
@@ -19,8 +20,8 @@
 - Confirm the `mods/` load path for later restoration work.
 
 ## Milestone B2 — HD Solid Snake prototype  *(headline deliverable)*
-- Prove the model pipeline on **Solid Snake only** first: kmy2obj → Blender retarget to KMD →
-  `mint` import → repack → load in the recomp. Confirm **R2** (mint write‑back) before scaling up.
+- Prove the model pipeline on **Solid Snake only** first: own KMY reader → Blender fit to MGS1's
+  16 parts → HD mesh override in the recomp's renderer. (Disc repacking is not possible: RESEARCH.md.)
 - Original animations + ≥1 cinematic intact; no gameplay/collision regressions; perf vs. baseline.
 
 ## Milestone C3/C4 — Restoration via existing hooks (before cinematics)

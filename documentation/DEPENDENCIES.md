@@ -14,14 +14,17 @@ Verified on this machine 2026‑12‑23. Windows 11, work drive **D:** (226 GB f
 | Steam + library | D:\SteamLibrary | Master Collection downloading here now. |
 | Adrenaline (Vita) | D:\AdrenalineRA | Was the PSX playback target — now moot (Branch A dropped). |
 
-## Missing — needed per branch
-| Tool | For | Install plan |
+## Already in WSL Ubuntu 26.04
+cmake 4.2.3, g++ 15.2.0, clang, pkg-config, git, Python 3.14.4, SDL2 2.32.10. The GTX 1650 is
+visible through `/dev/dxg`. 8 threads, about 7 GB RAM, so use `BUILD_JOBS=2` for the generated code.
+
+## Missing
+| Tool | For | Install |
 |---|---|---|
-| Ninja | B (recomp), C (recomp) | WSL: `apt install ninja-build`; Windows: winget `Ninja-build.Ninja` |
-| C++20 toolchain | B, C | **WSL:** `apt install clang lld`. **Windows (C only):** VS 2022 Build Tools + clang‑cl. |
-| SDL (2.26+ for B, 3 for C), Vulkan dev, glslc | B (and C on Linux) | WSL apt packages per each README. |
-| Blender | B HD‑model pipeline | winget `BlenderFoundation.Blender` (install to D:). CLI + Python scripting. |
-| libzstd + Python | C disc tooling (`rvz.py`) | WSL apt / `py -m pip`. |
+| ninja-build, libvulkan-dev, glslc (+ libshaderc1) | B | WSL apt: 4 packages, simulated OK, nothing removed or upgraded |
+| lld, SDL3 dev, libzstd dev | C in WSL | WSL apt |
+| VS 2022 Build Tools + clang-cl + Ninja | C on Windows (alternative) | large install, mostly on C: |
+| Blender | B2 | winget or portable zip on D: |
 
 ## Recommended build homes
 - **Branch B (`mgsone-recomp`)** → build in **WSL Ubuntu** (Linux is its primary path; Windows

@@ -10,15 +10,14 @@ uploaded, or published (see `.gitignore` and `documentation/ASSET_PROVENANCE.md`
 Environment and the seven candidate projects have been **independently verified** (see
 `documentation/RESEARCH.md`). The project tree exists. **Branch A (PSX) is dropped** at the owner's
 direction; work is focused on **Branch B (Native HD)** and **Branch C (Twin Snakes Faithful)**.
-Lawful sources are confirmed: Master Collection (reference), Twin Snakes GameCube (being dumped),
-and MGS1 **US SLUS** + Integral PSX discs. Remaining Phase 0 work: dump SLUS + TTS and install build
-deps. See `documentation/ASSET_PROVENANCE.md`.
+Lawful sources are confirmed: Master Collection (reference), Twin Snakes GameCube disc 1,
+and MGS1 **US SLUS** + Integral PSX discs. MGS1 discs and Twin Snakes disc 1 are verified; disc 2 is missing. See `documentation/ASSET_PROVENANCE.md`.
 
 ## The three independent branches
 
 | Branch | Goal | Verified foundation | Maturity |
 |---|---|---|---|
-| **B — Native HD** | Native PC MGS1 at 60 FPS, HD models, original logic | `mgsone-recomp` (static MIPS→native + Vulkan, US SLUS); `mint` + `kmy2obj` for HD models | **Alpha / untested** |
+| **B — Native HD** | Native PC MGS1 at 60 FPS, HD models, original logic | `mgsone-recomp` (static MIPS→native + Vulkan, US SLUS); HD models via a renderer override | **Alpha / untested** |
 | **C — Twin Snakes Faithful** | Restore 1998 direction to Twin Snakes | `mgs-snakes` (TTS→PC recomp); `mgs_compilation_tools` (MGS1 demo/gcl refs) | **Vehicle ready; cinematic tool must be built** |
 | ~~A — PSX Enhanced~~ | ~~dropped 2026‑12‑23~~ | — | **Out of scope** |
 
@@ -38,9 +37,7 @@ builds/ patches/ backups/   (git-ignored)                  documentation/  the d
 `ASSET_FORMATS.md`, `PERFORMANCE_BASELINE.md`, `COMPATIBILITY.md`, `TEST_PLAN.md`,
 `CHANGELOG.md`, `KNOWN_ISSUES.md`, `BUILD_INSTRUCTIONS.md`.
 
-## Next steps (Milestone 0 → B1/C1)
-1. Dump **MGS1 US SLUS** → MODE2/2352 BIN/CUE (Branch B input); dump **Twin Snakes** → ISO/RVZ
-   (Branch C input). Log SHA‑256 + provenance.
-2. Install build deps (WSL apt + Blender) — pending owner OK.
-3. Run prebuilt `mgsone-recomp` and `mgs-snakes` against the dumps to validate the assets, then build
-   from source. (Prebuilt binaries are third‑party executables — owner OK required before download/run.)
+## Next steps
+1. Install 4 WSL packages and build `mgsone-recomp` from source (Branch B).
+2. Write the Twin Snakes model reader and view its Snake beside the original.
+3. Get Twin Snakes disc 2, then build `mgs-snakes` (Branch C).

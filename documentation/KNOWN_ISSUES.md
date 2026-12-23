@@ -5,5 +5,6 @@
 - **mgs-snakes locks 60 FPS** (logic tied to frame rate); disc 2 under‑tested; Windows build needs AVX2.
 - **Branch C cinematic editing has no existing tool** — the TTS cutscene data format is not publicly
   reverse‑engineered. This is the project's biggest unknown.
-- **R2 unconfirmed:** `mint` GLTF→KMD write‑back not yet proven to load in‑engine.
+- **mgsone-recomp rejects modified discs**, so HD models need a renderer-side override (not built yet).
+- Twin Snakes disc 2 is missing.
 - Licenses absent on `kmy2obj` and `mgs_compilation_tools`; treat as read‑only reference until clarified.

@@ -88,11 +88,49 @@ is dropped. PSX‑only tools are retained below for reference where they still i
   via "Ketchup"** (PPF3/IPS/BPS/xdelta, Squirrel scripts, asset overlays). Relevant only as a possible
   way to read/patch the Master Collection's MGS1 data if we ever need it as a reference source.
 
+## Findings from reading the cloned source (2026-12-23)
+
+### mgsone-recomp: discs must be byte-exact
+`scripts/mgs_alpha.py` compares each track with a fixed SHA-256 and rejects anything else, so
+**modified discs cannot be imported**. Repacking a new KMD into STAGE.DIR (the original
+kmy2obj -> Blender -> mint -> repack plan) is therefore a dead end for Branch B as designed.
+
+### mgsone-recomp: where an HD model can attach
+- Character geometry is drawn from a Vulkan asset cache (`assets.mgsc`, built from the discs), not
+  from PSX packets. Bone poses are rebuilt in floating point (`mgs_pose.cpp`).
+- `prepareFullSourceMeshes` (`engine/ps1Runtime/src/games/mgs_mesh_replay.cpp`) walks every
+  instance with its asset index and one entry per body part.
+- The cache itself cannot simply be edited: identity checks compare topology, normals, UVs and
+  positions with what the game has in memory, and a mismatch disables the replacement.
+- **Proposed design (not built yet):** leave the original asset as the identity key and add a
+  renderer-side override table, asset -> HD mesh, drawn with the same per-part matrices. The game
+  logic, collision and animation never see the HD mesh.
+
+### mint
+- **R2 answered in source, not yet tested:** `mint kmd encode` does write KMD from `.glb`, using an
+  existing KMD as template. The bone count must match.
+- Limit: **255 vertices per body part** (`KmdImporter.MAX_OBJ_VERTS`), from KMD's `u8` indices.
+- For Branch B it is now mainly useful for `kmd decode` (KMD -> glTF reference rig for Blender).
+
+### kmy2obj
+- Reads positions, normals, UVs and strips only. It **drops bones, part hierarchy, materials and
+  textures**, and finds the end of the mesh table heuristically. Targets .NET Framework 4.5.2.
+- A KMY reader of our own, keeping parts and materials, is needed for B2.
+
+### Verified on the owner's discs
+- **MGS1:** the asset cache builds with 0 errors; 19,340 assets, 6,695 model parts and 18,481 textures,
+  equal to the project's documented counts. Gameplay Snake is asset 1974 (stage `init`): 16 parts,
+  341 faces, 67 vertices in the largest part. Rendered with `shared/model-validator/render_kmd.py`.
+- **Twin Snakes:** `stage.dat` unpacks with `shared/asset-converter/tts_extract.py` (layout from
+  mgs-snakes' `character_swap.cpp`, MIT). Snake is group `r_sna`, model `0AF7A622`, textures
+  `13413AA8`: header gives 21 bones, 23 meshes and 1,677 vertex positions.
+- Skeletons differ: **21 bones in Twin Snakes against 16 parts in MGS1**, so a bone mapping is needed.
+  Cutscene models have 53 bones (stated in mgs-snakes, not checked).
+- Twin Snakes streams its cutscenes from one `demo.dat` (493,955,072 bytes). This is where R3 starts.
+
 ## Open research items
-- **R1 — Branch B input:** Can the US retail **SLUS‑00594/00776 MODE2/2352** images be extracted from
-  the Master Collection install in a form mgsone-recomp accepts? If not, Branch B needs the actual
-  US PSX discs. *Verify; do not assume.*
-- **R2 — mint write‑back:** confirm GLTF→KMD actually produces a loadable KMD + repacked archive.
-- **R3 — TTS cutscene format:** camera/event/animation data for TTS cutscenes is not publicly
-  reverse‑engineered (community has only partial KMY/MAR notes). This is Branch C's core unknown.
-- **R4 — licenses:** `kmy2obj`, `mgs_compilation_tools` show no license; `mgs_reversing` none on page.
+- **R1 - closed.** Both US discs match the required hashes (ASSET_PROVENANCE.md).
+- **R2 - partly closed.** See mint above.
+- **R3 - Twin Snakes cutscene format:** still unknown; Branch C's core risk.
+- **R4 - licenses:** `kmy2obj` and `mgs_compilation_tools` show none. Reference only.
+- **R5 - Twin Snakes model structure:** located and unpacked; bones, strips and materials still to be decoded.

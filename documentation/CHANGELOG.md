@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-23 - Assets verified
+- MGS1 US discs and Twin Snakes disc 1 verified and logged.
+- Added `list_characters.py`, `render_kmd.py`, `gc_list.py`, `tts_extract.py`.
+- Replaced the disc-repack plan for HD models with a renderer-side override; corrected the WSL tool list.
+
 ## 2026‑12‑23 — Phase 0
 - Verified all seven candidate repos against their live GitHub pages (RESEARCH.md).
 - Captured dev‑environment baseline (DEPENDENCIES.md).

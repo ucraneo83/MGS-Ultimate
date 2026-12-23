@@ -20,18 +20,17 @@ Grounded in verified repo state (see RESEARCH.md). PSX/Branch A components remov
   working cinematic; perf captured vs. a reference run.
 
 ### B2 · HD character model integration
-- **Verified foundation:** `mint` (GLTF→KMD + DAR/DIR/STG repack, MGS1, MIT) = import side;
-  `kmy2obj` (TTS KMY→OBJ, hacky, export‑only) = TTS geometry out; Blender for retarget.
-- **Required work:** TTS model export → Blender cleanup + retarget to MGS1 **KMD rigid‑segment
-  hierarchy** (not weighted skinning) → mint import → repack → load in recomp; UV + texture rework;
-  keep animation bindings intact.
-- **Dependencies:** Blender (not installed), `mint`/`kmy2obj` builds (.NET), TTS dump (incoming),
-  **R2** (confirm mint write‑back actually loads).
-- **Known limits:** kmy2obj "kinda hacky"; KMY triangle format only partially RE'd publicly; KMD
-  segmentation constrains proportions/animation; recomp renders KMD within its own path.
+- **Verified foundation:** the recomp draws characters from its own Vulkan cache with one matrix per
+  body part, so a renderer-side mesh override is possible in principle (RESEARCH.md).
+- **Not viable:** repacking a modified KMD into the disc. The importer requires byte-exact discs.
+- **Required work:** own KMY reader (parts + materials) -> Blender fit to MGS1's rigid parts -> HD mesh
+  file -> override table and draw path in the recomp's renderer.
+- **Known limits:** kmy2obj drops bones and materials; rigid parts show seams at the joints unless
+  blended; the override is new C++/shader work in an alpha codebase.
+- **Benefit over the old plan:** no 255-vertex or PSX memory limits; game logic is untouched.
 - **Risk:** High. **Effort:** High.
-- **Acceptance:** Solid Snake replaced in‑recomp; original animations intact; ≥1 cinematic intact;
-  no gameplay/collision regressions.
+- **Acceptance:** Solid Snake replaced in the recomp; original animations intact; at least one
+  cinematic intact; no gameplay/collision change.
 
 ### B3 · 60 FPS rendering & timing
 - **Verified foundation:** recomp has opt‑in experimental 60 FPS interpolation (dev env var),
