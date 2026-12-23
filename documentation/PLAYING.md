@@ -1,7 +1,7 @@
 # PLAYING
 
-Metal Gear Solid (1998, USA v1.0) running natively through `mgsone-recomp`. This is the unmodified
-upstream alpha plus one fix of ours (HD at 1080p and 1440p). No HD models yet.
+Metal Gear Solid (1998, USA v1.0) running natively through `mgsone-recomp`. This is the
+upstream alpha plus our fixes and an optional HD Snake.
 
 ## This PC
 Start `builds\windows\MGS-Recomp\MGSRecomp.exe` and choose **PLAY**. The discs are already imported
@@ -20,6 +20,15 @@ F5 / F9 save and load a quick state.
 
 **Save through the Codec (140.96), as in the original.** Quick states can stop loading in a later build.
 
+## HD Snake
+The Twin Snakes model of Snake inside the original game. Switch it with the **HD Snake** box in the launcher settings
+(it shows only when the model file is there) and press **Save settings**; it applies at the next start.
+
+- He wears the original diving hood at the dock on purpose: HD Snake appears when he takes it off in the lift.
+- Stealth camouflage and thermal goggles show the original Snake.
+- This PC already has the file. On the Deck, put `builds\steam-deck\snake.mgshd` in the same folder as the
+  AppImage and keep its name. It is game data from your own disc: do not share it.
+
 ## Steam Deck
 1. In Desktop Mode, copy `builds\steam-deck\MGS-Recomp-x86_64.AppImage` and the two folders
    `assets-local\mgs-psx\disc1` and `disc2` (a `.cue` and a `.bin` in each, 1.4 GB together) to the Deck.
@@ -37,6 +46,7 @@ Upstream has never tested on a real Deck, so each answer is new information.
 - [ ] Both discs import.
 - [ ] The opening plays with sound, and speech matches the picture.
 - [ ] Snake moves with the D-pad and the stick, and the camera follows.
+- [ ] HD Snake: he changes in the lift, and his arms, hands and gun look right.
 - [ ] Speed feels right outdoors at the heliport. Note the FPS from the Steam overlay.
 - [ ] The Codec opens and its text is readable.
 - [ ] A Codec save survives closing and reopening the game.

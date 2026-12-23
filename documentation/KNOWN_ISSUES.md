@@ -25,6 +25,10 @@
 - **mgs-snakes locks 60 FPS** (logic tied to frame rate); disc 2 under‑tested; Windows build needs AVX2.
 - **Branch C cinematic editing has no existing tool** — the TTS cutscene data format is not publicly
   reverse‑engineered. This is the project's biggest unknown.
-- **mgsone-recomp rejects modified discs**, so HD models need a renderer-side override (not built yet).
+- **HD Snake, known limits:** checked at the dock (test only), in the lift films and at the heliport (run, crouch, crawl).
+  Not checked: every weapon in his hand, first-person view, ladders, ropes, water, stages `s10a`/`s10ar` (a slightly
+  different original model there, so he shows as the original).
+- HD Snake's face does not move. The original head is also one rigid piece, so there is no motion to follow.
+- See-through effects inside his own depth range (breath, smoke touching him) can be hidden behind the HD body.
 - Twin Snakes disc 2 is missing.
 - Licenses absent on `kmy2obj` and `mgs_compilation_tools`; treat as read‑only reference until clarified.

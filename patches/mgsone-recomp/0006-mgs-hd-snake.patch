@@ -1,0 +1,1095 @@
+diff --git a/engine/ps1Runtime/CMakeLists.txt b/engine/ps1Runtime/CMakeLists.txt
+index 3de6d6e..8b9eadd 100644
+--- a/engine/ps1Runtime/CMakeLists.txt
++++ b/engine/ps1Runtime/CMakeLists.txt
+@@ -218,6 +218,7 @@ add_library(ps1Runtime_lib STATIC
+     src/games/mgs_scene.cpp
+     src/games/mgs_frame_interpolation.cpp
+     src/games/mgs_pose.cpp
++    src/games/mgs_hd_model.cpp
+     src/games/mgs_mesh_replay.cpp
+     src/games/mgs_source_material.cpp
+     src/memory_access.cpp
+diff --git a/engine/ps1Runtime/include/runtime/games/mgs_asset_cache.h b/engine/ps1Runtime/include/runtime/games/mgs_asset_cache.h
+index a2b0b40..0b5d44a 100644
+--- a/engine/ps1Runtime/include/runtime/games/mgs_asset_cache.h
++++ b/engine/ps1Runtime/include/runtime/games/mgs_asset_cache.h
+@@ -44,6 +44,9 @@ public:
+   uint32_t word(Section s, uint32_t row, uint32_t word) const;
+   std::array<uint8_t, 32> sourceHash(uint32_t asset) const;
+   std::optional<SourceModelView> sourceModel(uint32_t model) const;
++  // Adds host-made data after the validated sections, before the upload.
++  // Returns its byte offset. No section describes or depends on it.
++  uint32_t append(std::span<const uint8_t> extra);
+ 
+ private:
+   std::array<AssetSection, Count> sections_{};
+diff --git a/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h b/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
+new file mode 100644
+index 0000000..8a3096d
+--- /dev/null
++++ b/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
+@@ -0,0 +1,24 @@
++#pragma once
++#include "runtime/games/mgs_scene.h"
++#include "runtime/gpu/modern_replay.h"
++#include <memory>
++#include <vector>
++
++namespace ps1::games::mgs {
++// Optional replacement body for one original character, made locally from the
++// player's own discs. It follows the live joints of the original model and is
++// presentation only: guest RAM, packets and collision never see it.
++//
++// PS1_MGS_HD_SNAKE=<file> names the model. Its pixels are appended to the
++// asset storage, so call this before that storage is uploaded.
++void loadHdModel(AssetCache &cache);
++bool hasHdModel(uint32_t asset);
++// One batch per texture in eye space, or nothing if the pose is unusable.
++// `texture` receives the storage binding of each batch.
++struct HdDraw {
++  std::shared_ptr<const gpu::replay::HdMeshBatch> batch;
++  std::array<uint32_t, 4> texture{};
++};
++std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
++                                const SceneInstance &instance);
++} // namespace ps1::games::mgs
+diff --git a/engine/ps1Runtime/include/runtime/games/mgs_mesh_replay.h b/engine/ps1Runtime/include/runtime/games/mgs_mesh_replay.h
+index dea204b..136a8e4 100644
+--- a/engine/ps1Runtime/include/runtime/games/mgs_mesh_replay.h
++++ b/engine/ps1Runtime/include/runtime/games/mgs_mesh_replay.h
+@@ -29,6 +29,7 @@ struct SceneRecoveryReplay {
+   struct Mesh {
+     gpu::replay::DrawPacket draw;
+     bool visible = true, attempted = false, accepted = false;
++    bool replaced = false; // an HD body stands in for this face
+   };
+   // All native subdivision children share one original face. Publish that
+   // face once at the first child, preserving its place among scene effects.
+diff --git a/engine/ps1Runtime/include/runtime/gpu/modern_replay.h b/engine/ps1Runtime/include/runtime/gpu/modern_replay.h
+index 5b472b0..59604b7 100644
+--- a/engine/ps1Runtime/include/runtime/gpu/modern_replay.h
++++ b/engine/ps1Runtime/include/runtime/gpu/modern_replay.h
+@@ -507,7 +507,13 @@ struct OriginalMeshLighting {
+   std::vector<OriginalPointLight> pointLights;
+   bool operator==(const OriginalMeshLighting &) const = default;
+ };
++// A whole posed host-side body which one source face carries into the frame:
++// eye x/y/z, u/v, world normal. Three entries make a triangle.
++struct HdMeshBatch {
++  std::vector<std::array<float, 8>> vertices;
++};
+ struct OriginalMeshGeometry {
++  std::shared_ptr<const HdMeshBatch> hd;
+   // Producer-owned identity and camera witness. Never inferred from draw
+   // order, packet allocations or screen position; not part of the GPU ABI.
+   std::array<uint64_t, 4> temporalIdentity{};
+diff --git a/engine/ps1Runtime/include/runtime/gpu/modern_replay_vulkan_bake.h b/engine/ps1Runtime/include/runtime/gpu/modern_replay_vulkan_bake.h
+index d224358..ca91493 100644
+--- a/engine/ps1Runtime/include/runtime/gpu/modern_replay_vulkan_bake.h
++++ b/engine/ps1Runtime/include/runtime/gpu/modern_replay_vulkan_bake.h
+@@ -296,6 +296,8 @@ struct VulkanReplayBakedDraw {
+   PacketRoute route = PacketRoute::Projected3D;
+   bool sourceRecovery = false;
+   bool sourceTopology = false;
++  // Carries a whole HD body: its audit owners describe the carrier face only.
++  bool hdBody = false;
+   VulkanReplayDrawDepthPath depthPath =
+       VulkanReplayDrawDepthPath::LessEqualWrite;
+   VulkanReplayFeedbackPlaneMask feedbackPlanes = 0;
+diff --git a/engine/ps1Runtime/shaders/games/mgs_original_mesh.glsl b/engine/ps1Runtime/shaders/games/mgs_original_mesh.glsl
+index 447f904..f368a79 100644
+--- a/engine/ps1Runtime/shaders/games/mgs_original_mesh.glsl
++++ b/engine/ps1Runtime/shaders/games/mgs_original_mesh.glsl
+@@ -27,13 +27,18 @@ vec3 mgs_eye(uint lane) {
+     if (weights[k] != 0.0) eye += weights[k] * mgs_corner_eye(k);
+   return eye;
+ }
++// Mode 0.5: a posed HD body. Its vertices already hold eye x/y/z.
++bool mgs_hd_body() { return u_draw.mgs_projection.w == 0.5; }
++vec3 mgs_vertex_eye(vec2 xy, float w) {
++  return mgs_hd_body() ? vec3(xy,w) : mgs_eye(uint(xy.x));
++}
+ vec3 mgs_original_position(vec2 fallback_xy, float fallback_w) {
+   if (u_draw.mgs_projection.w == 0.0) return vec3(fallback_xy,fallback_w);
+-  vec3 eye = mgs_eye(uint(fallback_xy.x));
++  vec3 eye = mgs_vertex_eye(fallback_xy,fallback_w);
+   return vec3(eye.xy*(u_draw.mgs_projection.x/max(1.0,eye.z))+u_draw.mgs_projection.yz,eye.z);
+ }
+-vec4 mgs_original_clip(uint lane) {
+-  vec3 eye = mgs_eye(lane);
++vec4 mgs_original_clip(vec2 xy, float w) {
++  vec3 eye = mgs_vertex_eye(xy,w);
+   vec2 clip_xy = eye.xy * u_draw.mgs_projection.x * u_draw.position_scale_bias.xy +
+       eye.z * (u_draw.mgs_projection.yz * u_draw.position_scale_bias.xy + u_draw.position_scale_bias.zw);
+   // Vulkan clips against 0 <= Z <= W. This linear homogeneous plane preserves
+diff --git a/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl b/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
+index a5905f2..dda51db 100644
+--- a/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
++++ b/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
+@@ -43,6 +43,34 @@ bool mgs_original_texel(uvec2 uv, out uint texel) {
+   return true;
+ }
+ 
++// HD body: RGBA8 with a full mip chain, repeated and filtered linearly.
++// mgs_texture_data = byte offset, levels, width, height of the largest level.
++vec4 mgs_hd_level(vec2 uv, uint level) {
++  uint offset=u_draw.mgs_texture_data.x/4u;
++  uvec2 size=u_draw.mgs_texture_data.zw;
++  for(uint i=0u;i<level;++i) { offset+=size.x*size.y; size=max(size/2u,uvec2(1u)); }
++  vec2 at=uv*vec2(size)-0.5, base=floor(at), f=at-base;
++  vec4 sum=vec4(0);
++  for(int y=0;y<2;++y) for(int x=0;x<2;++x) {
++    ivec2 p=ivec2(mod(base+vec2(x,y),vec2(size)));
++    vec4 texel=unpackUnorm4x8(u_mgs.words[offset+uint(p.y)*size.x+uint(p.x)]);
++    sum+=texel*(x==0 ? 1.0-f.x : f.x)*(y==0 ? 1.0-f.y : f.y);
++  }
++  return sum;
++}
++bool mgs_hd_texel(vec2 uv, out vec4 texel) {
++  texel=vec4(0);
++  if(u_draw.mgs_texture_origin.z!=4) return false;
++  vec2 size=vec2(u_draw.mgs_texture_data.zw);
++  vec2 dx=dFdx(uv)*size, dy=dFdy(uv)*size;
++  float lod=clamp(0.5*log2(max(max(dot(dx,dx),dot(dy,dy)),1e-8)),0.0,
++                  float(u_draw.mgs_texture_data.y-1u));
++  uint low=uint(lod);
++  texel=mgs_hd_level(uv,low);
++  if(fract(lod)>0.0) texel=mix(texel,mgs_hd_level(uv,low+1u),fract(lod));
++  return true;
++}
++
+ // Continuous reconstruction of authored effect artwork, in RGB8. Filtering
+ // includes transparent black in premultiplied color, avoiding bright fringes.
+ bool mgs_original_filtered(vec2 uv, out vec4 sampleColor, out bool stp) {
+diff --git a/engine/ps1Runtime/shaders/replay_opaque_textured.frag b/engine/ps1Runtime/shaders/replay_opaque_textured.frag
+index 5cab483..6e424be 100644
+--- a/engine/ps1Runtime/shaders/replay_opaque_textured.frag
++++ b/engine/ps1Runtime/shaders/replay_opaque_textured.frag
+@@ -117,7 +117,13 @@ uvec3 shadeColor() {
+ void main() {
+   uvec3 color;
+   bool sourceStp, visible;
+-  if (mgs_surface_texel(v_uv, v_color_255, color, sourceStp, visible) ||
++  vec4 hd;
++  if (mgs_hd_texel(v_uv, hd)) {
++    if (hd.a < 0.5) discard;
++    sourceStp = false;
++    color = uvec3(round(clamp(hd.rgb * 255.0 * mgs_lighting(v_color_255) / 128.0,
++                              vec3(0.0), vec3(255.0))));
++  } else if (mgs_surface_texel(v_uv, v_color_255, color, sourceStp, visible) ||
+       mgs_screen_texel(v_uv, v_color_255, color, sourceStp, visible)) {
+     if (!visible) discard;
+   } else {
+diff --git a/engine/ps1Runtime/shaders/replay_precise.vert b/engine/ps1Runtime/shaders/replay_precise.vert
+index da7f3cc..fbddda9 100644
+--- a/engine/ps1Runtime/shaders/replay_precise.vert
++++ b/engine/ps1Runtime/shaders/replay_precise.vert
+@@ -123,11 +123,13 @@ void main() {
+                          uintBitsToFloat(u_presentation.occlusion_bias_bits)), w);
+ 
+   if (u_draw.mgs_projection.w != 0.0)
+-    gl_Position = mgs_original_clip(uint(a_position_native.x));
++    gl_Position = mgs_original_clip(a_position_native, a_projective_w);
+ 
+   v_mgs_world_normal = vec3(0.0);
+   v_mgs_world_position = vec3(0.0);
+-  if (u_draw.mgs_projection.w != 0.0) {
++  if (mgs_hd_body()) {
++    v_mgs_world_normal = a_color_255;
++  } else if (u_draw.mgs_projection.w != 0.0) {
+     const vec4 weights = u_draw.mgs_weights[uint(a_position_native.x)];
+     for (uint k = 0u; k < 4u; ++k) {
+       v_mgs_world_normal += weights[k] * u_draw.mgs_normals[k].xyz;
+@@ -135,5 +137,5 @@ void main() {
+     }
+   }
+   v_uv = a_uv;
+-  v_color_255 = a_color_255;
++  v_color_255 = mgs_hd_body() ? vec3(128.0) : a_color_255;
+ }
+diff --git a/engine/ps1Runtime/shaders/replay_visibility_precise.vert b/engine/ps1Runtime/shaders/replay_visibility_precise.vert
+index 592784b..99f516e 100644
+--- a/engine/ps1Runtime/shaders/replay_visibility_precise.vert
++++ b/engine/ps1Runtime/shaders/replay_visibility_precise.vert
+@@ -74,7 +74,7 @@ void main() {
+                                   : u_draw.depth_scale_bias.x,
+                         raw_depth ? 0.0 : u_draw.depth_scale_bias.y, 0.0, 1.0);
+   if (u_draw.mgs_projection.w != 0.0)
+-    gl_Position = mgs_original_clip(uint(a_position_native.x)) * multiplier;
++    gl_Position = mgs_original_clip(a_position_native, a_projective_w) * multiplier;
+ 
+   v_uv = a_uv;
+   v_color_255 = a_color_255;
+diff --git a/engine/ps1Runtime/src/frontend.cpp b/engine/ps1Runtime/src/frontend.cpp
+index a06ac93..6ff610b 100644
+--- a/engine/ps1Runtime/src/frontend.cpp
++++ b/engine/ps1Runtime/src/frontend.cpp
+@@ -51,6 +51,7 @@ int main(int argc, char **argv) {
+   bool running=true, busy=false, hidden=false, waiting=false, focus=true;
+   bool fullscreen=false, vsync=false, mute=false, fast=true;
+   bool ambientOcclusion=true;
++  bool hdSnake=true, hdSnakeAvailable=false;
+   int resolution=3, volume=100, choosing=0;
+   constexpr int heights[]{720,1080,1440,2160};
+   const char *labels[]{"720p (Deck)","1080p","1440p","2160p / 4K"};
+@@ -112,6 +113,8 @@ int main(int argc, char **argv) {
+           fullscreen=toml::find<bool>(state,"fullscreen"); vsync=toml::find<bool>(state,"vsync");
+           mute=toml::find<bool>(state,"mute"); fast=toml::find<bool>(state,"fast_loading");
+           ambientOcclusion=toml::find_or<bool>(state,"ambient_occlusion",true);
++          hdSnake=toml::find_or<bool>(state,"hd_snake",true);
++          hdSnakeAvailable=toml::find_or<bool>(state,"hd_snake_available",false);
+           volume=toml::find<int>(state,"volume");
+           const int height=toml::find<int>(state,"presentation_height");
+           for (int i=0;i<4;++i) if (height==heights[i]) resolution=i;
+@@ -194,11 +197,13 @@ int main(int argc, char **argv) {
+         ImGui::Checkbox("Fullscreen",&fullscreen); ImGui::SameLine(); ImGui::Checkbox("VSync",&vsync);
+         ImGui::Checkbox("Fast loading",&fast); ImGui::SameLine(); ImGui::Checkbox("Mute",&mute);
+         ImGui::Checkbox("Ambient occlusion",&ambientOcclusion);
++        if (hdSnakeAvailable) { ImGui::SameLine(); ImGui::Checkbox("HD Snake",&hdSnake); }
+         ImGui::SliderInt("Volume",&volume,0,100);
+         if (ImGui::Button("Save settings",ImVec2(-1,42))) {
+           auto v=action("settings"); v["presentation_height"]=heights[resolution];
+           v["fullscreen"]=fullscreen; v["vsync"]=vsync; v["fast_loading"]=fast;
+           v["ambient_occlusion"]=ambientOcclusion;
++          v["hd_snake"]=hdSnake;
+           v["mute"]=mute; v["volume"]=volume; send(v);
+         }
+       }
+diff --git a/engine/ps1Runtime/src/games/mgs_asset_cache.cpp b/engine/ps1Runtime/src/games/mgs_asset_cache.cpp
+index b800a5f..a127e74 100644
+--- a/engine/ps1Runtime/src/games/mgs_asset_cache.cpp
++++ b/engine/ps1Runtime/src/games/mgs_asset_cache.cpp
+@@ -41,6 +41,15 @@ AssetCache AssetCache::load(const std::filesystem::path &path) {
+   check(bool(f.read(reinterpret_cast<char *>(bytes.data()), bytes.size())), "short read");
+   return decode(std::move(bytes));
+ }
++uint32_t AssetCache::append(std::span<const uint8_t> extra) {
++  bytes_.resize((bytes_.size() + 15) / 16 * 16);
++  const size_t offset = bytes_.size();
++  // Shaders address storage by signed-safe 31-bit byte offsets.
++  check(offset + extra.size() < 0x7ffffff0u, "too much appended data");
++  bytes_.insert(bytes_.end(), extra.begin(), extra.end());
++  bytes_.resize((bytes_.size() + 15) / 16 * 16);
++  return uint32_t(offset);
++}
+ AssetCache AssetCache::decode(std::vector<uint8_t> bytes) {
+   check(bytes.size() >= 128, "short header");
+   const bool sourceOnly = std::memcmp(bytes.data(), "MGSAC003", 8) == 0;
+diff --git a/engine/ps1Runtime/src/games/mgs_hd_model.cpp b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
+new file mode 100644
+index 0000000..a972269
+--- /dev/null
++++ b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
+@@ -0,0 +1,211 @@
++#include "runtime/games/mgs_hd_model.h"
++#include <algorithm>
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <fstream>
++
++namespace ps1::games::mgs {
++namespace {
++#pragma pack(push, 1)
++struct FileHeader {
++  char magic[8];
++  uint32_t asset, parts, vertices, triangles, textures, bytes;
++};
++struct FileVertex {
++  int16_t position[4]; // rest pose x 16
++  float uv[2];
++  int8_t normal[4]; // inward, like the original normals
++  uint8_t part[4], weight[4];
++};
++struct FileTriangle {
++  uint32_t vertex[3], texture;
++};
++struct FileTexture {
++  uint32_t width, height, offset, cutout;
++};
++#pragma pack(pop)
++struct Model {
++  uint32_t asset = ~0u;
++  std::vector<std::array<float, 3>> joints;
++  std::vector<FileVertex> vertices;
++  std::vector<std::vector<std::array<uint32_t, 3>>> triangles; // per texture
++  std::vector<std::array<uint32_t, 4>> textures; // byte, levels, width, height
++};
++Model model;
++
++template <typename T>
++bool take(std::vector<T> &out, uint64_t count, const std::vector<uint8_t> &in,
++          size_t &at) {
++  if (count > (in.size() - at) / sizeof(T))
++    return false;
++  out.resize(count);
++  std::memcpy(out.data(), in.data() + at, count * sizeof(T));
++  at += count * sizeof(T);
++  return true;
++}
++// Colour is averaged by coverage, so cut-out edges do not turn dark.
++std::vector<uint8_t> halve(const std::vector<uint8_t> &from, uint32_t w,
++                           uint32_t h, uint32_t nw, uint32_t nh) {
++  std::vector<uint8_t> out(size_t(nw) * nh * 4);
++  for (uint32_t y = 0; y < nh; ++y)
++    for (uint32_t x = 0; x < nw; ++x) {
++      uint32_t sum[4]{}, alpha = 0;
++      for (uint32_t k = 0; k < 4; ++k) {
++        const uint32_t sx = std::min(w - 1, x * 2 + (k & 1)),
++                       sy = std::min(h - 1, y * 2 + (k >> 1));
++        const uint8_t *p = from.data() + (size_t(sy) * w + sx) * 4;
++        for (uint32_t c = 0; c < 3; ++c)
++          sum[c] += p[c] * (p[3] + 1u);
++        alpha += p[3];
++      }
++      uint8_t *q = out.data() + (size_t(y) * nw + x) * 4;
++      for (uint32_t c = 0; c < 3; ++c)
++        q[c] = uint8_t(sum[c] / (alpha + 4u));
++      q[3] = uint8_t(alpha / 4u);
++    }
++  return out;
++}
++bool parse(const std::vector<uint8_t> &file, AssetCache &cache) {
++  FileHeader head;
++  if (file.size() < sizeof(head))
++    return false;
++  std::memcpy(&head, file.data(), sizeof(head));
++  if (std::memcmp(head.magic, "MGSHD001", 8) != 0 ||
++      head.bytes != file.size() - sizeof(head) || head.parts == 0 ||
++      head.parts > 64 || head.textures == 0 || head.textures > 64 ||
++      head.asset >= cache.section(AssetCache::Assets).count)
++    return false;
++  Model next;
++  size_t at = sizeof(head);
++  std::vector<FileTriangle> triangles;
++  std::vector<FileTexture> textures;
++  if (!take(next.joints, head.parts, file, at) ||
++      !take(next.vertices, head.vertices, file, at) ||
++      !take(triangles, head.triangles, file, at) ||
++      !take(textures, head.textures, file, at))
++    return false;
++  for (const auto &v : next.vertices)
++    for (unsigned k = 0; k < 4; ++k)
++      if (v.weight[k] && v.part[k] >= head.parts)
++        return false;
++  next.triangles.resize(textures.size());
++  for (const auto &t : triangles) {
++    if (t.texture >= textures.size() ||
++        std::any_of(std::begin(t.vertex), std::end(t.vertex),
++                    [&](uint32_t v) { return v >= next.vertices.size(); }))
++      return false;
++    next.triangles[t.texture].push_back({t.vertex[0], t.vertex[1], t.vertex[2]});
++  }
++  std::vector<uint8_t> pixels;
++  for (const auto &t : textures) {
++    const uint64_t size = uint64_t(t.width) * t.height * 4;
++    if (!t.width || !t.height || t.width > 4096 || t.height > 4096 ||
++        t.offset > file.size() - at || size > file.size() - at - t.offset)
++      return false;
++    std::vector<uint8_t> level(file.begin() + at + t.offset,
++                               file.begin() + at + t.offset + size);
++    next.textures.push_back({uint32_t(pixels.size()), 0, t.width, t.height});
++    for (uint32_t w = t.width, h = t.height;;) {
++      pixels.insert(pixels.end(), level.begin(), level.end());
++      ++next.textures.back()[1];
++      if (w == 1 && h == 1)
++        break;
++      const uint32_t nw = std::max(1u, w / 2), nh = std::max(1u, h / 2);
++      level = halve(level, w, h, nw, nh);
++      w = nw, h = nh;
++    }
++  }
++  const uint32_t base = cache.append(pixels);
++  for (auto &t : next.textures)
++    t[0] += base;
++  next.asset = head.asset;
++  model = std::move(next);
++  return true;
++}
++} // namespace
++
++void loadHdModel(AssetCache &cache) {
++  model = {};
++  const char *path = std::getenv("PS1_MGS_HD_SNAKE");
++  if (!path || !*path)
++    return;
++  std::ifstream f(path, std::ios::binary);
++  const std::vector<uint8_t> file{std::istreambuf_iterator<char>(f), {}};
++  const bool good = f && parse(file, cache);
++  std::printf("[MGS HD] %s: %s\n", good ? "model loaded" : "model NOT loaded, "
++              "the original is used", path);
++}
++bool hasHdModel(uint32_t asset) {
++  return asset != ~0u && asset == model.asset;
++}
++std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
++                                const SceneInstance &instance) {
++  if (!hasHdModel(instance.asset) ||
++      instance.models.size() != model.joints.size())
++    return {};
++  // Rest pose to eye space and to world space, per original part. The eye rows
++  // repeat the overscan and widescreen scales of the original faces.
++  struct Part {
++    float eye[3][4], world[3][3];
++  };
++  std::vector<Part> parts(model.joints.size());
++  for (size_t p = 0; p < parts.size(); ++p) {
++    const auto &world = instance.models[p].presentationWorld;
++    const auto &joint = model.joints[p];
++    auto &out = parts[p];
++    for (unsigned row = 0; row < 3; ++row) {
++      const double scale = row == 1 ? 58.0 / 64.0
++                                    : (row == 0 && scene.widescreen ? 0.75 : 1.0);
++      for (unsigned col = 0; col < 4; ++col) {
++        double value = col == 3 ? scene.view[12 + row] : 0;
++        for (unsigned axis = 0; axis < 3; ++axis)
++          value += double(scene.view[axis * 4 + row]) * world[col * 4 + axis];
++        out.eye[row][col] = float(value * scale);
++      }
++      for (unsigned axis = 0; axis < 3; ++axis) {
++        out.eye[row][3] -= out.eye[row][axis] * joint[axis];
++        out.world[row][axis] = world[axis * 4 + row];
++      }
++      for (const float v : out.eye[row])
++        if (!std::isfinite(v))
++          return {};
++    }
++  }
++  std::vector<std::array<float, 8>> posed(model.vertices.size());
++  for (size_t i = 0; i < posed.size(); ++i) {
++    const auto &v = model.vertices[i];
++    const float x = v.position[0] / 16.f, y = v.position[1] / 16.f,
++                z = v.position[2] / 16.f;
++    float eye[3]{}, normal[3]{};
++    for (unsigned k = 0; k < 4 && v.weight[k]; ++k) {
++      const auto &part = parts[v.part[k]];
++      const float w = v.weight[k] / 255.f;
++      for (unsigned row = 0; row < 3; ++row) {
++        const auto *e = part.eye[row];
++        eye[row] += w * (e[0] * x + e[1] * y + e[2] * z + e[3]);
++        const auto *n = part.world[row];
++        normal[row] += w * (n[0] * v.normal[0] + n[1] * v.normal[1] +
++                            n[2] * v.normal[2]);
++      }
++    }
++    const float length = std::sqrt(normal[0] * normal[0] + normal[1] * normal[1] +
++                                   normal[2] * normal[2]);
++    const float inverse = length > 1e-6f ? 1.f / length : 0.f;
++    posed[i] = {eye[0], eye[1], eye[2], v.uv[0], v.uv[1], normal[0] * inverse,
++                normal[1] * inverse, normal[2] * inverse};
++  }
++  std::vector<HdDraw> out;
++  for (size_t t = 0; t < model.textures.size(); ++t) {
++    auto batch = std::make_shared<gpu::replay::HdMeshBatch>();
++    batch->vertices.reserve(model.triangles[t].size() * 3);
++    for (const auto &triangle : model.triangles[t])
++      for (const uint32_t v : triangle)
++        batch->vertices.push_back(posed[v]);
++    if (!batch->vertices.empty())
++      out.push_back({std::move(batch), model.textures[t]});
++  }
++  return out;
++}
++} // namespace ps1::games::mgs
+diff --git a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
+index b9ca4da..c6d3348 100644
+--- a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
++++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
+@@ -1,4 +1,5 @@
+ #include "runtime/timeline.h"
++#include "runtime/games/mgs_hd_model.h"
+ #include "runtime/games/mgs_mesh_replay.h"
+ #include "runtime/cpu_context.h"
+ #include "runtime/games/mgs_decomp.h"
+@@ -13,6 +14,7 @@
+ #include <cmath>
+ #include <cstdlib>
+ #include <cstring>
++#include <span>
+ #include <unordered_map>
+ #include <unordered_set>
+ 
+@@ -95,10 +97,16 @@ struct RecoveryFace {
+   bool visible = true;
+   gpu::replay::DrawPacket draw;
+ };
++struct HdBody {
++  uint32_t instance = 0; // high word of its source face ids
++  uint8_t bucket = 0;
++  std::vector<gpu::replay::DrawPacket> draws;
++};
+ struct RecoverySource {
+   uint64_t capture = 0;
+   uint32_t orderingTable = 0;
+   std::vector<RecoveryFace> faces;
++  std::vector<HdBody> hd;
+ };
+ std::array<RecoverySource, 2> recoverySources;
+ std::array<uint64_t, 2> recoveredCaptures{};
+@@ -231,6 +239,56 @@ void applySourceGeometry(gpu::replay::DrawPacket &packet, const Face &face) {
+   packet.state.depth.compare = gpu::replay::DepthCompare::Always;
+   packet.state.depth.invalidateOnAccepted = packet.state.blend.enabled;
+ }
++// Builds the HD stand-in from the complete original faces of one instance.
++// Special looks (stealth, thermal, see-through, effects) keep the original.
++void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
++                   std::span<const RecoveryFace> own, RecoverySource &out) {
++  if (own.empty() || instance.deformed || !hasHdModel(instance.asset))
++    return;
++  uint8_t nearest = 255;
++  std::array<uint32_t, 3> paint{};
++  for (const auto &face : own) {
++    const auto &draw = face.draw;
++    if (draw.opcode != 0x3c || draw.originalMesh->thermalEmission ||
++        draw.originalMesh->runtimeTexture ||
++        draw.surfaceEffect.kind != gpu::replay::MgsSurfaceKind::None) {
++      metrics::count("mgs.hd.special_look");
++      return;
++    }
++    if (face.visible)
++      nearest = std::min(nearest, face.bucket);
++    paint[0] += draw.vertices[0].color.r;
++    paint[1] += draw.vertices[0].color.g;
++    paint[2] += draw.vertices[0].color.b;
++  }
++  const auto draws = poseHdModel(scene, instance);
++  if (draws.empty())
++    return;
++  HdBody body;
++  body.instance = uint32_t(own.front().sourceFace >> 32);
++  // The table is drawn far to near and see-through surfaces have no depth test.
++  // Entering at the nearest slot keeps the body above its own ground shadow.
++  body.bucket = nearest;
++  for (const auto &part : draws) {
++    auto draw = own.front().draw;
++    auto &mesh = *draw.originalMesh;
++    mesh.hd = part.batch;
++    mesh.temporalIdentity = {};
++    mesh.projection[3] = 0.5f; // eye-space vertices, see mgs_original_mesh.glsl
++    if (mesh.lighting.ambient[3] == 0) { // painted, unlit: use its mean colour
++      mesh.lighting = {};
++      for (unsigned c = 0; c < 3; ++c)
++        mesh.lighting.ambient[c] = float(paint[c]) / own.size();
++      mesh.lighting.ambient[3] = 1;
++    }
++    draw.originalTexture.emplace();
++    draw.originalTexture->data = part.texture;
++    draw.originalTexture->origin = {0, 0, 4, 0};
++    body.draws.push_back(std::move(draw));
++  }
++  out.hd.push_back(std::move(body));
++  metrics::count("mgs.hd.prepared_bodies");
++}
+ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+                              RecoverySource &out) {
+   if (scene.bufferIndex > 1 || scene.projection <= 0 || scene.clip[2] <= 0 ||
+@@ -284,6 +342,7 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+       continue;
+     }
+     bool complete = true;
++    const size_t firstFace = out.faces.size();
+     for (uint32_t model = 0; model < total; ++model) {
+       if (owners[model] == ~0u) {
+         complete = false;
+@@ -348,6 +407,19 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+       }
+     }
+     completeInstances += complete;
++    if (std::getenv("PS1_MGS_HD_LOG") && total >= 12) {
++      static std::unordered_map<uint32_t, uint32_t> seen;
++      if (!seen[instance.asset]++) {
++        const auto *d = out.faces.size() > firstFace ? &out.faces[firstFace].draw : nullptr;
++        std::printf("[MGS HD] character %u: %u parts, vblank %u, complete %d, deformed %d, flags %x, opcode %x, effect %u, thermal %d\n",
++                    instance.asset, total, scene.vblank, complete, instance.deformed, instance.flags,
++                    d ? d->opcode : 0, d ? unsigned(d->surfaceEffect.kind) : 0, d && d->originalMesh->thermalEmission);
++        std::fflush(stdout);
++      }
++    }
++    if (complete)
++      prepareHdBody(scene, instance, std::span(out.faces).subspan(firstFace),
++                    out);
+   }
+   metrics::setState("mgs.source.complete_instances", completeInstances);
+   metrics::count("mgs.source.visible_instance_captures", visibleInstances);
+@@ -1324,7 +1396,37 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+         changedFaces.insert(face.sourceFace);
+       nativeFaces[face.sourceFace].push_back(node);
+     }
++    // An HD body replaces its original as a whole or not at all.
++    std::unordered_set<uint32_t> replaced;
++    for (const auto &body : source.hd) {
++      bool changed = false, submitted = freshCapture;
++      for (const auto id : changedFaces)
++        changed |= uint32_t(id >> 32) == body.instance;
++      for (const auto &[id, native] : nativeFaces)
++        submitted |= uint32_t(id >> 32) == body.instance;
++      if (changed || !submitted) {
++        metrics::count(changed ? "mgs.hd.changed_packets"
++                               : "mgs.hd.not_submitted");
++        continue;
++      }
++      replaced.insert(body.instance);
++      auto &slot = result->buckets[body.bucket];
++      slot.insert(slot.end(), body.draws.begin(), body.draws.end());
++      recovered += body.draws.size();
++      metrics::count("mgs.hd.drawn_bodies");
++    }
+     for (const auto &face : source.faces) {
++      if (replaced.contains(uint32_t(face.sourceFace >> 32))) {
++        const auto native = nativeFaces.find(face.sourceFace);
++        if (native == nativeFaces.end())
++          continue;
++        const uint32_t index = result->meshes.size();
++        result->meshes.push_back({face.draw, false});
++        result->meshes.back().replaced = true;
++        for (uint32_t node : native->second)
++          result->meshNodes.emplace(node, index);
++        continue;
++      }
+       if (changedFaces.contains(face.sourceFace)) {
+         metrics::count("mgs.source.changed_packet_faces");
+         continue;
+@@ -1415,6 +1517,8 @@ bool bindRecoveredSceneDraw(gpu::replay::DrawPacket &packet,
+   state.textureUvDomain.maxV = maxV;
+   packet.originalMesh->projection[1] = state.drawOffset.x;
+   packet.originalMesh->projection[2] = state.drawOffset.y;
++  if (packet.originalMesh->hd)
++    return !environment.mask.checkMaskBit;
+   bindOriginalTexture(packet, vram);
+   if (!packet.originalTexture && packet.originalMesh->sourceTopology &&
+       packet.originalMesh->runtimeTexture && vram.size() == 1024u * 512u) {
+diff --git a/engine/ps1Runtime/src/gpu/gpu.cpp b/engine/ps1Runtime/src/gpu/gpu.cpp
+index 17f7d47..ac4f7d2 100644
+--- a/engine/ps1Runtime/src/gpu/gpu.cpp
++++ b/engine/ps1Runtime/src/gpu/gpu.cpp
+@@ -1844,8 +1844,9 @@ std::function<void(uint32_t)> GPU::observePresentationList(uint32_t start,
+               auto draw = mesh.draw;
+               // Complete material binding succeeds before suppressing any
+               // native child. A failed binding retains the existing adapter.
+-              mesh.accepted = games::mgs::bindRecoveredSceneDraw(
+-                  draw, environment, replayNativeVram());
++              mesh.accepted =
++                  mesh.replaced || games::mgs::bindRecoveredSceneDraw(
++                                       draw, environment, replayNativeVram());
+               if (mesh.accepted && mesh.visible) {
+                 draw.submissionId = activeSubmissionId_;
+                 replayRecorder_.recordPresentationDraw(std::move(draw),
+diff --git a/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp b/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp
+index 143ea00..d95e174 100644
+--- a/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp
++++ b/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp
+@@ -822,6 +822,12 @@ VulkanReplayBakeReason validateCpuUpload(const ReplayExecutionOperation &item,
+              : VulkanReplayBakeReason::InvalidCpuUpload;
+ }
+ 
++std::size_t drawVertexCount(const DrawPacket &packet) noexcept {
++  return packet.originalMesh && packet.originalMesh->hd
++             ? packet.originalMesh->hd->vertices.size()
++             : packet.indexCount;
++}
++
+ VulkanReplayBakeReason validateDraw(const ReplayExecutionOperation &item,
+                                     const DrawPacket &packet,
+                                     const VulkanReplayBakeFeatures &features,
+@@ -1068,13 +1074,17 @@ VulkanReplayBakeReason validateDraw(const ReplayExecutionOperation &item,
+     }
+   }
+ 
++  const std::size_t bakedVertices = drawVertexCount(packet);
++  if (bakedVertices == 0 || bakedVertices % 3u != 0 ||
++      (packet.originalMesh && packet.originalMesh->hd && destinationFeedback))
++    return VulkanReplayBakeReason::UnsupportedDrawState;
+   if (totals.vertices > std::numeric_limits<uint32_t>::max() ||
+-      packet.indexCount >
++      bakedVertices >
+           std::numeric_limits<uint32_t>::max() - totals.vertices) {
+     return VulkanReplayBakeReason::NumericOverflow;
+   }
+   std::size_t next = 0;
+-  if (!checkedAdd(totals.vertices, packet.indexCount, next))
++  if (!checkedAdd(totals.vertices, bakedVertices, next))
+     return VulkanReplayBakeReason::NumericOverflow;
+   totals.vertices = next;
+   if (!checkedAdd(totals.visibilityOwners, packet.indexCount / 3u, next) ||
+@@ -1251,7 +1261,7 @@ VulkanReplayBakedDraw bakeDraw(const DrawPacket &packet, uint32_t internalScale,
+     baked.mgsTemporalFrame = packet.originalMesh->temporalFrame;
+   }
+   baked.firstVertex = firstVertex;
+-  baked.vertexCount = packet.indexCount;
++  baked.vertexCount = static_cast<uint32_t>(drawVertexCount(packet));
+   baked.scissor = scaledDrawArea(packet.state.drawArea, internalScale);
+   baked.depthEpoch = packet.state.depth.epoch;
+   baked.route = packet.route;
+@@ -1259,6 +1269,7 @@ VulkanReplayBakedDraw bakeDraw(const DrawPacket &packet, uint32_t internalScale,
+       packet.originalMesh && packet.originalMesh->sourceRecovery;
+   baked.sourceTopology =
+       packet.originalMesh && packet.originalMesh->sourceTopology;
++  baked.hdBody = packet.originalMesh && packet.originalMesh->hd;
+   baked.depthPath = drawDepthPath(packet);
+   baked.feedbackPlanes = drawFeedbackPlanes(packet);
+   baked.visibilityOwnerCount = packet.indexCount / 3u;
+@@ -1276,7 +1287,7 @@ VulkanReplayBakedDraw bakeDraw(const DrawPacket &packet, uint32_t internalScale,
+     VulkanReplayBakedDrawSegment &segment = baked.segments[segmentIndex];
+     const uint32_t vertexOffset = splitQuad ? segmentIndex * 3u : 0u;
+     segment.firstVertex = firstVertex + vertexOffset;
+-    segment.vertexCount = splitQuad ? 3u : packet.indexCount;
++    segment.vertexCount = splitQuad ? 3u : baked.vertexCount;
+     segment.scissor = baked.scissor;
+     segment.uniforms = drawUniforms(packet);
+     if (needsFeedback) {
+@@ -1784,7 +1795,11 @@ bakeModernReplayVulkan(const ModernReplayExecutionPlan &plan,
+               entry->second * 8u, uint32_t(lights.size()), 0, 0};
+         draw.uniforms = draw.segments[0].uniforms;
+       }
+-      for (std::size_t index = 0; index < packet.indexCount; ++index) {
++      if (packet.originalMesh && packet.originalMesh->hd) {
++        for (const auto &v : packet.originalMesh->hd->vertices)
++          candidate.vertices.push_back(
++              {{v[0], v[1]}, v[2], {v[3], v[4]}, {v[5], v[6], v[7]}});
++      } else for (std::size_t index = 0; index < packet.indexCount; ++index) {
+         candidate.vertices.push_back([&] {
+           auto v = bakeVertex(packet.vertices[packet.triangleIndices[index]]);
+           if (packet.originalMesh)
+diff --git a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+index aaa494f..501dcf4 100644
+--- a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
++++ b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+@@ -21,6 +21,7 @@
+ #include "runtime/gpu/modern_replay_vulkan_copy.h"
+ #include "runtime/gpu/modern_replay_vulkan_diagnostics.h"
+ #include "runtime/gpu/vulkan_replay_seed.h"
++#include "runtime/games/mgs_hd_model.h"
+ #include "runtime/timeline.h"
+ #include "runtime/metrics.h"
+ #include "runtime/gpu/vulkan_memory_metrics.h"
+@@ -18790,7 +18791,8 @@ struct RendererVulkan::Impl {
+           draw->segmentCount > draw->segments.size() ||
+           draw->firstVertex > batch.vertices.size() ||
+           draw->vertexCount > batch.vertices.size() - draw->firstVertex ||
+-          draw->visibilityOwnerCount != draw->vertexCount / 3u ||
++          (!draw->hdBody &&
++           draw->visibilityOwnerCount != draw->vertexCount / 3u) ||
+           draw->visibilityOwnerCount > draw->visibilityOwnerTokens.size()) {
+         return std::nullopt;
+       }
+@@ -22019,8 +22021,10 @@ struct RendererVulkan::Impl {
+     if (games::mgs::active()) {
+       const char *cachePath = std::getenv("PS1_MGS_ASSET_CACHE");
+       if (cachePath && *cachePath && std::strcmp(cachePath, "off") != 0) {
++        auto assets = games::mgs::AssetCache::load(cachePath);
++        games::mgs::loadHdModel(assets);
+         mgsAssetCache = MgsAssetGpuCache::upload(physicalDevice, device,
+-            graphicsQueue, commandPool, games::mgs::AssetCache::load(cachePath),
++            graphicsQueue, commandPool, std::move(assets),
+             environmentSwitchEnabled("PS1_MGS_ASSET_VERIFY"));
+         if (environmentSwitchEnabled("PS1_MGS_SCENE_CAPTURE") ||
+             environmentSwitchEnabled("PS1_MGS_MESH_REPLAY"))
+@@ -26170,7 +26174,9 @@ struct RendererVulkan::Impl {
+           plan.pipeline = pipeline;
+           plan.pipelineMetric = pipelineMetric;
+         }
+-        const uint32_t triangleCount = segment.vertexCount / 3u;
++        // An HD body is one indivisible draw with a single presentation plan.
++        const uint32_t triangleCount =
++            draw->hdBody ? 1u : segment.vertexCount / 3u;
+         const bool presentationTriangleShapeEligible =
+             draw->route == replay::PacketRoute::Projected3D &&
+             segment.vertexCount % 3u == 0u && triangleCount != 0u &&
+diff --git a/engine/ps1Test/CMakeLists.txt b/engine/ps1Test/CMakeLists.txt
+index 57ea8f4..665fba2 100644
+--- a/engine/ps1Test/CMakeLists.txt
++++ b/engine/ps1Test/CMakeLists.txt
+@@ -80,6 +80,7 @@ add_executable(ps1Runtime_tests
+     runtime/test_mgs_frame_interpolation.cpp
+     runtime/test_mgs_profile.cpp
+     runtime/test_mgs_asset_cache.cpp
++    runtime/test_mgs_hd_model.cpp
+     runtime/test_mgs_screen_effects.cpp
+     runtime/test_mgs_surface_effects.cpp
+     runtime/test_mgs_pose.cpp
+diff --git a/engine/ps1Test/runtime/test_mgs_hd_model.cpp b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
+new file mode 100644
+index 0000000..fcb9b0f
+--- /dev/null
++++ b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
+@@ -0,0 +1,141 @@
++#include "runtime/games/mgs_hd_model.h"
++#include <gtest/gtest.h>
++#include <cstdlib>
++#include <cstring>
++#include <filesystem>
++#include <fstream>
++
++using namespace ps1;
++using namespace ps1::games;
++
++namespace {
++void environment(const char *value) {
++#ifdef _WIN32
++  _putenv_s("PS1_MGS_HD_SNAKE", value);
++#else
++  setenv("PS1_MGS_HD_SNAKE", value, 1);
++#endif
++}
++struct Bytes : std::vector<uint8_t> {
++  template <typename T> Bytes &operator<<(T v) {
++    const auto *p = reinterpret_cast<const uint8_t *>(&v);
++    insert(end(), p, p + sizeof(T));
++    return *this;
++  }
++};
++// Two joints ten units apart, one triangle: a vertex on each joint's side and
++// one shared half and half. A 2x1 texture, red and green.
++Bytes body(uint32_t asset, uint8_t lastPart = 1) {
++  Bytes b;
++  for (float v : {0.f, 0.f, 0.f, 0.f, 10.f, 0.f})
++    b << v;
++  const auto vertex = [&](int16_t x, int16_t y, uint8_t p0, uint8_t p1,
++                          uint8_t w0, uint8_t w1) {
++    b << int16_t(x * 16) << int16_t(y * 16) << int16_t(0) << int16_t(0);
++    b << 0.25f << 0.75f;
++    b << int8_t(127) << int8_t(0) << int8_t(0) << int8_t(0);
++    b << p0 << p1 << uint8_t(0) << uint8_t(0);
++    b << w0 << w1 << uint8_t(0) << uint8_t(0);
++  };
++  vertex(1, 5, 0, 0, 255, 0);
++  vertex(1, 15, lastPart, 0, 255, 0);
++  vertex(1, 10, 0, 1, 128, 127);
++  for (uint32_t v : {0u, 1u, 2u, 0u})
++    b << v;
++  for (uint32_t v : {2u, 1u, 0u, 0u})
++    b << v;
++  for (uint32_t v : {0xff0000ffu, 0xff00ff00u})
++    b << v;
++  Bytes file;
++  for (char c : std::string("MGSHD001"))
++    file << c;
++  file << asset << 2u << 3u << 1u << 1u << uint32_t(b.size());
++  file.insert(file.end(), b.begin(), b.end());
++  return file;
++}
++bool load(const Bytes &file, mgs::AssetCache &cache) {
++  const auto path = std::filesystem::path(testing::TempDir()) / "body.mgshd";
++  std::ofstream(path, std::ios::binary)
++      .write(reinterpret_cast<const char *>(file.data()), file.size());
++  environment(path.string().c_str());
++  mgs::loadHdModel(cache);
++  environment("");
++  return mgs::hasHdModel(0);
++}
++mgs::AssetCache realCache() {
++  const char *path = std::getenv("PS1_TEST_MGS_ASSET_CACHE");
++  return path && *path ? mgs::AssetCache::load(path) : mgs::AssetCache{};
++}
++} // namespace
++
++TEST(MgsHdModel, FollowsTheLiveJointsAndBlendsBetweenThem) {
++  auto cache = realCache();
++  if (cache.bytes().empty())
++    GTEST_SKIP() << "needs the local asset cache";
++  const size_t before = cache.bytes().size();
++  ASSERT_TRUE(load(body(0), cache));
++  mgs::SceneSnapshot scene;
++  scene.view = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 100, 1};
++  mgs::SceneInstance instance;
++  instance.asset = 0;
++  instance.models.resize(2);
++  instance.models[0].presentationWorld = {1, 0, 0, 0, 0, 1, 0, 0,
++                                          0, 0, 1, 0, 0, 0, 0, 1};
++  // Second joint: a quarter turn about z, placed where the rest pose has it.
++  instance.models[1].presentationWorld = {0, 1, 0, 0, -1, 0, 0, 0,
++                                          0, 0, 1, 0, 0, 10, 0, 1};
++  auto draws = mgs::poseHdModel(scene, instance);
++  ASSERT_EQ(draws.size(), 1u);
++  const auto &v = draws[0].batch->vertices;
++  ASSERT_EQ(v.size(), 3u);
++  const float overscan = 58.f / 64.f;
++  EXPECT_NEAR(v[0][0], 1, 1e-4);
++  EXPECT_NEAR(v[0][1], 5 * overscan, 1e-4);
++  EXPECT_NEAR(v[0][2], 100, 1e-4);
++  EXPECT_NEAR(v[1][0], -5, 1e-4); // (1, 5) from its joint turns to (-5, 1)
++  EXPECT_NEAR(v[1][1], 11 * overscan, 1e-4);
++  EXPECT_NEAR(v[2][0], (128 * 1.0 + 127 * 0.0) / 255, 1e-4);
++  EXPECT_NEAR(v[2][1], (128 * 10.0 + 127 * 11.0) / 255 * overscan, 1e-4);
++  EXPECT_NEAR(v[0][5], 1, 1e-4); // normals turn with their joint, length one
++  EXPECT_NEAR(v[1][6], 1, 1e-4);
++  EXPECT_NEAR(v[2][5] * v[2][5] + v[2][6] * v[2][6], 1, 1e-4);
++  scene.widescreen = true;
++  EXPECT_NEAR(mgs::poseHdModel(scene, instance)[0].batch->vertices[0][0], 0.75,
++              1e-4);
++
++  // The texture and its smaller level lie behind the untouched original data.
++  const auto &t = draws[0].texture;
++  EXPECT_GE(t[0], before);
++  EXPECT_EQ(t[1], 2u);
++  EXPECT_EQ(t[2], 2u);
++  EXPECT_EQ(t[3], 1u);
++  const auto *pixels = cache.bytes().data() + t[0];
++  EXPECT_EQ(pixels[0], 255);
++  EXPECT_EQ(pixels[5], 255);
++  EXPECT_NEAR(pixels[8], 127, 1);
++  EXPECT_NEAR(pixels[9], 127, 1);
++
++  // Another character, or a changed skeleton, keeps the original.
++  instance.asset = 1;
++  EXPECT_TRUE(mgs::poseHdModel(scene, instance).empty());
++  instance.asset = 0;
++  instance.models.pop_back();
++  EXPECT_TRUE(mgs::poseHdModel(scene, instance).empty());
++}
++
++TEST(MgsHdModel, RefusesDamagedFilesWithoutTouchingTheCache) {
++  auto cache = realCache();
++  if (cache.bytes().empty())
++    GTEST_SKIP() << "needs the local asset cache";
++  const size_t before = cache.bytes().size();
++  auto shortFile = body(0);
++  shortFile.pop_back();
++  EXPECT_FALSE(load(shortFile, cache));
++  EXPECT_FALSE(load(body(0, 2), cache)) << "a part which does not exist";
++  EXPECT_FALSE(load(body(0xffffff), cache)) << "an unknown original";
++  auto magic = body(0);
++  magic[0] = 'X';
++  EXPECT_FALSE(load(magic, cache));
++  EXPECT_FALSE(load({}, cache));
++  EXPECT_EQ(cache.bytes().size(), before);
++}
+diff --git a/scripts/mgs_alpha.py b/scripts/mgs_alpha.py
+index 2850277..ddfd868 100644
+--- a/scripts/mgs_alpha.py
++++ b/scripts/mgs_alpha.py
+@@ -149,7 +149,17 @@ BINDINGS = dict(up='up', down='down', left='left', right='right', z='cross',
+                 e='l2', r='r2', return_='start', backspace='select')
+ BINDINGS['return'] = BINDINGS.pop('return_')
+ DEFAULTS = dict(schema=1, presentation_height=2160, fullscreen=False, vsync=False,
+-                volume=100, mute=False, fast_loading=True, ambient_occlusion=True, bindings=BINDINGS)
++                volume=100, mute=False, fast_loading=True, ambient_occlusion=True, hd_snake=True, bindings=BINDINGS)
++# Optional and made by the player from their own discs; never packaged.
++HD_SNAKE = Path('hd/snake.mgshd')
++
++
++def hd_snake_file(paths, environ=None):
++    # In the profile, or simply beside the AppImage (easy to reach on a Deck).
++    env = os.environ if environ is None else environ
++    appimage = Path(env.get('APPIMAGE', ''))
++    places = [paths.data/HD_SNAKE] + ([appimage.parent/HD_SNAKE.name] if appimage.is_absolute() else [])
++    return next((p for p in places if p.is_file()), None)
+ 
+ 
+ def digest(path):
+@@ -228,8 +238,9 @@ def user_lock(paths):
+ def validate_settings(value):
+     # Schema 1 profiles written before SSAO keep all preferences; the new
+     # presentation toggle receives its default without rewriting the file.
+-    if isinstance(value, dict) and set(value) == set(DEFAULTS) - {'ambient_occlusion'}:
+-        value = dict(value, ambient_occlusion=DEFAULTS['ambient_occlusion'])
++    newer = {'ambient_occlusion', 'hd_snake'}
++    if isinstance(value, dict) and set(DEFAULTS) - newer <= set(value) <= set(DEFAULTS):
++        value = {k: value.get(k, DEFAULTS[k]) for k in DEFAULTS}
+     if (not isinstance(value, dict) or set(value) != set(DEFAULTS) or
+             type(value.get('schema')) is not int or value['schema'] != 1):
+         raise ValueError('Unknown settings format; preserve the file and use the documented schema.')
+@@ -237,7 +248,7 @@ def validate_settings(value):
+         raise ValueError('Presentation height must be 720, 1080, 1440 or 2160.')
+     if type(value['volume']) is not int or not 0 <= value['volume'] <= 100:
+         raise ValueError('Volume must be between 0 and 100.')
+-    for key in ('fullscreen', 'vsync', 'mute', 'fast_loading', 'ambient_occlusion'):
++    for key in ('fullscreen', 'vsync', 'mute', 'fast_loading', 'ambient_occlusion', 'hd_snake'):
+         if type(value[key]) is not bool:
+             raise ValueError(f'{key} must be true or false.')
+     if not isinstance(value['bindings'], dict) or not value['bindings']:
+@@ -413,6 +424,9 @@ def launch(paths, root=ROOT, reference=False, headless_frames=0, progress=print,
+           PS1_MGS_ASSET_CACHE=str(media/'assets.mgsc'),
+           PS1_PRESENT_WINDOWED='0' if options['fullscreen'] else '1',
+           PS1_WINDOW_TITLE='MGS Recomp — '+metadata(root)['version'])
++        hd_model=hd_snake_file(paths)
++        if options['hd_snake'] and not reference and hd_model:
++            env['PS1_MGS_HD_SNAKE']=str(hd_model)
+         if (root/'bin/shaders').is_dir():env['PS1RECOMP_VULKAN_SHADER_DIR']=str(root/'bin/shaders')
+         if headless_frames:
+             if not 1 <= headless_frames <= 100000:raise ValueError('Invalid headless frame limit.')
+@@ -551,8 +565,8 @@ def gui(paths):
+     opts=settings(paths);height=tk.StringVar(value=str(opts['presentation_height']));volume=tk.IntVar(value=opts['volume'])
+     ttk.Label(prefs,text='Risoluzione Vulkan (16:9 fisso; simulazione originale invariata)').pack(anchor='w')
+     ttk.Combobox(prefs,textvariable=height,values=HEIGHTS,state='readonly').pack(fill='x',pady=5)
+-    toggles={k:tk.BooleanVar(value=opts[k]) for k in ('fullscreen','vsync','mute','fast_loading','ambient_occlusion')}
+-    for k,label in (('fullscreen','Avvia a schermo intero'),('vsync','VSync della presentazione'),('mute','Disattiva audio'),('fast_loading','Caricamenti rapidi'),('ambient_occlusion','Occlusione ambientale')):
++    toggles={k:tk.BooleanVar(value=opts[k]) for k in ('fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake')}
++    for k,label in (('fullscreen','Avvia a schermo intero'),('vsync','VSync della presentazione'),('mute','Disattiva audio'),('fast_loading','Caricamenti rapidi'),('ambient_occlusion','Occlusione ambientale'),('hd_snake','Snake HD')):
+         ttk.Checkbutton(prefs,text=label,variable=toggles[k]).pack(anchor='w')
+     ttk.Label(prefs,text='Volume').pack(anchor='w');tk.Scale(prefs,from_=0,to=100,orient='horizontal',variable=volume).pack(fill='x')
+     ttk.Label(prefs,text='Tastiera: un tasto = pulsante per riga (es. z = cross)').pack(anchor='w',pady=(8,0))
+@@ -594,7 +608,7 @@ def _main(argv=None):
+     sub.add_parser('verify');sub.add_parser('paths');sub.add_parser('gui')
+     run=sub.add_parser('run');run.add_argument('--reference',action='store_true');run.add_argument('--headless-frames',type=int,default=0)
+     cfg=sub.add_parser('settings');cfg.add_argument('--height',type=int,choices=HEIGHTS);cfg.add_argument('--volume',type=int)
+-    for name in ('fullscreen','vsync','mute','fast-loading','ambient-occlusion'):cfg.add_argument('--'+name,action=argparse.BooleanOptionalAction,default=None)
++    for name in ('fullscreen','vsync','mute','fast-loading','ambient-occlusion','hd-snake'):cfg.add_argument('--'+name,action=argparse.BooleanOptionalAction,default=None)
+     for name in ('backup','diagnostics'):
+         cmd=sub.add_parser(name);cmd.add_argument('output',type=Path)
+     args=parser.parse_args(argv);paths=user_paths(override=args.user_dir)
+@@ -609,7 +623,7 @@ def _main(argv=None):
+         elif args.command=='paths':print(json.dumps(dict(data=str(paths.data),config=str(paths.config)),indent=2))
+         elif args.command=='settings':
+             value=settings(paths)
+-            for key in ('fullscreen','vsync','mute','fast_loading','ambient_occlusion','volume'):
++            for key in ('fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake','volume'):
+                 if getattr(args,key) is not None:value[key]=getattr(args,key)
+             if args.height is not None:value['presentation_height']=args.height
+             atomic_json(paths.settings,validate_settings(value));print(json.dumps(value,indent=2))
+diff --git a/scripts/mgs_couch.py b/scripts/mgs_couch.py
+index 95c0580..7dcaa54 100644
+--- a/scripts/mgs_couch.py
++++ b/scripts/mgs_couch.py
+@@ -38,7 +38,7 @@ def dispatch(paths, action, big_picture, progress):
+         alpha.import_discs(paths,[Path(action['disc1']),Path(action['disc2'])],progress)
+     elif command=='settings':
+         opts=alpha.settings(paths)
+-        for k in ('presentation_height','volume','fullscreen','vsync','mute','fast_loading','ambient_occlusion'):
++        for k in ('presentation_height','volume','fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake'):
+             if k in action:opts[k]=action[k]
+         alpha.atomic_json(paths.settings,alpha.validate_settings(opts))
+         progress('Settings saved for the next launch.')
+@@ -65,8 +65,9 @@ def run(paths, big_picture=False):
+         def update(message,busy=False,hide=False):
+             opts=alpha.settings(paths)
+             write_state(state,dict(status=message,busy=busy,hide=hide,installed=paths.installation.is_file(),
++                hd_snake_available=alpha.hd_snake_file(paths) is not None,
+                 data=str(paths.data),version=alpha.metadata()['version'],
+-                **{k:opts[k] for k in ('presentation_height','volume','fullscreen','vsync','mute','fast_loading','ambient_occlusion')}))
++                **{k:opts[k] for k in ('presentation_height','volume','fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake')}))
+         update('Import both USA v1.0 discs, or play your installed game.')
+         env=dict(os.environ,MGS_CONTROLLER_CONFIG=str(paths.config/'controllers.toml'))
+         process=subprocess.Popen([str(frontend),str(state),str(request),'1' if big_picture else '0'],cwd=root,env=env,
+diff --git a/scripts/tests/test_mgs_alpha.py b/scripts/tests/test_mgs_alpha.py
+index 112fdd0..0209635 100644
+--- a/scripts/tests/test_mgs_alpha.py
++++ b/scripts/tests/test_mgs_alpha.py
+@@ -92,7 +92,7 @@ class AlphaTests(unittest.TestCase):
+         with self.assertRaises(ValueError):alpha.quoted(self.base/'tab\tpath')
+ 
+     def test_legacy_settings_gain_ssao_without_changing_existing_preferences(self):
+-        old=deepcopy(alpha.DEFAULTS);del old['ambient_occlusion']
++        old=deepcopy(alpha.DEFAULTS);del old['ambient_occlusion'];del old['hd_snake']
+         old['fullscreen']=True;old['volume']=37
+         self.paths.config.mkdir(parents=True)
+         self.paths.settings.write_text(json.dumps(old))
+@@ -105,6 +105,16 @@ class AlphaTests(unittest.TestCase):
+         parsed=tomllib.loads(alpha.runtime_config(self.paths,self.base/'media',loaded))
+         self.assertFalse(parsed['game']['ambient_occlusion'])
+ 
++    def test_hd_snake_is_found_in_the_profile_or_beside_the_appimage(self):
++        image=self.base/'apps/MGS.AppImage';image.parent.mkdir(parents=True)
++        beside=image.parent/'snake.mgshd';env={'APPIMAGE':str(image)}
++        self.assertIsNone(alpha.hd_snake_file(self.paths,env))
++        beside.write_bytes(b'x')
++        self.assertEqual(alpha.hd_snake_file(self.paths,env),beside)
++        self.assertIsNone(alpha.hd_snake_file(self.paths,{}))
++        own=self.paths.data/alpha.HD_SNAKE;own.parent.mkdir(parents=True);own.write_bytes(b'x')
++        self.assertEqual(alpha.hd_snake_file(self.paths,env),own)
++
+     def test_successful_import_and_reimport_preserve_user_data(self):
+         self.fake_import()
+         cards=self.paths.data/'memory_cards';cards.mkdir(parents=True)

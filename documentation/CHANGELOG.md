@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-23 - HD Snake (Steam Deck candidate 3, Windows candidate 4)
+- The Twin Snakes Snake replaces the original sneaking-suit Snake, moved by the original animation (`0006`).
+- Launcher box "HD Snake"; it appears once the locally made model file is in place.
+- Full reader for Twin Snakes models, bone weights and textures; fitting tool for the original skeleton.
+- With HD off, pictures are identical to candidate 3 (14 of 14). Two new unit tests.
+- AppImage SHA-256 3433b9d7...f64ac2; Windows runtime fd76bd54...9886d7.
+- First input-only run from the title through the dock and the lift to the heliport.
+
 ## 2026-12-23 - Steam Deck candidate 2, Windows candidate 3
 - The second half of the opening runs at full speed with clean sound (`0005`): texture tiles are merged and the game
   clock no longer waits for drawing. Two new unit tests; pictures identical to the old version (10 of 10).

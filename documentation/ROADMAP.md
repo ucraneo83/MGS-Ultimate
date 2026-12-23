@@ -19,7 +19,7 @@
 - Run `mgs-snakes` (prebuilt, then source) against the TTS dump; validate disc 1 → disc 2.
 - Confirm the `mods/` load path for later restoration work.
 
-## Milestone B2 — HD Solid Snake prototype  *(headline deliverable)*
+## Milestone B2 — HD Solid Snake prototype  *(working since 2026-12-23, play test open)*
 - Prove the model pipeline on **Solid Snake only** first: own KMY reader → Blender fit to MGS1's
   16 parts → HD mesh override in the recomp's renderer. (Disc repacking is not possible: RESEARCH.md.)
 - Original animations + ≥1 cinematic intact; no gameplay/collision regressions; perf vs. baseline.

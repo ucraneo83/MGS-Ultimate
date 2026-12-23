@@ -13,6 +13,9 @@ PC: Core i5-10300H, 16 GB, GTX 1650 (driver 561.09), Windows 11. Unmodified game
 | Opening, 99 s without a break, 1080p | **100%**, every 100-tick stretch 99-101% | patch 0005, busy PC, hidden window |
 | Linux build, first 50 s of the game, no graphics | 50.01 s: exact speed | Ubuntu (WSL) |
 
+Heliport, 9 s, 1080p, hidden window: 100% speed and about 30 pictures a second, with and without HD Snake (two runs
+each). One picture on the main thread: 10.7-11.4 ms without, 7.3-7.9 ms with HD, because 5 draws replace 341.
+
 Slow opening scene, 10 s of game, same busy PC, runs back to back within each build:
 
 | Version | Speed | One picture on the main thread | Tile uploads per picture |
