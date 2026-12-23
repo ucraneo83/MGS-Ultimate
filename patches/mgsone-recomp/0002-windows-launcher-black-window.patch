@@ -1,0 +1,17 @@
+diff --git a/engine/ps1Runtime/src/frontend.cpp b/engine/ps1Runtime/src/frontend.cpp
+index 0530336..a06ac93 100644
+--- a/engine/ps1Runtime/src/frontend.cpp
++++ b/engine/ps1Runtime/src/frontend.cpp
+@@ -28,6 +28,12 @@ int main(int argc, char **argv) {
+   const bool couch = std::string(argv[3]) == "1";
+   auto *window = SDL_CreateWindow("MGS Recomp", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+       1280, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (couch ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
++#if defined(_WIN32)
++  // SDL's default, Direct3D 9, shows a black window on some Intel drivers
++  // (seen with UHD Graphics 27.20.100.8280). SDL tries the others if this fails;
++  // SDL_RENDER_DRIVER in the environment still takes precedence.
++  SDL_SetHintWithPriority(SDL_HINT_RENDER_DRIVER, "direct3d11", SDL_HINT_DEFAULT);
++#endif
+   auto *renderer = window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC) : nullptr;
+   if (!renderer && window) renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
+   if (!renderer) { std::cerr << SDL_GetError(); SDL_Quit(); return 1; }
