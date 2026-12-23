@@ -8,7 +8,7 @@ All numbers are big-endian. Positions are in the model's rest pose. Triangles co
   base+0x14 meshes x 0x48: f32[3] at 0x20 local and 0x2C world, u16 groups, u16 bone, ..., u32 groups offset.
   group x 0x24: u32 flags, u32 texture ids (relief, colour, gloss), u16 strips, u16 positions, u32 node table (u16 uv index each), 0, 3, u32 strips.
   strip x 0x20: u32 position, node, normal, tangent, tangent, palette and palette-index lists, u16 corners, u16 palette size.
-  A bone blend is 8 bytes: u8[4] weights that add up to 128, u8[4] bones (255: unused).
+  A bone blend is 8 bytes: u8[4] weights, u8[4] bones (bone 255: unused); used weights add up to 128.
 Texture archive ('t', 0x13......): 0x10 count, 0x18 offset of a TPL file, 0x20 records x 0x80 (0x10 id, 0x1C image).
 """
 import struct
@@ -48,15 +48,17 @@ class Model:
                     palette, which = row(5, size), row(6)
                     ids = []
                     for k in range(n):
-                        blend = d[base + blends + palette[which[k]] * 8:][:8]
-                        assert sum(blend[:4]) == 128, 'bone weights do not add up'
+                        blend = d[base + blends + palette[which[k]] * 8:][:8] if which[k] < size else b''
+                        used = [(b, w) for w, b in zip(blend[:4], blend[4:]) if b != 255 and w]
+                        used = used or [(max(0, min(m, bones - 1)), 128)]
+                        assert sum(w for _, w in used) == 128, 'bone weights do not add up'
                         key = (pi[k], ti[k], ni[k], blend)
                         if key not in seen:
                             seen[key] = len(corners)
                             corners.append({'p': P[pi[k]],
                                             'n': tuple(a / 127 for a in N[ni[k]]),
                                             'uv': tuple(a / 4096 for a in T[at(base + nodetable + ti[k] * 2, 'H')[0]]),
-                                            'w': [(b, a / 128) for a, b in zip(blend[:4], blend[4:]) if a]})
+                                            'w': [(b, w / 128) for b, w in used]})
                         ids.append(seen[key])
                     for k in range(n - 2):
                         a, b, c = ids[k:k + 3]

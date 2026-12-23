@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-23 - HD Snake in his diving gear (Steam Deck candidate 4, Windows candidate 5)
+- Six outfits instead of one: under water, arriving, playable at the dock, two stages of the lift film, sneaking suit.
+- One model file holds them all. The new `snake.mgshd` needs this version; an older one ignores it and shows the original.
+- AppImage SHA-256 6df7cd38...b0196c; Windows runtime b31c1eb6...334f79.
+- The model reader now also reads rigid props. One more unit test.
+
 ## 2026-12-23 - HD Snake (Steam Deck candidate 3, Windows candidate 4)
 - The Twin Snakes Snake replaces the original sneaking-suit Snake, moved by the original animation (`0006`).
 - Launcher box "HD Snake"; it appears once the locally made model file is in place.

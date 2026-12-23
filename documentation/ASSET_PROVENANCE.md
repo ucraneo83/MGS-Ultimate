@@ -29,8 +29,9 @@ aa25db27a170c43d39e0c4e7ca17b317e6c9357116f9ab74a0ed70a62f535a53  incoming: Meta
 f6af6fc1148ab7adb6066d71bf817599c127759f37cac6c70da7bfd82fba1ebe  incoming: Metal Gear Solid_ The Twin Snakes.zip.7z
 ```
 Derived, local only: `derived/hd/snake.mgshd`, SHA-256
-a230018a6bc752a73ee7140a8d6d424eeabdb318e3a90dcdb739bafe7b557d4c, made by `fit_snake.py` from Twin Snakes disc 1
-(`r_sna`: 0AF7A622, 13413AA8) and MGS1 disc 1 (cache asset 1974).
+b26984b513e050fea7c285aa774478f6847faea9a516412473a5b2eea2b41b3e, made by `fit_snake.py` from Twin Snakes disc 1
+(`r_sna`: 0AF7A622, 13413AA8; `area01a`: 0AA5346D, 13A5346D; `r_open`: 0AB57FCE, 13A53576) and MGS1 disc 1 (joints of
+cache asset 1974, swim fins of 369).
 
 Extracted images are marked read-only. Everything derived from them goes to `assets-local/derived/`.
 

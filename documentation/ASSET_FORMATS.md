@@ -5,8 +5,18 @@ Only what was checked on the owner's own discs. All Twin Snakes numbers are big-
 ## MGS1 (PSX): KMD model
 Read by upstream `scripts/mgs_assets.py`. Rigid parts with a parent and a joint; seam vertices borrow a vertex of the
 parent. Normals point **inward**. Snake in his sneaking suit is cache asset 1974 (16 parts, 341 faces, stage `init`).
-Other bodies: 370 at the dock (diving hood), 371 mid-change in the lift film, 9671 and 18023 (stages `s10a`, `s10ar`),
-18649 (tuxedo).
+His outfits, all with the same 16 joints (within 6 units):
+
+| Assets | Outfit | Where |
+|---|---|---|
+| 1974 | sneaking suit | from the lift on |
+| 370, 2475 | hood, goggles, vest | playable at the dock |
+| 371, 18647 | hood, goggles, no vest | lift film |
+| 368, 18645 | vest, bare head | not seen in play yet |
+| 369, 18646 | hood, goggles, vest, swim fins | arrival at the dock |
+| 367, 18644, 19147 | the same with breathing mask | under water |
+
+Not replaced: 9671 and 18023 (stages `s10a`, `s10ar`), 18649 (tuxedo).
 
 ## Twin Snakes: model (`k`, id 0x0A......)
 Reader: `shared/asset-converter/tts_model.py`. A descendant of KMD: one mesh per bone, same rest pose, same axes.
@@ -23,10 +33,13 @@ Reader: `shared/asset-converter/tts_model.py`. A descendant of KMD: one mesh per
 - Group (0x24 bytes): flags; texture ids for **relief, colour, gloss**; strip count; node table; strip table.
 - Strip (0x20 bytes): lists of positions, nodes, normals, two tangents, bone-blend palette, palette index per corner.
 - A node is a u16 texture-coordinate index. Coordinates are 1/4096. Positions are whole units in the rest pose.
-- A **bone blend** is 8 bytes: four weights adding up to 128, four bones (255 = unused). `kmy2obj` lists this block as
+- A **bone blend** is 8 bytes: four weights, four bones (bone 255 = unused); the used weights add up to 128. `kmy2obj` lists this block as
   unknown.
 
-Snake in play is `stage.dat` group `r_sna`, model 0AF7A622: 21 bones, 23 meshes, 3,028 triangles.
+Snake in play is `stage.dat` group `r_sna`, model 0AF7A622: 21 bones, 23 meshes, 3,028 triangles. At the dock he is
+group `area01a`, model 0AA5346D (textures 13A5346D). The breathing mask is group `r_open`, model 0AB57FCE. All share one
+skeleton; film versions add 32 face bones below the head. No swim fins were found in the groups of the opening, the
+dock and the lift.
 
 ## Twin Snakes: texture archive (`t`, id 0x13......)
 Count at 0x10, offset of a standard GameCube **TPL** file at 0x18, then records of 0x80 bytes from 0x20 (id at +0x10,

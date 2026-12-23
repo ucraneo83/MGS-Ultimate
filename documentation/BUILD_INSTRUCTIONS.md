@@ -22,10 +22,10 @@ Kit in `~/mgs/deck`, all verified by SHA-256: Steam Runtime 4 *Platform* sysroot
 ## HD Snake model (local only)
 In WSL, with numpy and Pillow, from the project folder:
 ```
-python3 shared/asset-converter/tts_extract.py <Twin Snakes disc 1 image> r_sna assets-local/derived/tts_r_sna
+for g in r_sna area01a r_open; do
+  python3 shared/asset-converter/tts_extract.py <Twin Snakes disc 1 image> $g assets-local/derived/tts_$g; done
 python3 shared/asset-converter/fit_snake.py ~/mgs/mgsone-recomp/scripts assets-local/derived/mgs1-cache \
-  assets-local/derived/tts_r_sna/0AF7A622.bin assets-local/derived/tts_r_sna/13413AA8.bin \
-  assets-local/derived/hd/snake.mgshd assets-local/derived/hd/fit.png
+  assets-local/derived assets-local/derived/hd/snake.mgshd assets-local/derived/hd/fit.png
 ```
 Copy it to `userdata/hd/` (Windows package) or next to the AppImage.
 

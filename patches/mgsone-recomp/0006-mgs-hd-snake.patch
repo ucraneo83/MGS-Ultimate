@@ -26,7 +26,7 @@ index a2b0b40..0b5d44a 100644
    std::array<AssetSection, Count> sections_{};
 diff --git a/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h b/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
 new file mode 100644
-index 0000000..8a3096d
+index 0000000..7219e7a
 --- /dev/null
 +++ b/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
 @@ -0,0 +1,24 @@
@@ -37,11 +37,11 @@ index 0000000..8a3096d
 +#include <vector>
 +
 +namespace ps1::games::mgs {
-+// Optional replacement body for one original character, made locally from the
-+// player's own discs. It follows the live joints of the original model and is
++// Optional replacement bodies for original characters, made locally from the
++// player's own discs. Each follows the live joints of the original model and is
 +// presentation only: guest RAM, packets and collision never see it.
 +//
-+// PS1_MGS_HD_SNAKE=<file> names the model. Its pixels are appended to the
++// PS1_MGS_HD_SNAKE=<file> names the file. Its pixels are appended to the
 +// asset storage, so call this before that storage is uploaded.
 +void loadHdModel(AssetCache &cache);
 +bool hasHdModel(uint32_t asset);
@@ -278,10 +278,10 @@ index b800a5f..a127e74 100644
    const bool sourceOnly = std::memcmp(bytes.data(), "MGSAC003", 8) == 0;
 diff --git a/engine/ps1Runtime/src/games/mgs_hd_model.cpp b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
 new file mode 100644
-index 0000000..a972269
+index 0000000..d6741d9
 --- /dev/null
 +++ b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
-@@ -0,0 +1,211 @@
+@@ -0,0 +1,273 @@
 +#include "runtime/games/mgs_hd_model.h"
 +#include <algorithm>
 +#include <cmath>
@@ -311,13 +311,21 @@ index 0000000..a972269
 +};
 +#pragma pack(pop)
 +struct Model {
-+  uint32_t asset = ~0u;
++  std::vector<uint32_t> assets; // originals which this body replaces
 +  std::vector<std::array<float, 3>> joints;
 +  std::vector<FileVertex> vertices;
 +  std::vector<std::vector<std::array<uint32_t, 3>>> triangles; // per texture
 +  std::vector<std::array<uint32_t, 4>> textures; // byte, levels, width, height
 +};
-+Model model;
++std::vector<Model> models;
++
++const Model *find(uint32_t asset) {
++  for (const auto &model : models)
++    if (std::find(model.assets.begin(), model.assets.end(), asset) !=
++        model.assets.end())
++      return &model;
++  return nullptr;
++}
 +
 +template <typename T>
 +bool take(std::vector<T> &out, uint64_t count, const std::vector<uint8_t> &in,
@@ -351,7 +359,8 @@ index 0000000..a972269
 +    }
 +  return out;
 +}
-+bool parse(const std::vector<uint8_t> &file, AssetCache &cache) {
++bool parseBody(const std::vector<uint8_t> &file, uint32_t assetCount,
++               std::vector<uint8_t> &pixels, Model &next) {
 +  FileHeader head;
 +  if (file.size() < sizeof(head))
 +    return false;
@@ -359,9 +368,8 @@ index 0000000..a972269
 +  if (std::memcmp(head.magic, "MGSHD001", 8) != 0 ||
 +      head.bytes != file.size() - sizeof(head) || head.parts == 0 ||
 +      head.parts > 64 || head.textures == 0 || head.textures > 64 ||
-+      head.asset >= cache.section(AssetCache::Assets).count)
++      head.asset >= assetCount)
 +    return false;
-+  Model next;
 +  size_t at = sizeof(head);
 +  std::vector<FileTriangle> triangles;
 +  std::vector<FileTexture> textures;
@@ -382,7 +390,6 @@ index 0000000..a972269
 +      return false;
 +    next.triangles[t.texture].push_back({t.vertex[0], t.vertex[1], t.vertex[2]});
 +  }
-+  std::vector<uint8_t> pixels;
 +  for (const auto &t : textures) {
 +    const uint64_t size = uint64_t(t.width) * t.height * 4;
 +    if (!t.width || !t.height || t.width > 4096 || t.height > 4096 ||
@@ -401,34 +408,89 @@ index 0000000..a972269
 +      w = nw, h = nh;
 +    }
 +  }
++  if (next.assets.empty())
++    next.assets = {head.asset};
++  return true;
++}
++// One body, or a set: several outfits in one file, each with the originals it
++// stands for. Nothing is kept unless every body is sound.
++bool parse(const std::vector<uint8_t> &file, AssetCache &cache) {
++  const uint32_t assetCount = cache.section(AssetCache::Assets).count;
++  std::vector<uint8_t> pixels;
++  std::vector<Model> loaded;
++  const auto word = [&](size_t at) {
++    uint32_t value = 0;
++    std::memcpy(&value, file.data() + at, 4);
++    return value;
++  };
++  if (file.size() >= 12 && std::memcmp(file.data(), "MGSHD002", 8) == 0) {
++    const uint32_t bodies = word(8);
++    size_t at = 12;
++    if (bodies == 0 || bodies > 64)
++      return false;
++    for (uint32_t b = 0; b < bodies; ++b) {
++      Model next;
++      if (file.size() - at < 4)
++        return false;
++      const uint32_t count = word(at);
++      at += 4;
++      if (count == 0 || count > 64 || (file.size() - at) / 4 < count + 1u)
++        return false;
++      for (uint32_t i = 0; i < count; ++i, at += 4) {
++        next.assets.push_back(word(at));
++        if (next.assets.back() >= assetCount)
++          return false;
++      }
++      const uint32_t size = word(at);
++      at += 4;
++      if (size > file.size() - at)
++        return false;
++      const std::vector<uint8_t> body(file.begin() + at,
++                                      file.begin() + at + size);
++      at += size;
++      if (!parseBody(body, assetCount, pixels, next))
++        return false;
++      loaded.push_back(std::move(next));
++    }
++    if (at != file.size())
++      return false;
++  } else {
++    Model next;
++    if (!parseBody(file, assetCount, pixels, next))
++      return false;
++    loaded.push_back(std::move(next));
++  }
 +  const uint32_t base = cache.append(pixels);
-+  for (auto &t : next.textures)
-+    t[0] += base;
-+  next.asset = head.asset;
-+  model = std::move(next);
++  for (auto &model : loaded)
++    for (auto &t : model.textures)
++      t[0] += base;
++  models = std::move(loaded);
 +  return true;
 +}
 +} // namespace
 +
 +void loadHdModel(AssetCache &cache) {
-+  model = {};
++  models.clear();
 +  const char *path = std::getenv("PS1_MGS_HD_SNAKE");
 +  if (!path || !*path)
 +    return;
 +  std::ifstream f(path, std::ios::binary);
 +  const std::vector<uint8_t> file{std::istreambuf_iterator<char>(f), {}};
 +  const bool good = f && parse(file, cache);
-+  std::printf("[MGS HD] %s: %s\n", good ? "model loaded" : "model NOT loaded, "
-+              "the original is used", path);
++  if (good)
++    std::printf("[MGS HD] %zu bodies loaded: %s\n", models.size(), path);
++  else
++    std::printf("[MGS HD] NOT loaded, the original is used: %s\n", path);
 +}
 +bool hasHdModel(uint32_t asset) {
-+  return asset != ~0u && asset == model.asset;
++  return asset != ~0u && find(asset);
 +}
 +std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
 +                                const SceneInstance &instance) {
-+  if (!hasHdModel(instance.asset) ||
-+      instance.models.size() != model.joints.size())
++  const Model *found = instance.asset == ~0u ? nullptr : find(instance.asset);
++  if (!found || instance.models.size() != found->joints.size())
 +    return {};
++  const Model &model = *found;
 +  // Rest pose to eye space and to world space, per original part. The eye rows
 +  // repeat the overscan and widescreen scales of the original faces.
 +  struct Part {
@@ -811,10 +873,10 @@ index 57ea8f4..665fba2 100644
      runtime/test_mgs_pose.cpp
 diff --git a/engine/ps1Test/runtime/test_mgs_hd_model.cpp b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
 new file mode 100644
-index 0000000..fcb9b0f
+index 0000000..f13dd7f
 --- /dev/null
 +++ b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,191 @@
 +#include "runtime/games/mgs_hd_model.h"
 +#include <gtest/gtest.h>
 +#include <cstdlib>
@@ -938,6 +1000,56 @@ index 0000000..fcb9b0f
 +  instance.asset = 0;
 +  instance.models.pop_back();
 +  EXPECT_TRUE(mgs::poseHdModel(scene, instance).empty());
++}
++
++TEST(MgsHdModel, OneFileHoldsSeveralOutfitsForSeveralOriginals) {
++  auto cache = realCache();
++  if (cache.bytes().empty())
++    GTEST_SKIP() << "needs the local asset cache";
++  const auto set = [](std::vector<uint32_t> second) {
++    Bytes file;
++    for (char c : std::string("MGSHD002"))
++      file << c;
++    file << 2u;
++    auto first = body(0), other = body(5);
++    // The second body differs: its first joint sits at x = 2.
++    const float two = 2;
++    std::memcpy(other.data() + 32, &two, 4);
++    file << 1u << 0u << uint32_t(first.size());
++    file.insert(file.end(), first.begin(), first.end());
++    file << uint32_t(second.size());
++    for (uint32_t asset : second)
++      file << asset;
++    file << uint32_t(other.size());
++    file.insert(file.end(), other.begin(), other.end());
++    return file;
++  };
++  ASSERT_TRUE(load(set({5, 7}), cache));
++  EXPECT_TRUE(mgs::hasHdModel(5));
++  EXPECT_TRUE(mgs::hasHdModel(7));
++  EXPECT_FALSE(mgs::hasHdModel(6));
++  mgs::SceneSnapshot scene;
++  scene.view = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 100, 1};
++  mgs::SceneInstance instance;
++  instance.models.resize(2);
++  for (auto &m : instance.models)
++    m.presentationWorld = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
++  instance.asset = 0;
++  const auto a = mgs::poseHdModel(scene, instance);
++  instance.asset = 7;
++  const auto b = mgs::poseHdModel(scene, instance);
++  ASSERT_EQ(a.size(), 1u);
++  ASSERT_EQ(b.size(), 1u);
++  EXPECT_NEAR(a[0].batch->vertices[0][0], 1, 1e-4);
++  EXPECT_NEAR(b[0].batch->vertices[0][0], -1, 1e-4);
++  EXPECT_NE(a[0].texture[0], b[0].texture[0]);
++
++  const size_t before = cache.bytes().size();
++  EXPECT_FALSE(load(set({5, 0xffffff}), cache)) << "one bad body refuses all";
++  auto cutShort = set({5});
++  cutShort.pop_back();
++  EXPECT_FALSE(load(cutShort, cache));
++  EXPECT_EQ(cache.bytes().size(), before);
 +}
 +
 +TEST(MgsHdModel, RefusesDamagedFilesWithoutTouchingTheCache) {

@@ -25,7 +25,7 @@
 - **mgs-snakes locks 60 FPS** (logic tied to frame rate); disc 2 under‑tested; Windows build needs AVX2.
 - **Branch C cinematic editing has no existing tool** — the TTS cutscene data format is not publicly
   reverse‑engineered. This is the project's biggest unknown.
-- **HD Snake, known limits:** checked at the dock (test only), in the lift films and at the heliport (run, crouch, crawl).
+- **HD Snake, known limits:** checked in the opening, at the dock, in the lift films and at the heliport (run, crouch, crawl).
   Not checked: every weapon in his hand, first-person view, ladders, ropes, water, stages `s10a`/`s10ar` (a slightly
   different original model there, so he shows as the original).
 - HD Snake's face does not move. The original head is also one rigid piece, so there is no motion to follow.

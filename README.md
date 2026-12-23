@@ -38,6 +38,6 @@ builds/ patches/ backups/   (git-ignored)                  documentation/  the d
 `CHANGELOG.md`, `KNOWN_ISSUES.md`, `BUILD_INSTRUCTIONS.md`.
 
 ## Next steps
-1. Branch B: Windows candidate 4 and Steam Deck candidate 3 are built, with HD Snake. Next: play-test (`documentation/PLAYING.md`).
+1. Branch B: Windows candidate 5 and Steam Deck candidate 4 are built, with HD Snake in all his early outfits. Next: play-test (`documentation/PLAYING.md`).
 2. After the play test: next HD characters (the reader was only tried on Snake so far).
 3. Get Twin Snakes disc 2, then build `mgs-snakes` (Branch C).
