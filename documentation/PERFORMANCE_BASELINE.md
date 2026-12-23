@@ -9,14 +9,29 @@ PC: Core i5-10300H, 16 GB, GTX 1650 (driver 561.09), Windows 11. Unmodified game
 | Dock, walking | 720p | full speed (99.8%) | quiet PC, as played |
 | Dock, average GPU time per frame | 720p / 1080p / 1440p | 4.5 / 8.9 / 13.2 ms | GPU timers on |
 | Title to dock, average GPU time | 4K | 17.3 ms: too heavy for this card | GPU timers on |
-| Opening, 1080p and 720p | 73% of full speed | quiet PC (3-7% load), as played |
+| Opening before patch 0005, 1080p and 720p | 73% of full speed | quiet PC (3-7% load), as played |
+| Opening, 99 s without a break, 1080p | **100%**, every 100-tick stretch 99-101% | patch 0005, busy PC, hidden window |
 | Linux build, first 50 s of the game, no graphics | 50.01 s: exact speed | Ubuntu (WSL) |
 
-The opening is not limited by the graphics card's resolution. When it falls behind, the sound breaks up.
+Slow opening scene, 10 s of game, same busy PC, runs back to back within each build:
+
+| Version | Speed | One picture on the main thread | Tile uploads per picture |
+|---|---|---|---|
+| Single tiles | 38% | 49 ms | 6,994 |
+| Merged tiles | 73% | 16 ms | 200 |
+| Next build, merged tiles, clock waits | 83% | 14 ms | 167 |
+| Next build, merged tiles, clock keeps running | 100% | 10 ms | 120 |
+
 Short runs mislead here: start-up varies by seconds, so compare runs of at least 900 frames.
 
 ## Measuring correctly
 - `PS1_METRICS` and the GPU timers slow the game a lot (counters behind locks). Never time with them:
   use `tests/speed.py` or `launch_check.py --as-played`.
+- `PS1_TIMELINE=<file>` (patch 0005) records named spans without locks. `tests/scene_time.py` runs the slow scene and
+  prints where the time goes; `tests/stalls.py` lists the longest pauses.
+- Before timing a **visible** window, run `tests/desktop_refresh.py`: below about 50 a second the screen is asleep and
+  the result means nothing.
+- To compare pictures, slow the clock (`PS1_VBLANK_PERIOD_US=100000`) so no version lags, then use
+  `tests/compare_pictures.py`.
 - Check what else is running. Repeat a known scene next to the one being measured.
 - `shared/performance-tools/win_sampler.py` shows which functions the busy threads are in.

@@ -7,11 +7,17 @@
 - **Fixed by us (patch 0004): the AppImage crashed at start** ("Failed loading SDL3 library"). The packager left out
   SDL3, which today's SDL2 loads while running. System libraries now come first and ours fill the gaps.
 - The game window itself is fine on Windows. Earlier black captures were of a dark part of the intro.
-- **The second half of the opening is slow**, also on a quiet PC: about 73% speed over the scene, lowest in the
-  control room. Resolution makes no difference. Cause not found: neither thread is fully busy, and the many
-  see-through sprites already use the fast route. It is not interactive. Not yet timed on a Deck.
-- Patch 0003 (catch-up pacing) gave no measurable gain in that scene. It is kept because it only acts when a tick is
-  already late; `PS1_MGS_CATCH_UP=0` switches it off.
+- **Fixed by us (patch 0005): the second half of the opening ran at about 73% speed.** Two causes:
+  1. The game recorded about 7,000 single 8x8 texture tiles per picture, and each was copied, checked and moved several
+     times. Neighbouring tiles are now recorded as one rectangle (about 200 per picture).
+  2. The game clock waited whenever the game was drawing. It now keeps running, and the picture is taken as the drawing
+     ends. `PS1_MGS_MERGE_TILES=0` and `PS1_MGS_DEFER_LATCH=0` switch the two parts off.
+- In that scene the game draws about 21-24 pictures a second on this PC (measured while the PC was busy); its goal is
+  about 30. Speed and sound are right, but motion is a little less smooth than it could be.
+- **Open:** the fix was timed with a hidden window only. A visible-window check was impossible because the screen was
+  asleep (Windows then refreshes 3.5 times a second, which stalls any game window). Not timed on a Deck either.
+- Patch 0003 (catch-up pacing) gave no measurable gain on its own; patch 0005 builds on it.
+  `PS1_MGS_CATCH_UP=0` switches both clock changes off.
 - One upstream Python test (`test_mgs_shutdown`) fails at random: it reads a file before it is written.
 
 - **mgsone-recomp is alpha/UNTESTED:** no certified full campaign; full fights, jeep combat, and a

@@ -9,6 +9,7 @@ never touched. --fast shortens the emulated frame period: useful to reach a scen
 import argparse
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -54,6 +55,7 @@ def main():
     p.add_argument('--runtime', type=Path, help='another mgs-runtime.exe in the package bin folder')
     p.add_argument('--catch-up', help='late VBlanks the game may repay (patch 0003); 0 is the old pacing')
     p.add_argument('--visible', action='store_true', help='show the window: Windows 11 slows the timers of hidden ones')
+    p.add_argument('--vsync', choices=('on', 'off'), help='override how pictures are handed to the screen')
     p.add_argument('--env', action='append', default=[], metavar='NAME=VALUE', help='extra variable for the game')
     p.add_argument('--save-at', type=int, help='write a state at this VBlank and exit (runs without graphics)')
     p.add_argument('--load', type=Path, help='output folder of an earlier --save-at run, to start from its state')
@@ -71,6 +73,8 @@ def main():
     for key, name in (('memory_cards', 'cards'), ('savestates', 'states')):
         (out / name).mkdir()
         text = text.replace((paths.data / key).as_posix(), (out / name).as_posix())
+    if a.vsync:
+        text = re.sub(r'(?m)^vsync = \w+', f"vsync = {'true' if a.vsync == 'on' else 'false'}", text)
     (out / 'runtime.toml').write_text(text, encoding='utf-8')
     env = {k: v for k, v in os.environ.items() if not k.startswith(('PS1_', 'VK_', 'SDL_'))}
     env.update(PS1_MGS_MESH_REPLAY='1', PS1_MGS_ASSET_CACHE=str(media / 'assets.mgsc'), PS1_PRESENT_WINDOWED='1',

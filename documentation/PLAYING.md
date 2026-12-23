@@ -46,8 +46,9 @@ For any fault: where it happened, what you did just before, and a screenshot (St
 The launcher's support menu can export a diagnostics file.
 
 ## Good to know
-- The second half of the opening runs slowly and its sound may break up. Start skips it. Gameplay at the dock runs at
-  full speed.
+- The opening used to run slowly in its second half. This is fixed in the build of 2026-12-23 13:37 (Deck candidate 2,
+  Windows candidate 3). An older AppImage still has it: replace the file, your saves and imported discs stay.
+- Gameplay at the dock runs at full speed at 720p and 1080p on the GTX 1650 PC.
 - Close heavy programs before playing.
 - On a GTX 1650 use 1080p. 4K is too heavy for it.
 

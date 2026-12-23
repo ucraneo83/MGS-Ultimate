@@ -1,0 +1,666 @@
+diff --git a/engine/ps1Runtime/include/runtime/gpu/gpu.h b/engine/ps1Runtime/include/runtime/gpu/gpu.h
+index b4f44a2..cc540f0 100644
+--- a/engine/ps1Runtime/include/runtime/gpu/gpu.h
++++ b/engine/ps1Runtime/include/runtime/gpu/gpu.h
+@@ -325,6 +325,18 @@ public:
+   // Snapshot the current display region into the display buffer.
+   // Call this at VBlank time from the main thread.
+   void snapshotDisplayBuffer(uint64_t latchFrame = UINT64_MAX);
++  // VBlank latch which need not wait for a running ordering table. When
++  // mayDefer is set and a command batch is open, the game thread takes the
++  // snapshot as it closes the batch: the same completed VRAM the caller would
++  // have waited for, while the guest clock keeps running.
++  void latchVBlank(uint64_t latchFrame, bool mayDefer);
++  uint64_t displayLatchCount() const {
++    return displayLatchCount_.load(std::memory_order_acquire);
++  }
++  // The latch most recently handed to a renderer.
++  uint64_t copiedLatchCount() const {
++    return copiedLatchCount_.load(std::memory_order_acquire);
++  }
+ 
+   // Keep one logical GP0 list indivisible with respect to the VBlank latch.
+   // Individual writes remain safe outside a batch; recursive locking lets
+@@ -474,6 +486,13 @@ private:
+   // its ordinary per-call safety for MMIO and tests.
+   mutable std::recursive_mutex gpuTimelineMutex_;
+ 
++  void takeDeferredLatches();
++  std::mutex deferredLatchMutex_;
++  std::vector<uint64_t> deferredLatches_;
++  bool commandBatchOpen_ = false;
++  std::atomic<uint64_t> displayLatchCount_{0};
++  mutable std::atomic<uint64_t> copiedLatchCount_{0};
++
+   enum class PolygonRoute : uint8_t {
+     Compatibility3D,
+     Precise3D,
+diff --git a/engine/ps1Runtime/include/runtime/gpu/modern_replay.h b/engine/ps1Runtime/include/runtime/gpu/modern_replay.h
+index 428a4d6..5b472b0 100644
+--- a/engine/ps1Runtime/include/runtime/gpu/modern_replay.h
++++ b/engine/ps1Runtime/include/runtime/gpu/modern_replay.h
+@@ -385,6 +385,10 @@ struct NativeTileUpload {
+   // native tiles required by texture/CLUT feedback before a later draw.
+   std::vector<uint16_t> pixels;
+   uint64_t nativeRevision = 0;
++  // Empty when every tile has nativeRevision. A merged rectangle instead
++  // lists each tile's own revision in row-major order (nativeRevision is then
++  // the newest), so the reader proves exactly what single tiles would prove.
++  std::vector<uint64_t> tileRevisions;
+ 
+   bool operator==(const NativeTileUpload &) const = default;
+ };
+diff --git a/engine/ps1Runtime/include/runtime/gpu/modern_replay_recorder.h b/engine/ps1Runtime/include/runtime/gpu/modern_replay_recorder.h
+index 1aa53e1..91d3a64 100644
+--- a/engine/ps1Runtime/include/runtime/gpu/modern_replay_recorder.h
++++ b/engine/ps1Runtime/include/runtime/gpu/modern_replay_recorder.h
+@@ -28,6 +28,9 @@ struct ReplayRecorderConfig {
+   // framebuffer feedback and guest reads have a Vulkan-owned or lazily
+   // materialized authoritative path.
+   bool omitProjectedPresentationNativeRasterDiagnostic = false;
++  // Record the stale 8x8 tiles of one read as the fewest rectangles instead of
++  // one operation each. A streamed scene can refresh 7,000 tiles per picture.
++  bool mergeNativeTiles = false;
+ 
+   bool operator==(const ReplayRecorderConfig &) const = default;
+ };
+@@ -220,6 +223,9 @@ private:
+   void clearNativeReadCache() noexcept;
+   NativeTileUpload snapshotTile(uint32_t tileIndex, uint64_t revision,
+                                 std::span<const Color16> nativeVram) const;
++  // Records the tiles (ascending, unique) as the fewest full rectangles.
++  void recordMergedTiles(std::span<const uint32_t> tiles,
++                         std::span<const Color16> nativeVram);
+   NativePoint cpuUploadDestination(uint64_t transferPixelOffset) const;
+   uint64_t pendingRequiredCount() const;
+ 
+diff --git a/engine/ps1Runtime/include/runtime/timeline.h b/engine/ps1Runtime/include/runtime/timeline.h
+new file mode 100644
+index 0000000..1a671c4
+--- /dev/null
++++ b/engine/ps1Runtime/include/runtime/timeline.h
+@@ -0,0 +1,65 @@
++#pragma once
++// Diagnostic timeline: PS1_TIMELINE=<file> records named spans in memory and writes them at exit.
++// Unlike PS1_METRICS it takes no lock per event, so the timings are close to normal play.
++#include <atomic>
++#include <chrono>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <functional>
++#include <memory>
++#include <string>
++#include <string_view>
++#include <thread>
++
++namespace ps1::timeline {
++struct Event {
++  const char *name;
++  uint64_t start, end;
++  uint64_t thread;
++  int64_t value;
++};
++struct Log {
++  static constexpr size_t kMax = 1u << 21;
++  const char *path = std::getenv("PS1_TIMELINE");
++  std::unique_ptr<Event[]> events{path ? new Event[kMax]() : nullptr};
++  std::atomic<size_t> count{0};
++  ~Log() {
++    if (!events)
++      return;
++    if (std::FILE *f = std::fopen(path, "w")) {
++      const size_t n = count < kMax ? count.load() : kMax;
++      for (size_t i = 0; i < n; ++i) {
++        const Event &e = events[i];
++        if (e.name)
++          std::fprintf(f, "%s\t%llu\t%llu\t%llu\t%lld\n", e.name,
++                       (unsigned long long)e.start, (unsigned long long)e.end,
++                       (unsigned long long)e.thread, (long long)e.value);
++      }
++      std::fclose(f);
++    }
++  }
++};
++inline Log log;
++inline bool on() { return log.events != nullptr; }
++inline uint64_t now() {
++  return std::chrono::duration_cast<std::chrono::nanoseconds>(
++             std::chrono::steady_clock::now().time_since_epoch())
++      .count();
++}
++inline void add(const char *name, uint64_t start, uint64_t end, int64_t value = 0) {
++  const size_t i = log.count.fetch_add(1, std::memory_order_relaxed);
++  if (i < Log::kMax)
++    log.events[i] = {name, start, end, std::hash<std::thread::id>{}(std::this_thread::get_id()), value};
++}
++struct Span {
++  const char *name;
++  int64_t value;
++  uint64_t start;
++  explicit Span(const char *n, int64_t v = 0) : name(n), value(v), start(on() ? now() : 0) {}
++  ~Span() {
++    if (start)
++      add(name, start, now(), value);
++  }
++};
++} // namespace ps1::timeline
+diff --git a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
+index ffc213d..b9ca4da 100644
+--- a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
++++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
+@@ -1,3 +1,4 @@
++#include "runtime/timeline.h"
+ #include "runtime/games/mgs_mesh_replay.h"
+ #include "runtime/cpu_context.h"
+ #include "runtime/games/mgs_decomp.h"
+@@ -1081,6 +1082,7 @@ void meshDividePacket(recomp_context *ctx) {
+   subdivided[divideBuffer][child] = face;
+ }
+ void prepareMeshReplay(recomp_context *ctx) {
++  const ps1::timeline::Span prepSpan("g.prepareMeshReplay");
+   if (!enabled || !active() || !ctx || !ctx->mem)
+     return;
+   captureSurfaceEffects({ctx->mem->ramPtr(),Memory::RAM_SIZE});
+diff --git a/engine/ps1Runtime/src/gpu/gpu.cpp b/engine/ps1Runtime/src/gpu/gpu.cpp
+index 37ebfcf..17f7d47 100644
+--- a/engine/ps1Runtime/src/gpu/gpu.cpp
++++ b/engine/ps1Runtime/src/gpu/gpu.cpp
+@@ -7,6 +7,7 @@
+ #include "runtime/games/mgs_surface_effects.h"
+ #include "runtime/gpu/display_geometry.h"
+ #include "runtime/memory.h"
++#include "runtime/timeline.h"
+ #include "runtime/metrics.h"
+ #include <algorithm>
+ #include <chrono>
+@@ -35,7 +36,7 @@ namespace {
+ class ScopedGpuMetricTimer {
+ public:
+   explicit ScopedGpuMetricTimer(std::string_view metric) noexcept
+-      : metric_(metric), enabled_(metrics::enabled()) {
++      : span_(metric.data()), metric_(metric), enabled_(metrics::enabled()) {
+     if (enabled_)
+       start_ = Clock::now();
+   }
+@@ -51,6 +52,7 @@ public:
+ 
+ private:
+   using Clock = std::chrono::steady_clock;
++  timeline::Span span_;
+   std::string_view metric_;
+   bool enabled_ = false;
+   Clock::time_point start_{};
+@@ -585,7 +587,10 @@ void GPU::loadGuestState(const GuestState &state) {
+ 
+ void GPU::snapshotDisplayBuffer(uint64_t latchFrame) {
+   const ScopedGpuMetricTimer snapshotTimer("host.gpu.snapshot_display_us");
++  const uint64_t lockAsked = timeline::on() ? timeline::now() : 0;
+   std::lock_guard<std::recursive_mutex> timelineLock(gpuTimelineMutex_);
++  if (lockAsked)
++    timeline::add("snapshot.lock_wait", lockAsked, timeline::now());
+   std::lock_guard<std::mutex> displayLock(displayMutex_);
+   // Schema 5 distinguishes OT-authoritative real-W stores from schema 4's
+   // cross-packet LEQUAL policy. Analysis scripts must branch on this state
+@@ -639,6 +644,7 @@ void GPU::snapshotDisplayBuffer(uint64_t latchFrame) {
+   // A failed seal must never leave the previous latch's identity paired with
+   // newly latched native pixels. This also clears the token while capture is
+   // disabled. displayMutex_ protects both sides of the snapshot/token pair.
++  displayLatchCount_.fetch_add(1, std::memory_order_release);
+   displayReplayFrame_.reset();
+   if (replayRecorder_.enabled()) {
+     replay::FrameLatch replayLatch;
+@@ -972,9 +978,34 @@ void GPU::beginCommandBatch() {
+     activeSubmissionId_ = ++nextSubmissionId_;
+     submissionStats_ = {};
+     submissionStats_.startVblank = ps1::metrics::traceFrame();
++    std::lock_guard lock(deferredLatchMutex_);
++    commandBatchOpen_ = true;
+   }
+ }
+ 
++void GPU::latchVBlank(uint64_t latchFrame, bool mayDefer) {
++  if (mayDefer) {
++    std::lock_guard lock(deferredLatchMutex_);
++    // Keep the order: a new number may not overtake one still waiting.
++    if (commandBatchOpen_ && deferredLatches_.size() < 8) {
++      deferredLatches_.push_back(latchFrame);
++      return;
++    }
++  }
++  snapshotDisplayBuffer(latchFrame);
++}
++
++void GPU::takeDeferredLatches() {
++  std::vector<uint64_t> due;
++  {
++    std::lock_guard lock(deferredLatchMutex_);
++    commandBatchOpen_ = false;
++    due.swap(deferredLatches_);
++  }
++  for (const uint64_t latchFrame : due)
++    snapshotDisplayBuffer(latchFrame);
++}
++
+ void GPU::endCommandBatch() {
+   if (commandBatchDepth_ == 0)
+     return;
+@@ -1000,6 +1031,8 @@ void GPU::endCommandBatch() {
+     lastCompletedSubmissionId_ = activeSubmissionId_;
+     activeSubmissionId_ = 0;
+   }
++  if (commandBatchDepth_ == 0)
++    takeDeferredLatches();
+   gpuTimelineMutex_.unlock();
+ }
+ 
+@@ -1040,6 +1073,10 @@ GPU::DisplayCopyStatus GPU::copyDisplayVRAMIfChanged(
+     std::vector<Color16> &destination, uint64_t knownContentRevision,
+     DisplayState *state, replay::CrashReplayFramePtr *replayFrame) const {
+   std::lock_guard<std::mutex> lock(displayMutex_);
++  // The lock pairs this number with the pixels copied below, so a latch taken
++  // while a picture starts is never presented twice.
++  copiedLatchCount_.store(displayLatchCount_.load(std::memory_order_relaxed),
++                          std::memory_order_release);
+   if(replayFrame && !photoPresentations_.empty()) {
+     auto photo=std::move(photoPresentations_.front());photoPresentations_.pop_front();
+     if(state) *state=photo.state;
+diff --git a/engine/ps1Runtime/src/gpu/modern_replay_preflight.cpp b/engine/ps1Runtime/src/gpu/modern_replay_preflight.cpp
+index c03b35d..800ca6a 100644
+--- a/engine/ps1Runtime/src/gpu/modern_replay_preflight.cpp
++++ b/engine/ps1Runtime/src/gpu/modern_replay_preflight.cpp
+@@ -578,16 +578,24 @@ bool applyNativeTileUpload(const NativeTileUpload &upload,
+     return false;
+   }
+   const NativeTileSet tiles = wrappedRectTiles(upload.destination);
+-  for (const uint32_t tile : tiles) {
+-    if (state.knownNativeTiles.test(tile) &&
+-        upload.nativeRevision <= state.nativeTileRevisions[tile]) {
++  const bool merged = !upload.tileRevisions.empty();
++  if (merged && upload.tileRevisions.size() != tiles.size()) {
++    result.reason = ReplayPreflightReason::NativeTileGeometryInvalid;
++    return false;
++  }
++  const auto revision = [&](std::size_t index) {
++    return merged ? upload.tileRevisions[index] : upload.nativeRevision;
++  };
++  for (std::size_t index = 0; index < tiles.size(); ++index) {
++    if (state.knownNativeTiles.test(tiles[index]) &&
++        revision(index) <= state.nativeTileRevisions[tiles[index]]) {
+       result.reason = ReplayPreflightReason::NativeRevisionNotAdvanced;
+       return false;
+     }
+   }
+-  for (const uint32_t tile : tiles) {
+-    state.nativeTileRevisions[tile] = upload.nativeRevision;
+-    state.knownNativeTiles.set(tile);
++  for (std::size_t index = 0; index < tiles.size(); ++index) {
++    state.nativeTileRevisions[tiles[index]] = revision(index);
++    state.knownNativeTiles.set(tiles[index]);
+   }
+   ++result.counters.nativeTileUploads;
+   result.counters.nativeTilesTouched += tiles.size();
+diff --git a/engine/ps1Runtime/src/gpu/modern_replay_recorder.cpp b/engine/ps1Runtime/src/gpu/modern_replay_recorder.cpp
+index 406d43d..c8625bc 100644
+--- a/engine/ps1Runtime/src/gpu/modern_replay_recorder.cpp
++++ b/engine/ps1Runtime/src/gpu/modern_replay_recorder.cpp
+@@ -463,18 +463,76 @@ NativeReadDependency CrashReplayRecorder::prepareNativeTilesRead(
+   NativeReadDependency dependency;
+   dependency.required = true;
+   dependency.tileCount = static_cast<uint32_t>(readTiles.size());
++  TileSet stale;
+   for (const uint32_t tileIndex : readTiles) {
+     const uint64_t revision = nativeTileRevision_[tileIndex];
+     if (queuedTileRevision_[tileIndex] != revision) {
+-      builder_.record(snapshotTile(tileIndex, revision, nativeVram));
++      if (config_.mergeNativeTiles)
++        stale.push_back(tileIndex);
++      else
++        builder_.record(snapshotTile(tileIndex, revision, nativeVram));
+       queuedTileRevision_[tileIndex] = revision;
+     }
+     dependency.versionHash = appendNativeReadDependencyHash(
+         dependency.versionHash, tileIndex, revision);
+   }
++  recordMergedTiles(stale, nativeVram);
+   return dependency;
+ }
+ 
++void CrashReplayRecorder::recordMergedTiles(
++    std::span<const uint32_t> tiles, std::span<const Color16> nativeVram) {
++  struct Block {
++    uint32_t x, y, width, height;
++  };
++  // Rows arrive in ascending order. A run extends the block above it when
++  // both cover the same columns; every other run starts its own block.
++  std::vector<Block> blocks;
++  for (std::size_t first = 0; first < tiles.size();) {
++    std::size_t last = first;
++    while (last + 1 < tiles.size() && tiles[last + 1] == tiles[last] + 1 &&
++           tiles[last + 1] % TILES_X != 0)
++      ++last;
++    const Block run{tiles[first] % TILES_X, tiles[first] / TILES_X,
++                    static_cast<uint32_t>(last - first + 1), 1};
++    const auto above =
++        std::find_if(blocks.rbegin(), blocks.rend(), [&](const Block &block) {
++          return block.x == run.x && block.width == run.width &&
++                 block.y + block.height == run.y;
++        });
++    if (above != blocks.rend())
++      ++above->height;
++    else
++      blocks.push_back(run);
++    first = last + 1;
++  }
++  for (const Block &block : blocks) {
++    NativeTileUpload upload;
++    upload.destination = {static_cast<int32_t>(block.x * TILE_WIDTH),
++                          static_cast<int32_t>(block.y * TILE_HEIGHT),
++                          block.width * TILE_WIDTH, block.height * TILE_HEIGHT};
++    upload.tileRevisions.reserve(static_cast<std::size_t>(block.width) *
++                                 block.height);
++    for (uint32_t row = 0; row < block.height; ++row)
++      for (uint32_t column = 0; column < block.width; ++column)
++        upload.tileRevisions.push_back(
++            nativeTileRevision_[(block.y + row) * TILES_X + block.x + column]);
++    upload.nativeRevision = *std::max_element(upload.tileRevisions.begin(),
++                                              upload.tileRevisions.end());
++    upload.pixels.reserve(static_cast<std::size_t>(upload.destination.width) *
++                          upload.destination.height);
++    for (uint32_t row = 0; row < upload.destination.height; ++row) {
++      const auto source = nativeVram.subspan(
++          static_cast<std::size_t>(upload.destination.y + row) * NATIVE_WIDTH +
++              upload.destination.x,
++          upload.destination.width);
++      for (const Color16 pixel : source)
++        upload.pixels.push_back(pixel.raw);
++    }
++    builder_.record(std::move(upload));
++  }
++}
++
+ void CrashReplayRecorder::recordDraw(DrawPacket packet,
+                                      std::span<const Color16> nativeVram) {
+   requireEnabled();
+diff --git a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+index 8e328c7..aaa494f 100644
+--- a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
++++ b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+@@ -21,6 +21,7 @@
+ #include "runtime/gpu/modern_replay_vulkan_copy.h"
+ #include "runtime/gpu/modern_replay_vulkan_diagnostics.h"
+ #include "runtime/gpu/vulkan_replay_seed.h"
++#include "runtime/timeline.h"
+ #include "runtime/metrics.h"
+ #include "runtime/gpu/vulkan_memory_metrics.h"
+ #include "runtime/mips_construction_lineage.h"
+@@ -69,7 +70,7 @@ namespace {
+ class ScopedMetricTimer {
+ public:
+   explicit ScopedMetricTimer(std::string_view metric) noexcept
+-      : metric_(metric), enabled_(metrics::enabled()) {
++      : span_(metric.data()), metric_(metric), enabled_(metrics::enabled()) {
+     if (enabled_)
+       start_ = Clock::now();
+   }
+@@ -85,6 +86,7 @@ public:
+ 
+ private:
+   using Clock = std::chrono::steady_clock;
++  timeline::Span span_;
+   std::string_view metric_;
+   bool enabled_ = false;
+   Clock::time_point start_{};
+@@ -27576,7 +27578,10 @@ struct RendererVulkan::Impl {
+     bool interpolationBackupRecordedThisSubmit = false;
+     bool diagnosticReadbackRecordedThisSubmit = false;
+     if (replayScheduler != nullptr && replaySnapshot != nullptr) {
+-      replayPlan.emplace(replayScheduler->plan(*replaySnapshot));
++      {
++        const timeline::Span planSpan("r.plan");
++        replayPlan.emplace(replayScheduler->plan(*replaySnapshot));
++      }
+       if (replayPlan->route() ==
+           replay::ModernReplaySubmissionRoute::M1Replay) {
+         const auto downgrade = [&](std::string_view stage) {
+@@ -27601,6 +27606,17 @@ struct RendererVulkan::Impl {
+ 
+         const replay::ReplayExecutionPlanResult execution =
+             replay::planModernReplayExecution(replayPlan->frames());
++        if (timeline::on()) {
++          int64_t operations = 0, tiles = 0;
++          for (const auto &recorded : replayPlan->frames())
++            for (const auto &operation : recorded->operations()) {
++              ++operations;
++              tiles += std::holds_alternative<replay::NativeTileUpload>(operation);
++            }
++          const uint64_t at = timeline::now();
++          timeline::add("#operations", at, at, operations);
++          timeline::add("#tile_uploads", at, at, tiles);
++        }
+         if (!execution.accepted()) {
+           ps1::metrics::setState(
+               "host.renderer.vulkan_replay_last_execution_plan_reason",
+@@ -27648,6 +27664,7 @@ struct RendererVulkan::Impl {
+           } else if (!liveReplayBatchSupported(baked.batch)) {
+             downgrade("unsupported_batch");
+           } else {
++            const timeline::Span readsSpan("r.screenreads");
+             if (games::mgs::active())
+               games::mgs::prepareColorPresentation(baked.batch);
+             if (games::mgs::active() &&
+@@ -29188,6 +29205,11 @@ bool RendererVulkan::init(const std::string &windowTitle, int width, int height,
+     impl_ = std::make_unique<Impl>();
+     impl_->init(window_, vsync, options_);
+     replay::ReplayRecorderConfig replayConfig;
++    const char *mergeTiles = std::getenv("PS1_MGS_MERGE_TILES");
++    replayConfig.mergeNativeTiles =
++        games::mgs::active() && !(mergeTiles && *mergeTiles == '0');
++    fmt::print("[RendererVK] texture tiles: {}\n",
++               replayConfig.mergeNativeTiles ? "merged" : "single");
+     replayConfig.enabled = impl_->liveReplayEnabled;
+     replayConfig.internalScale = acceleratedScale(options_.internalScale);
+     replayConfig.pgxp = options_.pgxp;
+@@ -29269,6 +29291,7 @@ void RendererVulkan::setHostController(_SDL_GameController *controller) {
+ }
+ 
+ void RendererVulkan::renderFrame() {
++  const timeline::Span frameSpan("renderFrame");
+   if (impl_ == nullptr || window_ == nullptr)
+     return;
+   try {
+diff --git a/engine/ps1Runtime/src/main_host.cpp b/engine/ps1Runtime/src/main_host.cpp
+index e07bfa4..101ce72 100644
+--- a/engine/ps1Runtime/src/main_host.cpp
++++ b/engine/ps1Runtime/src/main_host.cpp
+@@ -1,4 +1,5 @@
+ #include <runtime/games/mgs_profile.h>
++#include "runtime/timeline.h"
+ #include "runtime/games/mgs_disc.h"
+ // ps1Runtime -- PS1 Hardware Simulation Runtime
+ // Full system integration: CPU, GPU, SPU, CD-ROM, DMA, Input, MDEC, Timers
+@@ -1583,8 +1584,18 @@ int main(int argc, char *argv[]) {
+   const char *catchUpEnv = std::getenv("PS1_MGS_CATCH_UP");
+   const bool catchUp = mgsProfile && !diagnosticHeadless && !tas.active() &&
+                        !(catchUpEnv && std::strcmp(catchUpEnv, "0") == 0);
+-  const uint64_t keepCredits = catchUp ? 2u : 1u;
++  // PS1_MGS_CATCH_UP=N keeps up to N overdue VBlanks (default 4, 67 ms).
++  const uint64_t keepCredits =
++      !catchUp ? 1u
++               : std::clamp<uint64_t>(
++                     catchUpEnv ? std::strtoull(catchUpEnv, nullptr, 10) : 4u,
++                     1u, 16u);
+   bool presentationPostponed = false;
++  // A tick which falls inside the game's drawing used to wait for the whole
++  // ordering table. PS1_MGS_DEFER_LATCH=0 restores that wait.
++  const char *deferEnv = std::getenv("PS1_MGS_DEFER_LATCH");
++  const bool deferLatch =
++      catchUp && !(deferEnv && std::strcmp(deferEnv, "0") == 0);
+   fmt::print("[VBlank] pacing slice: at most {} tick(s) per present; excess "
+              "host pulses coalesce\n",
+              maxVblanksPerPresent);
+@@ -2350,7 +2361,7 @@ int main(int argc, char *argv[]) {
+       // the VBlank counter.  Publishing first wakes the game out of VSync;
+       // Crash immediately flips PutDispEnv and starts clearing the new back
+       // buffer, racing this snapshot and producing a mismatched double buffer.
+-      gpu.snapshotDisplayBuffer(newCount);
++      gpu.latchVBlank(newCount, deferLatch);
+       ps1::metrics::setTraceFrame(newCount);
+ 
+       if (!tas.active()) {
+@@ -2387,6 +2398,8 @@ int main(int argc, char *argv[]) {
+         ps1::metrics::dumpJson();
+       }
+       ++processedVblanks;
++      if (ps1::timeline::on())
++        ps1::timeline::add("tick", ps1::timeline::now(), ps1::timeline::now(), newCount);
+       if (tas.active()) {
+         tasStep = false;
+         tasNextTick = std::chrono::steady_clock::now() + vblankPeriod;
+@@ -2477,14 +2490,19 @@ int main(int argc, char *argv[]) {
+       running = false;
+       continue;
+     }
+-    if (guestAdvanced &&
++    // With a deferred latch the tick is counted while its picture is still
++    // being drawn, so a new latch, not the tick, asks for the presentation.
++    const bool presentDue =
++        deferLatch ? gpu.displayLatchCount() != gpu.copiedLatchCount()
++                   : guestAdvanced;
++    if (presentDue &&
+         ps1::timing::postponePresentation(
+             catchUp && !diagnosticExitAfterPresent, presentationPostponed,
+             processedVblanks,
+             scheduledVblanks.load(std::memory_order_acquire))) {
+       presentationPostponed = true;
+       ps1::metrics::count("host.present_postponed");
+-    } else if (guestAdvanced) {
++    } else if (presentDue) {
+       presentationPostponed = false;
+       const auto presentStart = std::chrono::steady_clock::now();
+       if (diagnosticHeadless) {
+diff --git a/engine/ps1Runtime/src/psyq/psyq_hle.cpp b/engine/ps1Runtime/src/psyq/psyq_hle.cpp
+index f448f77..54db1e1 100644
+--- a/engine/ps1Runtime/src/psyq/psyq_hle.cpp
++++ b/engine/ps1Runtime/src/psyq/psyq_hle.cpp
+@@ -1,3 +1,4 @@
++#include "runtime/timeline.h"
+ #include "runtime/psyq/psyq_hle.h"
+ #include "runtime/emuptr.h"
+ #include "runtime/memory.h"
+@@ -392,6 +393,7 @@ void hle_ClearOTagR(recomp_context *ctx) {
+ // DrawOTagHeaderWordItselfIsNeverPushedToGp0 in test_psyq_hle.cpp.
+ //
+ void hle_DrawOTag(recomp_context *ctx) {
++  const ps1::timeline::Span otSpan("g.DrawOTag");
+   if (!g_cfg.writeGP0) {
+     ctx->r[V0] = 0;
+     return;
+diff --git a/engine/ps1Test/runtime/test_gpu_modern_replay_preflight.cpp b/engine/ps1Test/runtime/test_gpu_modern_replay_preflight.cpp
+index 4f8e94f..ce5770a 100644
+--- a/engine/ps1Test/runtime/test_gpu_modern_replay_preflight.cpp
++++ b/engine/ps1Test/runtime/test_gpu_modern_replay_preflight.cpp
+@@ -1792,3 +1792,32 @@ TEST(GpuModernReplayPreflightAnchorTest,
+   EXPECT_EQ(invalid.reason, ReplayPreflightReason::InvalidExpectedPolicy);
+   EXPECT_EQ(invalid.candidateState, scheduled);
+ }
++
++TEST(GpuModernReplayPreflightTest, MergedTileUploadProvesEveryTileRevision) {
++  const ReplayPreflightState confirmed = anchoredState();
++  ReplayPreflightState after = confirmed;
++  after.nativeTileRevisions[0] = 2;
++  after.nativeTileRevisions[1] = 5;
++  NativeTileUpload upload;
++  upload.destination = NativeRect{0, 0, 16, 8};
++  upload.pixels.resize(128, 0x1234);
++  upload.nativeRevision = 5;
++  upload.tileRevisions = {2, 5};
++  const FrameLatch target = latch(10, 100, 10, 100, 105);
++  const auto run = [&](const NativeTileUpload &tiles) {
++    const std::vector<CrashReplayFramePtr> fifo{makeFrame(
++        target, {Operation{tiles}, Operation{texturedPacket(103, after)}})};
++    return preflightCrashReplay(fifo, requestFor(target), confirmed);
++  };
++  const auto accepted = run(upload);
++  EXPECT_EQ(accepted.route, ReplayPreflightRoute::M1Replay);
++  EXPECT_EQ(accepted.candidateState.nativeTileRevisions[0], 2u);
++  EXPECT_EQ(accepted.candidateState.nativeTileRevisions[1], 5u);
++  // One stale tile, or a list which does not cover the rectangle, is refused.
++  upload.tileRevisions = {1, 5};
++  EXPECT_EQ(run(upload).reason,
++            ReplayPreflightReason::NativeRevisionNotAdvanced);
++  upload.tileRevisions = {5};
++  EXPECT_EQ(run(upload).reason,
++            ReplayPreflightReason::NativeTileGeometryInvalid);
++}
+diff --git a/engine/ps1Test/runtime/test_gpu_modern_replay_recorder.cpp b/engine/ps1Test/runtime/test_gpu_modern_replay_recorder.cpp
+index f452b0e..fe13140 100644
+--- a/engine/ps1Test/runtime/test_gpu_modern_replay_recorder.cpp
++++ b/engine/ps1Test/runtime/test_gpu_modern_replay_recorder.cpp
+@@ -784,3 +784,66 @@ TEST(GpuModernReplayRecorderTest,
+   EXPECT_EQ(frame->latch().sequenceBegin, 0u);
+   EXPECT_EQ(frame->latch().sequenceEnd, 3u);
+ }
++
++// Merged uploads must leave the reader with exactly the pixels, revisions and
++// dependency hash that one upload per tile leaves.
++TEST(GpuModernReplayRecorderTest, MergedTilesMatchSingleTiles) {
++  constexpr uint32_t width = CrashReplayRecorder::NATIVE_WIDTH;
++  const auto play = [&](bool merge, std::vector<uint16_t> &shadow,
++                        std::vector<uint64_t> &revisions, uint64_t &hash) {
++    auto config = enabledConfig();
++    config.mergeNativeTiles = merge;
++    CrashReplayRecorder recorder(config);
++    auto vram = nativeVram();
++    recorder.recordSurfaceSeed(vram);
++    // Overlapping writes give neighbouring tiles different revisions; the
++    // copy source wraps on both axes.
++    const std::array<NativeRect, 5> writes{{{0, 0, 64, 40},
++                                            {16, 8, 24, 16},
++                                            {40, 24, 8, 8},
++                                            {1008, 496, 16, 16},
++                                            {1016, 0, 8, 24}}};
++    uint16_t value = 1;
++    for (const NativeRect &rect : writes) {
++      for (uint32_t y = 0; y < rect.height; ++y)
++        for (uint32_t x = 0; x < rect.width; ++x)
++          vram[(rect.y + y) * width + rect.x + x].raw = value++;
++      recorder.markNativeWrite(rect);
++    }
++    CopyRect copy;
++    copy.source = {1008, 496};
++    copy.destination = {300, 300};
++    copy.width = 96;
++    copy.height = 64;
++    recorder.observeOpcode(0x80);
++    recorder.recordCopy(0x80, copy, vram);
++    shadow.assign(CrashReplayRecorder::NATIVE_PIXEL_COUNT, 0);
++    revisions.assign(CrashReplayRecorder::TILE_COUNT, 1);
++    const auto frame = recorder.sealAndPublish({});
++    for (const auto *upload : operationsOf<NativeTileUpload>(*frame)) {
++      const NativeRect &rect = upload->destination;
++      for (uint32_t y = 0; y < rect.height; ++y)
++        for (uint32_t x = 0; x < rect.width; ++x)
++          shadow[(rect.y + y) * width + rect.x + x] =
++              upload->pixels[y * rect.width + x];
++      std::size_t index = 0;
++      for (uint32_t y = rect.y / 8; y < (rect.y + rect.height) / 8; ++y)
++        for (uint32_t x = rect.x / 8; x < (rect.x + rect.width) / 8; ++x)
++          revisions[y * CrashReplayRecorder::TILES_X + x] =
++              upload->tileRevisions.empty() ? upload->nativeRevision
++                                            : upload->tileRevisions[index++];
++    }
++    hash = operationsOf<CopyRect>(*frame).front()->nativeRead.versionHash;
++    return operationsOf<NativeTileUpload>(*frame).size();
++  };
++  std::vector<uint16_t> singlePixels, mergedPixels;
++  std::vector<uint64_t> singleRevisions, mergedRevisions;
++  uint64_t singleHash = 0, mergedHash = 0;
++  const auto single = play(false, singlePixels, singleRevisions, singleHash);
++  const auto merged = play(true, mergedPixels, mergedRevisions, mergedHash);
++  EXPECT_EQ(singlePixels, mergedPixels);
++  EXPECT_EQ(singleRevisions, mergedRevisions);
++  EXPECT_EQ(singleHash, mergedHash);
++  EXPECT_GT(single, 40u);
++  EXPECT_LE(merged, 8u);
++}

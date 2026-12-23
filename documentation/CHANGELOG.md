@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-23 - Steam Deck candidate 2, Windows candidate 3
+- The second half of the opening runs at full speed with clean sound (`0005`): texture tiles are merged and the game
+  clock no longer waits for drawing. Two new unit tests; pictures identical to the old version (10 of 10).
+- New tests: `scene_time.py`, `stalls.py`, `compare_pictures.py`, `desktop_refresh.py`.
+- AppImage SHA-256 9235687c...1b9da3; Windows runtime 5602f6ef...b6468f.
+
 ## 2026-12-23 - Steam Deck candidate 1, Windows candidate 2
 - Native AppImage for the Steam Deck, SHA-256 5ad48e07...c9c086.
 - Fixed the AppImage crash at start (`0004`); added catch-up pacing (`0003`) with unit tests.
