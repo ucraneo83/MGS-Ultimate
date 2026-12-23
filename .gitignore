@@ -1,0 +1,61 @@
+# === Proprietary game assets — NEVER commit ===
+assets-local/**
+!assets-local/**/.gitkeep
+backups/**
+!backups/.gitkeep
+
+# Disc images, BIOS, executables, extracted game data
+*.bin
+*.cue
+*.chd
+*.iso
+*.img
+*.pbp
+*.ecm
+*.mdf
+*.mds
+*.dol
+*.rel
+*.rvz
+*.gcm
+*.nkit
+*.rom
+*.exe
+SLUS*
+SLES*
+SLPM*
+SLPS*
+GGSE*
+GGSP*
+GGSJ*
+*.DAR
+*.KMD
+*.KMY
+*.PCX
+*.DIR
+*.STG
+*.VOX
+*.DAT
+
+# Build outputs / generated game code
+builds/**
+!builds/.gitkeep
+patches/*.ppf
+patches/*.ips
+patches/*.bps
+patches/*.xdelta
+
+# Upstream clones live beside us but are their own repos
+upstream/**
+!upstream/.gitkeep
+
+# Tooling / env
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+obj/
+bin/
+*.user
+.DS_Store
+Thumbs.db
