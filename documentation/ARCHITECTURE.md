@@ -1,29 +1,32 @@
 # ARCHITECTURE
 
-## Branch B: how HD Snake works
+## Branch B: how HD characters work
 The original game runs unchanged. Its models are only replaced in the picture.
 
-1. `tts_model.py` reads the Twin Snakes bodies from the owner's disc; `fit_snake.py` fits them to the 16 joints of the
-   original Snake, combines heads, bodies and gear into six outfits, and writes one `snake.mgshd` (local only).
+1. `tts_model.py` reads the Twin Snakes bodies from the owner's disc. `hd_cast.py` fits each one to the 15-17 joints of
+   its original and writes one `characters.mgshd` (local only). Its table `CAST` lists which original gets which body.
 2. `mgs_hd_model.cpp` loads that file at start (`PS1_MGS_HD_SNAKE`) and adds its textures to the asset storage on the
-   graphics card.
-3. Each picture, the outfit belonging to the original model on screen follows that model's live joints. Up to four joints are blended per vertex, so
-   elbows and knees bend without gaps.
-4. `mgs_mesh_replay.cpp` hides the original faces and inserts five draws, one per texture. They enter the drawing
-   order at the body's nearest distance, so his ground shadow stays below him.
+   graphics card. Textures shared by several bodies are stored once (40 MB for all).
+3. Each picture, the body belonging to an original model on screen follows that model's live joints. Up to four joints
+   are blended per vertex, so elbows and knees bend without gaps.
+4. `mgs_mesh_replay.cpp` hides the original faces and inserts one draw per texture. They enter the drawing
+   order at the body's nearest distance, so the ground shadow stays below it.
 5. The game's own lights are applied per pixel.
 
-It falls back to the original body, for that picture, when the game gives him a special look: stealth camouflage,
+It falls back to the original body, for that picture, when the game gives it a special look: stealth camouflage,
 thermal goggles, see-through states, or a face the game changed itself. Guest memory, collision and saves never see it.
 
-Because each original model has its own outfit, the story is kept: mask and fins under water, hood and goggles at the
-dock, vest off and then hood off in the lift. The fins are the original's own, since Twin Snakes has none.
+### How a body is fitted
+Heights follow landmarks (sole, ankle, knee, hip, waist, shoulder, elbow, wrist) and are tuned until both surfaces lie
+closest; the head keeps its proportions. Sideways, each limb is scaled and slid onto the original's middle line.
+Original pieces are kept where Twin Snakes has none on the body: swim fins, Baker's cane, the tail of Liquid's coat, the
+Ninja's sword and Ocelot's revolver. The bandaged Ocelot's arm is folded as in the original.
 
 ## Switches
 | Variable | Effect |
 |---|---|
-| `PS1_MGS_HD_SNAKE` | model file; empty = original. The launcher sets it from the "HD Snake" box |
-| `PS1_MGS_HD_LOG=1` | lists each character model the first time it appears |
+| `PS1_MGS_HD_SNAKE` | model file; empty = original. The launcher sets it from the "HD characters" box |
+| `PS1_MGS_HD_LOG=1` | lists each character model the first time it appears, and where |
 
 ## Branch C
 Not started: Twin Snakes disc 2 is missing.

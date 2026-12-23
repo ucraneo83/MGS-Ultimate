@@ -19,15 +19,15 @@ Kit in `~/mgs/deck`, all verified by SHA-256: Steam Runtime 4 *Platform* sysroot
 `-DMGS_ABI_LIBRARY_DIR=<sysroot>/usr/lib/x86_64-linux-gnu`, build `ps1Runtime mgsFrontend`, then
 `scripts/package_alpha.py` and `scripts/package_portable.py appimage`.
 
-## HD Snake model (local only)
-In WSL, with numpy and Pillow, from the project folder:
+## HD characters (local only)
+In WSL, with numpy and Pillow, from the project folder (about 3 minutes for all):
 ```
-for g in r_sna area01a r_open; do
-  python3 shared/asset-converter/tts_extract.py <Twin Snakes disc 1 image> $g assets-local/derived/tts_$g; done
-python3 shared/asset-converter/fit_snake.py ~/mgs/mgsone-recomp/scripts assets-local/derived/mgs1-cache \
-  assets-local/derived assets-local/derived/hd/snake.mgshd assets-local/derived/hd/fit.png
+OPENBLAS_NUM_THREADS=1 python3 shared/asset-converter/hd_cast.py ~/mgs/mgsone-recomp/scripts \
+  assets-local/derived/mgs1-cache <Twin Snakes disc 1 image> assets-local/derived/hd/characters.mgshd \
+  assets-local/derived/hd/preview [names, to make only those again]
 ```
-Copy it to `userdata/hd/` (Windows package) or next to the AppImage.
+Each preview picture shows original, HD front and back, both sides, and both laid over each other.
+Copy the file to `userdata/hd/` (Windows package) or next to the AppImage.
 
 Generated code and builds contain the game's own code: never publish them. Use 4 jobs at most; this PC ran
 out of memory with more work alongside.

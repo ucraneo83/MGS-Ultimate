@@ -45,8 +45,12 @@ dock and the lift.
 Count at 0x10, offset of a standard GameCube **TPL** file at 0x18, then records of 0x80 bytes from 0x20 (id at +0x10,
 image number at +0x1C). Formats seen: C8, C4, RGBA8, CMPR.
 
+Mesh group flag 0x1000 means "drawn with the alpha of its texture" (hair, lashes, lenses, badges). Without it, alpha
+holds something else and must be ignored. Face strips may have no normals (offset 0). Bone numbers past the end of the
+bone list are small helper bones; they follow the body part of their mesh.
+
 ## Our HD model file (`.mgshd`)
-Written by `shared/asset-converter/fit_snake.py`, which describes the layout. It contains game data: it stays on the
+Written by `shared/asset-converter/hd_cast.py`, which describes the layout. It contains game data: it stays on the
 owner's machines and is never committed or uploaded.
 
 ## Not decoded

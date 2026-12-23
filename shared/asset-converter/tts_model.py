@@ -17,7 +17,7 @@ from pathlib import Path
 
 class Model:
     def __init__(self, path):
-        d = self.data = Path(path).read_bytes()
+        d = self.data = path if isinstance(path, bytes) else Path(path).read_bytes()
         at = lambda o, f: struct.unpack_from('>' + f, d, o)
         bones, meshes, self.archive = at(4, '3I')
         _, npos, nnrm, nuv = at(0x40, '4H')
@@ -44,7 +44,7 @@ class Model:
                     r = at(first + s * 0x20, '7I2H')
                     n, size = r[7], r[8]
                     row = lambda k, c=n: at(base + r[k], f'{c}H')
-                    pi, ti, ni = row(0), row(1) if r[1] else (0,) * n, row(2)
+                    pi, ti, ni = row(0), row(1) if r[1] else (0,) * n, row(2) if r[2] else None
                     palette, which = row(5, size), row(6)
                     ids = []
                     for k in range(n):
@@ -52,11 +52,11 @@ class Model:
                         used = [(b, w) for w, b in zip(blend[:4], blend[4:]) if b != 255 and w]
                         used = used or [(max(0, min(m, bones - 1)), 128)]
                         assert sum(w for _, w in used) == 128, 'bone weights do not add up'
-                        key = (pi[k], ti[k], ni[k], blend)
+                        key = (pi[k], ti[k], ni and ni[k], blend)
                         if key not in seen:
                             seen[key] = len(corners)
                             corners.append({'p': P[pi[k]],
-                                            'n': tuple(a / 127 for a in N[ni[k]]),
+                                            'n': tuple(a / 127 for a in N[ni[k]]) if ni else None,
                                             'uv': tuple(a / 4096 for a in T[at(base + nodetable + ti[k] * 2, 'H')[0]]),
                                             'w': [(b, w / 128) for b, w in used]})
                         ids.append(seen[key])
@@ -64,6 +64,19 @@ class Model:
                         a, b, c = ids[k:k + 3]
                         if len({corners[x]['p'] for x in (a, b, c)}) == 3:
                             triangles.append((b, a, c) if k % 2 == 0 else (a, b, c))
+                if any(c['n'] is None for c in corners):  # some layers carry no normals: average their faces
+                    total = {}
+                    for t in triangles:
+                        a, b, c = (corners[x]['p'] for x in t)
+                        u, v = [q - r for q, r in zip(b, a)], [q - r for q, r in zip(c, a)]
+                        n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+                        for x in (a, b, c):
+                            total[x] = tuple(q + r for q, r in zip(total.get(x, (0, 0, 0)), n))
+                    for c in corners:
+                        if c['n'] is None:
+                            n = total.get(c['p'], (0, 1, 0))
+                            size = sum(q * q for q in n) ** .5 or 1
+                            c['n'] = tuple(q / size for q in n)
                 self.groups.append({'mesh': m, 'bone': bone, 'flags': w[0], 'textures': w[1:],
                                     'corners': corners, 'triangles': triangles})
 
@@ -142,7 +155,7 @@ def decode(s, w, h, fmt, palette):
 
 def textures(path):
     """Texture id -> (width, height, RGBA bytes, GameCube format)."""
-    d = Path(path).read_bytes()
+    d = path if isinstance(path, bytes) else Path(path).read_bytes()
     count, start = struct.unpack_from('>I', d, 16)[0], struct.unpack_from('>I', d, 24)[0]
     images = tpl(d[start:])
     out = {}

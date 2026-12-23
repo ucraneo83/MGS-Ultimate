@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 2026-12-23 - HD characters (Steam Deck candidate 5, Windows candidate 6)
+- 57 HD bodies for 79 original models: Snake (also bare-chested, wounded and in the tuxedo), Meryl, Otacon, Liquid,
+  Ocelot, Mantis, Wolf, Raven, the Ninja, Baker, the DARPA chief, all soldiers and the two men of the opening.
+- One file, `characters.mgshd`. The older `snake.mgshd` still works and gives Snake only. Launcher box: "HD characters".
+- `hd_cast.py` replaces `fit_snake.py`: it fits any character by itself and keeps swords, guns and coat tails which
+  Twin Snakes keeps elsewhere. The reader now handles models without normals and the transparency flag.
+- `tests/stage_jump.py`: start a test in any stage, to look at later characters and films.
+- AppImage SHA-256 df50bbf5...e0fded; Windows runtime 36e49d3d...755aac.
+
 ## 2026-12-23 - HD Snake in his diving gear (Steam Deck candidate 4, Windows candidate 5)
 - Six outfits instead of one: under water, arriving, playable at the dock, two stages of the lift film, sneaking suit.
 - One model file holds them all. The new `snake.mgshd` needs this version; an older one ignores it and shows the original.

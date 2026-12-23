@@ -1,0 +1,620 @@
+"""Fit Twin Snakes characters onto the skeletons of the original MGS1 models; write one local HD file.
+
+    python3 hd_cast.py <mgsone-recomp/scripts> <cache folder> <Twin Snakes disc 1 image> <out.mgshd> [preview folder] [names...]
+
+Needs numpy (and Pillow for previews); run it in WSL. The output holds game data: keep it on the owner's machines.
+
+File (little-endian): 'MGSHD002', u32 bodies, then per body: u32 n, u32[n] original assets, u32 length, and a body:
+'MGSHD001', u32 first asset, parts, vertices, triangles, textures, byte length; parts x f32[3] rest joint; vertices x
+(i16[4] position x 16, f32[2] uv, i8[4] inward normal, u8[4] parts, u8[4] weights adding up to 255); triangles x
+(u32[3] vertex, u32 texture); textures x (u32 width, height, byte offset, flags); RGBA8 pixels.
+"""
+import json
+import struct
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tts_extract
+import tts_model
+
+# Roles: 0 hips, 1 chest, 2-4 right arm, 5 neck, 6 head, 7-9 left arm, 10-12 right leg, 13-15 left leg.
+ROLE = [0, 1, 1, 1, 2, 3, 4, 1, 7, 8, 9, 5, 6, 10, 11, 12, 12, 13, 14, 15, 15]  # Twin Snakes bone -> role
+COMMON = tuple(range(16))
+SHAPES = {  # original part of each role, by the parents of the original's parts
+    (-1, 0, 1, 2, 3, 1, 5, 1, 7, 8, 0, 10, 11, 0, 13, 14): COMMON,
+    (-1, 0, 1, 2, 3, 1, 5, 1, 7, 8, 0, 10, 11, 0, 13, 14, 5): COMMON,  # Wolf's hair, the Ninja's visor
+    (-1, 0, 1, 2, 3, 4, 1, 6, 1, 8, 9, 0, 11, 12, 0, 14, 15): (0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16),  # Ocelot, gun
+    (-1, 0, 1, 2, 3, 1, 5, 1, 7, 8, 9, 0, 11, 12, 0, 14, 15): (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16),
+    # Baker: one free arm (his left), the other under the coat
+    (-1, 0, 1, 2, 1, 1, 1, 6, 0, 0, 9, 10, 0, 12, 13): (0, 1, 1, 1, 1, 6, 7, 1, 2, 3, 9, 10, 11, 12, 13, 14),
+}
+SNAKE_SUITS = (0x92B726, 0xB5766E)
+SUIT_GAIN = (1.08, 1.0, 1.12)  # measured: the original suit is bluer; skin stays as it is
+HAIR_CAP, HAIR_STRANDS, HAIR_LIFT, HAIR_SOFTNESS = 0xDC1E74, 0xE01E74, 1.6, 0.6
+SNAKE_HAIR = (0xDE1E74, 0xE01E74, 0x5B42B1)
+GLASS, GLASS_GAIN = 0x0D4B57, 0.5  # goggles: half see-through over a dark face in the game
+FINNED, BOOTED = 369, 370  # Twin Snakes has no swim fins: the original's own are kept
+
+
+def is_head(g):
+    return g['mesh'] in (11, 12) or (g['mesh'] > 20 and g['bone'] in (11, 12))
+
+
+def is_leg(g):
+    return g['mesh'] == 0 or 13 <= g['mesh'] <= 20 or (g['mesh'] > 20 and (g['bone'] <= 0 or 13 <= g['bone'] <= 20))
+
+
+def P(group, ident, pick=None, **how):
+    return dict(group=group, id=ident, pick=pick, **how)
+
+
+SUIT, DOCK = ('r_sna', 0x0AF7A622), ('area01a', 0x0AA5346D)
+NOT_HEAD = lambda g: not is_head(g)
+BANDAGED = lambda g: g['mesh'] == 0 or 13 <= g['mesh'] <= 20 or 32 <= g['mesh'] <= 36  # legs without the vest
+GUN_ARM = lambda g: g['mesh'] in (4, 5, 6) or (g['mesh'] > 20 and g['bone'] in (4, 5, 6))
+LIQUID_HAIR = P('r_dmo01', 0x0AC0422F, at=11)  # hair of its own skeleton hangs from the neck joint
+GLASSES = P('area11a', 0x0A0BCCEC, shift=(0, 534, 68))  # Otacon's; measured from his eyelashes
+WOLF_HAIR = P('demo15a', 0x0A92C28C, long=True)
+OCELOT_SKIRT = P('area06b', 0x0A1AD48E, away=22, below=60, to=1)  # his simpler model has the long coat
+# name: original assets, pieces, and what is kept from the original
+CAST = {
+    'snake': ((1974, 9671), [P(*SUIT)], {}),
+    'snake dock': ((370, 2475), [P(*DOCK)], {}),
+    'snake lift': ((371, 18647), [P(*SUIT, NOT_HEAD), P(*DOCK, is_head)], {}),
+    'snake vest': ((368, 18645), [P(*DOCK, NOT_HEAD), P(*SUIT, is_head)], {}),
+    'snake arrival': ((369, 18646), [P(*DOCK)], {'keep': 'fins'}),
+    'snake diving': ((367, 18644, 19147), [P(*DOCK), P('r_open', 0x0AB57FCE)], {'keep': 'fins'}),
+    'snake bare': ((1951, 4928), [P('sna_nod', 0x0A69B995)], {}),
+    'snake wounded': ((1950,), [P('area26a', 0x0A1B5B80)], {}),
+    'snake tuxedo': ((18649, 18023), [P('r_tux', 0x0AF7A622)], {}),
+    'snow soldier': ((372,), [P('area01a', 0x0A26E012)], {'like': 2477}),  # his wide jacket hides the body to measure
+    'snow guard': ((2477,), [P('area01a', 0x0A26E012)], {}),
+    'tank gunner': ((7302,), [P('area01a', 0x0A26E012)], {'like': 2477, 'legless': True}),  # sits in the hatch
+    'soldier': ((3034,), [P('area04a', 0x0A23E574)], {}),
+    'guard': ((3037,), [P('area04a', 0x0A23E574)], {}),
+    'armoured soldier': ((5624,), [P('area04a', 0x0A914575)], {}),
+    'armoured guard': ((3325,), [P('area04a', 0x0A914575)], {}),
+    'gas soldier': ((7594, 9227, 9228), [P('area09a', 0x0A112BEC)], {}),
+    'gas guard': ((7596,), [P('area09a', 0x0A112BEC)], {}),
+    'tower soldier': ((9850,), [P('demo09a', 0x0A656E74)], {}),
+    'tower guard': ((9851,), [P('demo09a', 0x0A656E74)], {}),
+    'sailor khaki': ((19155,), [P('demo50a', 0x0A31368F)], {}),
+    'sailor blue': ((19156,), [P('demo50a', 0x0AA136B1)], {}),
+    'meryl': ((4535, 9670), [P('mrl_def', 0x0AF13930)], {}),
+    'meryl disguised': ((4537,), [P('mrl_dis', 0x0A1030A2)], {}),
+    'meryl wounded': ((1952, 1953), [P('area15a', 0x0AF4985C, lambda g: not is_leg(g)), P('mrl_vst', 0x0AF13930, BANDAGED)], {}),
+    'meryl vest': ((1948, 19330), [P('mrl_vst', 0x0AF13930)], {}),
+    'darpa chief': ((964,), [P('area05a', 0x0A4136EC)], {}),
+    'darpa chief dying': ((966,), [P('demo05a', 0x0A4137F5)], {}),
+    'baker': ((6623, 6947), [P('demo06b', 0x0ABCF8F7)], {'keep': 'cane'}),
+    'baker no cane': ((6624, 6949), [P('demo06b', 0x0ABCF8F7)], {}),
+    'raven': ((963,), [P('area08a', 0x0AF13B76)], {}),
+    'otacon': ((1178,), [P('area11a', 0x0A6139B4), P('area11a', 0x0A29275E, at=11), GLASSES], {}),
+    'liquid coat': ((366, 4926), [P('r_dmo01', 0x0AF38A4A), LIQUID_HAIR], {'keep': 'skirt'}),
+    'liquid': ((1542,), [P('area26a', 0x0AF39FE5), LIQUID_HAIR], {}),
+    'liquid wounded': ((1947, 15391, 15657), [P('r_dmo02', 0x0A15AB45), LIQUID_HAIR], {}),
+    'mantis coat': ((4533,), [P('demo05a', 0x0AF38C73)], {}),
+    'mantis': ((8094,), [P('area13a', 0x0AC139F3)], {}),
+    'mantis dying': ((8095,), [P('area13a', 0x0AC139F3), P('demo13a', 0x0AD2EFA1, decal=True)], {}),
+    'mantis unmasked': ((8096,), [P('demo13a', 0x0AC13AFC), P('demo13a', 0x0AD2EFA1, decal=True)], {}),
+    'ocelot': ((4925,), [P('area06b', 0x0A938C32), OCELOT_SKIRT], {}),
+    'ocelot armed': ((6621,), [P('area06b', 0x0A938C32), OCELOT_SKIRT], {'keep': 5}),  # his revolver
+    'ocelot maimed': ((6622,), [P('demo06b', 0x0A1CDBCF), OCELOT_SKIRT], {}),
+    'ocelot one hand': ((4929,), [P('area16a', 0x0AF86750)], {'fold': (124, 24, 255)}),
+    'ocelot one hand armed': ((14123,), [P('area16a', 0x0AF86750)], {'fold': (124, 24, 255), 'keep': 10}),
+    'wolf': ((4927, 9669), [P('area15a', 0x0A313AA9), WOLF_HAIR], {}),
+    'wolf snow': ((11290,), [P('area20a', 0x0AD38CEA), WOLF_HAIR], {}),
+    'wolf dying': ((11291,), [P('area20a', 0x0A5292DF), WOLF_HAIR], {}),
+    'ninja': ((5306,), [P('nja_def', 0x0AF3A0E7)], {'keep': 4}),  # his sword
+    'ninja red': ((5307,), [P('njR_def', 0x0AF3A0E7)], {'keep': 4}),
+    'ninja bare hands': ((6625,), [P('nja_def', 0x0AF3A0E7)], {}),
+    'ninja bare hands red': ((17452,), [P('njR_def', 0x0AF3A0E7)], {}),
+    'ninja gun arm': ((9027, 9028), [P('nja_dmo', 0x0A93A813, lambda g: not GUN_ARM(g)), P('nj2_dmo', 0x0AB53285, GUN_ARM)], {}),
+    'ninja gun arm red': ((17698, 17699), [P('njR_dmo', 0x0A93A813, lambda g: not GUN_ARM(g)), P('nR2_dmo', 0x0AB53285, GUN_ARM)], {}),
+    'ninja unmasked': ((14486,), [P('nj2_dmo', 0x0AB53285)], {}),
+    'ninja wounded': ((14487,), [P('nj2_dmo', 0x0A65B4DF)], {}),
+    'ninja unmasked red': ((18348,), [P('nR2_dmo', 0x0AB53285)], {}),
+    'ninja wounded red': ((18349,), [P('nR2_dmo', 0x0A65B4DF)], {}),
+}
+
+
+class Cache:
+    def __init__(self, scripts, folder):
+        sys.path.insert(0, scripts)
+        from mgs_assets import kmd
+        self.kmd, self.data = kmd, (Path(folder) / 'assets.mgsc').read_bytes()
+        self.sec = {}
+        for i in range(9):
+            tag, off, _, _ = struct.unpack_from('<4sIII', self.data, 16 + i * 16)
+            self.sec[tag.decode()] = off
+        manifest = json.loads((Path(folder) / 'manifest.json').read_text(encoding='utf-8'))
+        self.stages, self.textures = {}, {}
+        for o in manifest['occurrences']:
+            self.stages.setdefault(o['asset'], []).append(o['stage'])
+            if manifest['assets'][o['asset']]['type'] == 'p':
+                self.textures[o['stage'], int(o['id'], 16)] = manifest['assets'][o['asset']]['texture_index']
+
+    def model(self, asset):
+        """Joints, and per face: corner positions, texture coordinates, part, texture id."""
+        rec = struct.unpack_from('<8I', self.data, self.sec['ASST'] + asset * 64 + 32)
+        models = self.kmd(self.data[self.sec['SRCE'] + rec[4]:self.sec['SRCE'] + rec[4] + rec[5]], True)['models']
+        joints, faces = [], []
+        self.parents = tuple(m['parent'] for m in models)
+        for m in models:
+            joints.append((joints[m['parent']] if m['parent'] >= 0 else np.zeros(3)) + np.array(m['translation'], float))
+        for i, m in enumerate(models):
+            up = m['parent']
+            pos = [joints[up] + np.array(models[up]['positions_i16'][v[3]][:3], float) if v[3] != -1 and up >= 0
+                   else joints[i] + np.array(v[:3], float) for v in m['positions_i16']]
+            ci, uv = m['corner_vertex_indices'], m['corner_uv_u8']
+            for f in range(m['faces']):
+                faces.append(([pos[ci[f * 4 + k]] for k in range(4)], [(uv[f * 4 + k][0] / 256, uv[f * 4 + k][1] / 256) for k in range(4)],
+                              i, int(m['face_texture_ids'][f])))
+        return np.array(joints), faces
+
+    def image(self, asset, texture):
+        stage = next((s for s in self.stages[asset] if (s, texture) in self.textures), None)
+        if stage is None:
+            stage = next((s for s, t in self.textures if t == texture), None)
+        if stage is None:  # changed by the game's code, never loaded from a file
+            return np.full((8, 8, 4), 128, np.uint8)
+        w, h, fp, _, fc, nc, _, _ = struct.unpack_from('<8I', self.data, self.sec['TEXR'] + self.textures[stage, texture] * 32)
+        index = np.frombuffer(self.data, np.uint8, w * h, self.sec['TEXI'] + fp)
+        c = np.frombuffer(self.data, '<u4', nc, self.sec['PLTE'] + fc * 4)[index]
+        rgb = [(c >> s & 31) * 255 // 31 for s in (0, 5, 10)]
+        return np.stack(rgb + [np.where(c == 0, 0, 255)], -1).astype(np.uint8).reshape(h, w, 4)
+
+
+def surface(tris, n=12):
+    """Evenly spread points on triangles, with the triangle each came from."""
+    area = np.linalg.norm(np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]), axis=1)
+    count = np.maximum(1, (area / area.mean() * n).astype(int))
+    which = np.repeat(np.arange(len(tris)), count)
+    r = np.random.default_rng(1).random((len(which), 2))
+    flip = r.sum(1) > 1
+    r[flip] = 1 - r[flip]
+    t = tris[which]
+    return t[:, 0] + r[:, :1] * (t[:, 1] - t[:, 0]) + r[:, 1:] * (t[:, 2] - t[:, 0]), which
+
+
+def fold(model, bone, own):
+    """Body bone of a weight; finger, face and helper bones (some have no entry in the file) follow the body part they sit on."""
+    while bone >= len(ROLE):
+        bone, own = (model.bones[bone]['parent'], own) if bone < len(model.bones) else (own, 0)
+    return max(bone, 0)
+
+
+class Pieces:
+    """Corners and triangles gathered from several models that share the 21 body bones."""
+    def __init__(self):
+        self.V, self.N, self.UV, self.W, self.F, self.T, self.far, self.wig = [], [], [], [], [], [], [], []
+
+    def add(self, model, piece, joints):
+        for g in model.groups:
+            if piece['pick'] and not piece['pick'](g):
+                continue
+            first = len(self.V)
+            for c in g['corners']:
+                w = np.zeros(len(ROLE))
+                p = np.array(c['p'], float)
+                if 'at' in piece:  # a wig with its own strand bones
+                    p += joints[piece['at']]
+                    w[12] = 1
+                elif 'shift' in piece:
+                    p += piece['shift']
+                    w[12] = 1
+                elif 'to' in piece:
+                    w[piece['to']] = 1
+                else:
+                    for b, x in c['w']:
+                        w[fold(model, b, g['bone'])] += x
+                if piece.get('decal'):
+                    p += 1.5 * np.array(c['n'])
+                self.V.append(p); self.N.append(c['n']); self.UV.append(c['uv']); self.W.append(w)
+                self.far.append(bool(piece.get('long')))
+                self.wig.append('at' in piece or 'long' in piece)
+            self.F += [[first + i for i in t] for t in g['triangles']]
+            self.T += [(g['textures'][1], bool(g['flags'] & 0x1000))] * len(g['triangles'])  # flag: drawn with transparency
+
+    def arrays(self):
+        return np.array(self.V, float), np.array(self.N, float), np.array(self.UV, float), np.array(self.W), np.array(self.F)
+
+
+def nearest(a, b):
+    """Distance from every point of a to the closest of b."""
+    a, b = np.asarray(a, np.float32), np.asarray(b, np.float32)
+    out, b2 = np.empty(len(a)), (b * b).sum(1)
+    for i in range(0, len(a), 1024):
+        p = a[i:i + 1024]
+        out[i:i + 1024] = np.sqrt(np.maximum(((p * p).sum(1)[:, None] + b2 - 2 * (p @ b.T)).min(1), 0))
+    return out
+
+
+GROUPS = {'torso': (0, 1), 'head': (5, 6), 'arm': (2, 3, 4, 7, 8, 9), 'leg': (10, 11, 12, 13, 14, 15)}
+class Fit:
+    """How each Twin Snakes bone maps onto the original: heights by landmarks, sideways by scale and a slide."""
+    def __init__(self, V, W, F, wig, bones, joints, faces, shape, tune=True):
+        self.shape = shape
+        role_of = {}
+        for role in range(15, -1, -1):
+            role_of[shape[role]] = role
+        otris, owner = [], []
+        for q, _, part, _ in faces:
+            r = role_of.get(part, -1)
+            otris += [(q[0], q[1], q[2]), (q[0], q[2], q[3])]
+            owner += [r, r]
+        pts, which = surface(np.array(otris), 5)
+        self.pts, self.owner = pts, np.array(owner)[which]
+        hd, hw = surface(V[F], 2)
+        self.hd, self.hbone = hd, W[F].sum(1).argmax(1)[hw]
+        self.hrole = np.array(ROLE)[self.hbone]
+        J = {r: joints[p] for r, p in enumerate(shape)}
+        self.arms = shape[2] != shape[1]
+        body = V[:, 1][W[:, 11:13].sum(1) < .5]
+        ohigh = lambda roles, f: f(pts[np.isin(self.owner, roles)][:, 1])
+        top, sole = V[F][W[F].argmax(2) == 12][:, 1].max(), body.min()
+        otop, osole = ohigh((6,), np.max), ohigh((12, 15), np.min)
+        self.scale = (otop - osole) / (top - sole)
+        s, p = (top - sole) / 1852, (otop - osole) / 1720
+        B = [b['world'] for b in bones]
+        y = lambda r: J[r][1]
+        shoulder, elbow, wrist = (7, 8, 9)
+        low = lambda q, roles, of, at, other: np.percentile(q[np.isin(of, roles)][:, 1], at) if np.isin(of, roles).any() else other
+        tip = low(hd, (4, 9), self.hrole, 1, B[10][1] - 140 * s)
+        otip = low(pts, (4, 9), self.owner, 3, y(9) - 130 * p) if self.arms else y(9) - 130 * p
+        high = y(shoulder) if self.arms else y(5) - 75 * p
+        crotch, collar = y(10) - 17 * p, high + 32 * p
+        jaw = V[(W[:, 12] > .95) & ~wig][:, 1].min()  # above it the head keeps its shape
+        chin = otop - self.scale * (top - jaw)
+        self.marks = {
+            'torso': ([B[0][1] - 211 * s, B[1][1], B[8][1] + 34 * s, B[11][1] + 87 * s],
+                      [crotch, crotch + .318 * (collar - crotch), collar, y(5) + 90 * p]),
+            'head': ([min(B[11][1], jaw - 20), jaw, top], [min(y(5), chin - 15), chin, otop]),
+            'arm': ([tip, B[10][1], B[9][1], B[8][1]], [otip, y(wrist), y(elbow), high]),
+            'leg': ([sole, B[15][1], B[14][1], B[13][1]], [osole, y(12) + 52 * p, y(11), y(10) + 98 * p])}
+        for name, (a, b) in self.marks.items():
+            for i in range(1, len(b)):
+                b[i], a[i] = max(b[i], b[i - 1] + 5), max(a[i], a[i - 1] + 5)
+        self.before = self.error()
+        if tune:
+            free = {'torso': (0, 1, 2, 3), 'arm': (0,), 'leg': (1, 3)}
+            for name, places in free.items():
+                start = list(self.marks[name][1])
+                best = self.cost(name, start)
+                for step in (32, 16, 8, 32, 8):
+                    for i in places:
+                        for move in (-step, step):
+                            old = self.marks[name][1][i]
+                            limit = self.marks[name][1]
+                            new = old + move
+                            if (i and new < limit[i - 1] + 8) or (i + 1 < len(limit) and new > limit[i + 1] - 8):
+                                continue
+                            self.marks[name][1][i] = new
+                            c = self.cost(name, start)
+                            if c < best - 1e-3:
+                                best = c
+                            else:
+                                self.marks[name][1][i] = old
+        self.lines = [self.line(b) for b in range(len(ROLE))]
+
+    def group(self, bone):
+        return next(n for n, r in GROUPS.items() if ROLE[bone] in r)
+
+    def heights(self, name, y):
+        a, b = self.marks[name]
+        out = np.interp(y, a, b)
+        out = np.where(y < a[0], b[0] + (y - a[0]) * self.scale, out)
+        return np.where(y > a[-1], b[-1] + (y - a[-1]) * self.scale, out)
+
+    def line(self, bone):
+        role, name = ROLE[bone], self.group(bone)
+        near = {2: (2, 3), 3: (3, 2), 4: (4,), 5: (5, 6), 6: (6,), 7: (7, 8), 8: (8, 7), 9: (9,), 10: (10, 11), 11: (11, 10),
+                12: (12,), 13: (13, 14), 14: (14, 13), 15: (15,)}.get(role, (role,))
+        if not self.arms and role in (2, 3, 4):
+            return self.line(2)
+        a, o = self.hd[np.isin(self.hrole, near)], self.pts[np.isin(self.owner, near)]
+        middle = role in (0, 1, 5, 6)
+        if len(a) < 8 or len(o) < 8:
+            return np.zeros(2), np.zeros(2)
+        ay = self.heights(name, a[:, 1])
+        lo, hi = max(ay.min(), o[:, 1].min()), min(ay.max(), o[:, 1].max())
+        if hi - lo < 5:
+            return np.zeros(2), np.zeros(2)
+        levels, slide = np.linspace(lo, hi, 9), []
+        mid = lambda q: (q[:, [0, 2]].min(0) + q[:, [0, 2]].max(0)) / 2
+        for y in levels:
+            s, t = a[abs(ay - y) < (hi - lo) / 10], o[abs(o[:, 1] - y) < (hi - lo) / 10]
+            slide.append(mid(t) - self.scale * mid(s) if len(s) > 3 and len(t) > 3 else (np.nan, np.nan))
+        slide = np.array(slide)
+        ok = ~np.isnan(slide[:, 0])
+        if ok.sum() < 3:
+            return np.zeros(2), np.nan_to_num(np.nanmean(slide, 0)) if ok.any() else np.zeros(2)
+        if middle:  # the middle of the body stays centred, and the chest keeps its own depth curve
+            return np.zeros(2), np.array([0.0, np.median(slide[ok, 1])])
+        slope, base = np.polyfit(levels[ok], slide[ok], 1)
+        slope = np.clip(slope, -.35, .35)
+        return slope, np.median(slide[ok] - levels[ok, None] * slope, 0)
+
+    def bone(self, bone, V, line=None):
+        slope, base = line if line is not None else self.lines[bone]
+        y = self.heights(self.group(bone), V[:, 1])
+        return np.stack([self.scale * V[:, 0] + slope[0] * y + base[0], y, self.scale * V[:, 2] + slope[1] * y + base[1]], 1)
+
+    def cost(self, name, start):
+        total = 0
+        roles = GROUPS[name]
+        o = self.pts[np.isin(self.owner, roles)]
+        placed = [self.bone(b, self.hd[self.hbone == b], self.line(b)) for b in range(len(ROLE))
+                  if ROLE[b] in roles and (self.hbone == b).any()]
+        if not len(o) or not placed:
+            return 0
+        h = np.concatenate(placed)
+        total = np.minimum(nearest(h, o), 60).mean() + np.minimum(nearest(o, h), 60).mean()
+        return total + .06 * np.abs(np.subtract(self.marks[name][1], start)).sum() / 4
+
+    def error(self):
+        return {n: self.cost(n, self.marks[n][1]) / 2 for n in GROUPS}
+
+    def place(self, V, W):
+        out = np.zeros_like(V)
+        for b in range(len(ROLE)):
+            if W[:, b].any():
+                out += W[:, b:b + 1] * self.bone(b, V)
+        return out
+
+
+def picture(name, images):
+    texture, transparent = name
+    w, h, rgba, fmt = images[texture]
+    a = np.frombuffer(rgba, np.uint8).reshape(h, w, 4).copy()
+    rgb = a[..., :3].astype(float)
+    if texture in SNAKE_SUITS:
+        grey = np.clip(1 - (rgb[..., 0] - rgb[..., 2]) / 12, 0, 1)[..., None]
+        rgb *= 1 + (np.array(SUIT_GAIN) - 1) * grey
+    if texture == GLASS:
+        rgb *= GLASS_GAIN
+    if texture == HAIR_CAP:
+        rgb *= HAIR_LIFT
+    if texture in SNAKE_HAIR:  # the game blends these over the dark cap; solid, they need its colour mixed in
+        cap = np.frombuffer(images[HAIR_CAP][2], np.uint8).reshape(-1, 4)[:, :3].mean(0) * HAIR_LIFT if HAIR_CAP in images else 20
+        cover = np.clip(a[..., 3:4] / 255.0, 0, 1) * (HAIR_SOFTNESS if texture == HAIR_STRANDS else 1)
+        rgb = rgb * cover + cap * (1 - cover)
+    if not transparent or texture == GLASS:
+        a[..., 3] = 255
+    elif texture not in SNAKE_HAIR and max(a.shape[:2]) > 100:  # soft edges of hair fade to its own darker tone
+        solid = rgb[a[..., 3] >= 128]
+        if len(solid):
+            dark = solid[solid.sum(1) <= np.percentile(solid.sum(1), 40)].mean(0)
+            cover = np.clip(a[..., 3:4] / 255.0, 0, 1)
+            rgb = rgb * cover + dark * (1 - cover)
+    a[..., :3] = np.clip(np.round(rgb), 0, 255)
+    return a
+
+
+def pack(asset, joints, V, N, UV, P, F, T, pictures):
+    """V in the original's rest pose, N outward, P weights per part, T picture index per triangle."""
+    order = np.argsort(-P, 1)[:, :4]
+    weight = np.take_along_axis(P, order, 1)
+    weight = np.round(weight / weight.sum(1, keepdims=True) * 255).astype(int)
+    weight[:, 0] += 255 - weight.sum(1)
+    body = b''.join(struct.pack('<3f', *j) for j in joints)
+    for i in range(len(V)):
+        n = N[i] / max(1e-6, np.linalg.norm(N[i]))
+        body += struct.pack('<4h2f4b4B4B', *np.round(V[i] * 16).astype(int), 0, *UV[i], *np.round(-n * 127).astype(int), 0,
+                            *order[i], *weight[i])
+    body += b''.join(struct.pack('<4I', *f, t) for f, t in zip(F, T))
+    pixels = b''
+    for a in pictures:
+        body += struct.pack('<4I', a.shape[1], a.shape[0], len(pixels), int(a[..., 3].min() < 100))
+        pixels += a.tobytes()
+    body += pixels
+    return struct.pack('<8s6I', b'MGSHD001', asset, len(joints), len(V), len(F), len(pictures), len(body)) + body
+
+
+def kept(kind, cache, assets, joints, faces, hd_colour, solid):
+    """Original faces which stay, moved to the joints of this body: corners, normals, uv, part, texture; tint per texture."""
+    if kind == 'fins':
+        fjoints, faces = cache.model(FINNED)
+        _, boots = cache.model(BOOTED)
+        tip = {p: max(c[2] for q, _, o, _ in boots if o == p for c in q) for p in (12, 15)}
+        fins = {t for q, _, p, t in faces if p in tip and max(c[2] for c in q) > tip[p] + 20}
+        return FINNED, [([c - fjoints[p] + joints[p] for c in q], uv, p, t) for q, uv, p, t in faces if p in tip and t in fins], None
+    if kind == 'cane':
+        long = {t for q, _, p, t in faces if p == 3 and min(c[1] for c in q) < joints[3][1] - 200}
+        return assets[0], [f for f in faces if f[2] == 3 and f[3] in long and np.ptp([c[0] for c in f[0]]) < 40], None
+    if isinstance(kind, int):  # something held by this part: what reaches far from the new body
+        near = lambda q: nearest(np.concatenate([q, [np.mean(q, 0)]]), solid).max()
+        held = {t for q, _, p, t in faces if p == kind and near(q) > 60}
+        return assets[0], [f for f in faces if f[2] == kind and f[3] in held], None
+    # Liquid's coat below the belt, without the trousers and boots
+    return assets[0], [f for f in faces if f[2] in (0, 10, 11, 13, 14) and f[3] not in (0xE38A, 0xBE70)], hd_colour
+
+
+def mean_colour(uv, tris, tex, images):
+    """Colour of some triangles, by area of texture sampled at their middles."""
+    c = [images[t][int(v % 1 * images[t].shape[0]) % images[t].shape[0], int(u % 1 * images[t].shape[1]) % images[t].shape[1], :3]
+         for (u, v), t in zip(uv[np.array(tris)].mean(1), tex)]
+    c = np.array(c, float)
+    return c[np.argsort(c.sum(1))[len(c) // 2]]
+
+
+def build(name, cache, disc, groups):
+    assets, pieces, extra = CAST[name]
+    skeletons = []
+    for a in assets:
+        j, _ = cache.model(a)
+        skeletons.append((cache.parents, j))
+    for (q, j), a in zip(skeletons[1:], assets[1:]):
+        if q != skeletons[0][0] or np.abs(j - skeletons[0][1]).max() > 3:
+            raise ValueError(f'asset {a} has other joints than {assets[0]}')
+    joints, faces = cache.model(assets[0])
+    measured = cache.model(extra['like'])[1] if 'like' in extra else faces
+    cache.model(assets[0])
+    shape = SHAPES[cache.parents]
+    images, models = {}, []
+    for p in pieces:
+        files = groups.setdefault(p['group'], None) or groups.__setitem__(p['group'], disc.group(p['group'])) or groups[p['group']]
+        m = tts_model.Model(files[p['id']])
+        m = models[-1][1] if models and models[-1][0] == (p['group'], p['id']) else m
+        models.append(((p['group'], p['id']), m))
+        key = 0x13000000 | m.archive
+        if key not in files:
+            for other in ('demo15a', 'r_dmo01', 'demo16c', 'r_open'):
+                files = groups.get(other) or groups.setdefault(other, disc.group(other))
+                if key in files:
+                    break
+        for t, v in tts_model.textures(files[key]).items():
+            images.setdefault(t, v)
+    bones = models[0][1].bones
+    B = [np.array(b['world']) for b in bones]
+    parts, base = Pieces(), Pieces()
+    for p, (_, m) in zip(pieces, models):
+        if not p.keys() & {'to', 'decal', 'shift'}:
+            base.add(m, p, B)
+    solid = base.arrays()
+    for p, (_, m) in zip(pieces, models):
+        if 'away' in p:  # only what this model adds to the first one, such as a coat skirt
+            tail = Pieces()
+            tail.add(m, p, B)
+            v, _, _, _, f = tail.arrays()
+            centre = v[f].mean(1)
+            far = nearest(centre, surface(solid[0][solid[4]], 6)[0])
+            use = {tuple(t) for t, d, c in zip(f, far, centre) if d > p['away'] and c[1] < p['below']}
+            first = len(parts.V)
+            tri = [i for i, t in enumerate(f) if tuple(t) in use]
+            for k in ('V', 'N', 'UV', 'W', 'far', 'wig'):
+                getattr(parts, k).extend(getattr(tail, k))
+            parts.F += [[first + x for x in tail.F[i]] for i in tri]
+            parts.T += [tail.T[i] for i in tri]
+            print(f'  {len(tri)} of {len(f)} triangles added from {p["group"]} {p["id"]:08X}')
+        else:
+            parts.add(m, p, B)
+    snake = name.startswith('snake') and name not in ('snake bare', 'snake wounded')
+    fit = Fit(solid[0], solid[3], solid[4], np.array(base.wig), bones, joints, measured, shape)
+    after = fit.error()
+    V, N, UV, W, F = parts.arrays()
+    V = fit.place(V, W)
+    if 'fold' in extra:  # his bandaged arm is held in front of the chest, and belongs to it
+        w = W[:, 5:7].sum(1)
+        fore = V[(w > .9)]
+        elbow = joints[shape[3]][1]
+        at = fore[fore[:, 1] > elbow - 60]
+        c = np.array([(at[:, 0].min() + at[:, 0].max()) / 2, elbow, (at[:, 2].min() + at[:, 2].max()) / 2])
+        hand = fore[fore[:, 1] < np.percentile(fore[:, 1], 10)].mean(0)
+        a, b = (hand - c) / np.linalg.norm(hand - c), np.array(extra['fold']) / np.linalg.norm(extra['fold'])
+        v, k = np.cross(a, b), a @ b
+        K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+        R = np.eye(3) + K + K @ K / (1 + k)
+        V += w[:, None] * ((V - c) @ R.T + c - V)
+        N += w[:, None] * (N @ R.T - N)
+        shape = (0, 1, 1, 1, 1) + tuple(shape[5:])
+    if 'legless' in extra:
+        stay = [i for i, t in enumerate(F) if W[t, 13:].sum(1).max() < .5]
+        F, parts.T = F[stay], [parts.T[i] for i in stay]
+    ids = sorted({t for t in parts.T})
+    pictures = [picture(t, images) for t in ids]
+    T = [ids.index(t) for t in parts.T]
+    PW = np.zeros((len(V), len(joints)))
+    for b, r in enumerate(ROLE):
+        PW[:, shape[r]] += W[:, b]
+    far = np.array(parts.far)
+    if far.any() and len(joints) == 17 and shape == COMMON:  # long hair: below the neck it follows the original's hair part
+        neck = joints[5][1]
+        t = np.clip((neck + 20 - V[:, 1]) / 90, 0, 1) * far
+        PW *= (1 - t)[:, None]
+        PW[:, 16] += t
+    F = [list(f) for f in F]
+    if 'keep' in extra:
+        chest = [i for i, t in enumerate(F) if W[t, 2].mean() > .5]
+        coat = mean_colour(UV, [F[i] for i in chest], [T[i] for i in chest], pictures) if extra['keep'] == 'skirt' else None
+        source, stay, tint = kept(extra['keep'], cache, assets, joints, faces, coat, V)
+        slots, more = {}, [[], [], [], []]
+        if tint is not None:
+            shade = np.mean([cache.image(source, t)[..., :3].mean((0, 1)) for _, _, _, t in stay], 0)
+        for q, uv, p, t in stay:
+            if t not in slots:
+                slots[t] = len(pictures)
+                image = cache.image(source, t).copy()
+                if tint is not None:  # match the HD coat
+                    image[..., :3] = np.clip(image[..., :3] * (.6 * tint.sum() / shade.sum()), 0, 255)
+                pictures.append(image)
+            n = np.cross(np.subtract(q[2], q[0]), np.subtract(q[1], q[0]))
+            first = len(V) + len(more[0])
+            for c, u in zip(q, uv):
+                more[0].append(c); more[1].append(n); more[2].append(u); more[3].append(np.eye(len(joints))[p])
+            F += [[first, first + 2, first + 1], [first, first + 3, first + 2]]
+            T += [slots[t]] * 2
+        if stay:
+            V, N, UV, PW = (np.concatenate([a, np.array(b)]) for a, b in zip((V, N, UV, PW), more))
+        print(f'  {len(stay)} original faces kept ({extra["keep"]})')
+    chunk = pack(assets[0], joints, V, N, UV, PW, F, T, pictures)
+    err = ' '.join(f'{n} {fit.before[n]:.0f}>{after[n]:.0f}' for n in GROUPS)
+    print(f'{name:20} {assets}: {len(F)} triangles, scale {fit.scale:.2f}, distance {err}', flush=True)
+    shown = (V[np.array(F)], UV[np.array(F)], N[np.array(F)], [pictures[t] for t in T], faces, assets[0])
+    return struct.pack(f'<{len(assets) + 2}I', len(assets), *assets, len(chunk)) + chunk, shown
+
+
+def preview(name, shown, cache, folder):
+    from draw_model import draw
+    from PIL import Image
+    v, uv, n, tex, faces, asset = shown
+    ot, ou, oc = [], [], []
+    for q, u, _, t in faces:
+        ot += [(q[0], q[2], q[1]), (q[0], q[3], q[2])]
+        ou += [(u[0], u[2], u[1]), (u[0], u[3], u[2])]
+        oc += [cache.image(asset, t)] * 2
+    ot, ou = np.array(ot), np.array(ou)
+    box = (np.array([-420.0, ot[..., 1].min() - 20, -420]), np.array([420.0, ot[..., 1].max() + 30, 420]))
+    sheet = Image.new('RGB', (6 * 200, 420))
+    for i, (args, yaw) in enumerate((((ot, ou, oc), 0.0), ((v, uv, tex), 0.0), ((v, uv, tex), 2.6), ((ot, ou, oc), 1.57), ((v, uv, tex), 1.57))):
+        sheet.paste(draw(*args, yaw=yaw, box=box, size=(200, 420), nrm=n if args[0] is v else None), (i * 200, 0))
+    both = np.concatenate([v, ot])
+    sheet.paste(draw(both, np.concatenate([uv, ou]), [(90, 140, 210)] * len(v) + [(230, 150, 60)] * len(ot), box=box, size=(200, 420)), (1000, 0))
+    sheet.save(Path(folder) / f'{name.replace(" ", "_")}.png')
+
+
+def job(name):
+    import io
+    from contextlib import redirect_stdout
+    log = io.StringIO()
+    with redirect_stdout(log):
+        cache, disc = Cache(sys.argv[1], sys.argv[2]), tts_extract.Disc(sys.argv[3])
+        chunk, shown = build(name, cache, disc, {})
+        if len(sys.argv) > 5:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'model-validator'))
+            preview(name, shown, cache, sys.argv[5])
+    return chunk, log.getvalue()
+
+
+def main():
+    """With names, only those bodies are made again; the others come from the parts of the last run."""
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    parts = Path(sys.argv[4] + '.parts')
+    parts.mkdir(parents=True, exist_ok=True)
+    if len(sys.argv) > 5:
+        Path(sys.argv[5]).mkdir(parents=True, exist_ok=True)
+    names, failed = sys.argv[6:] or list(CAST), []
+    with ProcessPoolExecutor(5) as pool:
+        jobs = {pool.submit(job, n): n for n in names}
+        for done in as_completed(jobs):
+            try:
+                chunk, log = done.result()
+            except Exception as error:
+                failed.append(jobs[done])
+                print(jobs[done], 'FAILED:', repr(error), flush=True)
+                continue
+            print(log, end='', flush=True)
+            (parts / f'{jobs[done]}.bin').write_bytes(chunk)
+    missing = [n for n in CAST if not (parts / f'{n}.bin').exists()]
+    if failed or missing:
+        raise SystemExit(f'not written; failed: {failed}, missing: {missing}')
+    out = struct.pack('<8sI', b'MGSHD002', len(CAST)) + b''.join((parts / f'{n}.bin').read_bytes() for n in CAST)
+    Path(sys.argv[4]).write_bytes(out)
+    print(f'{len(CAST)} bodies, {len(out) / 1e6:.1f} MB')
+
+
+if __name__ == '__main__':
+    main()

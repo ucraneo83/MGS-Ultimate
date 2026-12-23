@@ -222,7 +222,7 @@ index 592784b..99f516e 100644
    v_uv = a_uv;
    v_color_255 = a_color_255;
 diff --git a/engine/ps1Runtime/src/frontend.cpp b/engine/ps1Runtime/src/frontend.cpp
-index a06ac93..6ff610b 100644
+index a06ac93..883766c 100644
 --- a/engine/ps1Runtime/src/frontend.cpp
 +++ b/engine/ps1Runtime/src/frontend.cpp
 @@ -51,6 +51,7 @@ int main(int argc, char **argv) {
@@ -246,7 +246,7 @@ index a06ac93..6ff610b 100644
          ImGui::Checkbox("Fullscreen",&fullscreen); ImGui::SameLine(); ImGui::Checkbox("VSync",&vsync);
          ImGui::Checkbox("Fast loading",&fast); ImGui::SameLine(); ImGui::Checkbox("Mute",&mute);
          ImGui::Checkbox("Ambient occlusion",&ambientOcclusion);
-+        if (hdSnakeAvailable) { ImGui::SameLine(); ImGui::Checkbox("HD Snake",&hdSnake); }
++        if (hdSnakeAvailable) { ImGui::SameLine(); ImGui::Checkbox("HD characters",&hdSnake); }
          ImGui::SliderInt("Volume",&volume,0,100);
          if (ImGui::Button("Save settings",ImVec2(-1,42))) {
            auto v=action("settings"); v["presentation_height"]=heights[resolution];
@@ -278,10 +278,10 @@ index b800a5f..a127e74 100644
    const bool sourceOnly = std::memcmp(bytes.data(), "MGSAC003", 8) == 0;
 diff --git a/engine/ps1Runtime/src/games/mgs_hd_model.cpp b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
 new file mode 100644
-index 0000000..d6741d9
+index 0000000..ef0c1ab
 --- /dev/null
 +++ b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
-@@ -0,0 +1,273 @@
+@@ -0,0 +1,289 @@
 +#include "runtime/games/mgs_hd_model.h"
 +#include <algorithm>
 +#include <cmath>
@@ -289,6 +289,8 @@ index 0000000..d6741d9
 +#include <cstdlib>
 +#include <cstring>
 +#include <fstream>
++#include <map>
++#include <string>
 +
 +namespace ps1::games::mgs {
 +namespace {
@@ -318,6 +320,9 @@ index 0000000..d6741d9
 +  std::vector<std::array<uint32_t, 4>> textures; // byte, levels, width, height
 +};
 +std::vector<Model> models;
++size_t textureBytes = 0;
++// Outfits of one character repeat many textures; each is stored once.
++using Stored = std::map<std::string, std::array<uint32_t, 4>>;
 +
 +const Model *find(uint32_t asset) {
 +  for (const auto &model : models)
@@ -360,7 +365,7 @@ index 0000000..d6741d9
 +  return out;
 +}
 +bool parseBody(const std::vector<uint8_t> &file, uint32_t assetCount,
-+               std::vector<uint8_t> &pixels, Model &next) {
++               std::vector<uint8_t> &pixels, Stored &stored, Model &next) {
 +  FileHeader head;
 +  if (file.size() < sizeof(head))
 +    return false;
@@ -397,7 +402,14 @@ index 0000000..d6741d9
 +      return false;
 +    std::vector<uint8_t> level(file.begin() + at + t.offset,
 +                               file.begin() + at + t.offset + size);
-+    next.textures.push_back({uint32_t(pixels.size()), 0, t.width, t.height});
++    const auto [same, fresh] = stored.try_emplace(
++        std::to_string(t.width) + "x" + std::string(level.begin(), level.end()),
++        std::array<uint32_t, 4>{uint32_t(pixels.size()), 0, t.width, t.height});
++    if (!fresh) {
++      next.textures.push_back(same->second);
++      continue;
++    }
++    next.textures.push_back(same->second);
 +    for (uint32_t w = t.width, h = t.height;;) {
 +      pixels.insert(pixels.end(), level.begin(), level.end());
 +      ++next.textures.back()[1];
@@ -407,6 +419,7 @@ index 0000000..d6741d9
 +      level = halve(level, w, h, nw, nh);
 +      w = nw, h = nh;
 +    }
++    same->second = next.textures.back();
 +  }
 +  if (next.assets.empty())
 +    next.assets = {head.asset};
@@ -417,6 +430,7 @@ index 0000000..d6741d9
 +bool parse(const std::vector<uint8_t> &file, AssetCache &cache) {
 +  const uint32_t assetCount = cache.section(AssetCache::Assets).count;
 +  std::vector<uint8_t> pixels;
++  Stored stored;
 +  std::vector<Model> loaded;
 +  const auto word = [&](size_t at) {
 +    uint32_t value = 0;
@@ -426,7 +440,7 @@ index 0000000..d6741d9
 +  if (file.size() >= 12 && std::memcmp(file.data(), "MGSHD002", 8) == 0) {
 +    const uint32_t bodies = word(8);
 +    size_t at = 12;
-+    if (bodies == 0 || bodies > 64)
++    if (bodies == 0 || bodies > 256)
 +      return false;
 +    for (uint32_t b = 0; b < bodies; ++b) {
 +      Model next;
@@ -448,7 +462,7 @@ index 0000000..d6741d9
 +      const std::vector<uint8_t> body(file.begin() + at,
 +                                      file.begin() + at + size);
 +      at += size;
-+      if (!parseBody(body, assetCount, pixels, next))
++      if (!parseBody(body, assetCount, pixels, stored, next))
 +        return false;
 +      loaded.push_back(std::move(next));
 +    }
@@ -456,10 +470,11 @@ index 0000000..d6741d9
 +      return false;
 +  } else {
 +    Model next;
-+    if (!parseBody(file, assetCount, pixels, next))
++    if (!parseBody(file, assetCount, pixels, stored, next))
 +      return false;
 +    loaded.push_back(std::move(next));
 +  }
++  textureBytes = pixels.size();
 +  const uint32_t base = cache.append(pixels);
 +  for (auto &model : loaded)
 +    for (auto &t : model.textures)
@@ -478,7 +493,8 @@ index 0000000..d6741d9
 +  const std::vector<uint8_t> file{std::istreambuf_iterator<char>(f), {}};
 +  const bool good = f && parse(file, cache);
 +  if (good)
-+    std::printf("[MGS HD] %zu bodies loaded: %s\n", models.size(), path);
++    std::printf("[MGS HD] %zu bodies loaded, %.1f MB of textures: %s\n",
++                models.size(), textureBytes / 1e6, path);
 +  else
 +    std::printf("[MGS HD] NOT loaded, the original is used: %s\n", path);
 +}
@@ -556,7 +572,7 @@ index 0000000..d6741d9
 +}
 +} // namespace ps1::games::mgs
 diff --git a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
-index b9ca4da..c6d3348 100644
+index b9ca4da..329a549 100644
 --- a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 @@ -1,4 +1,5 @@
@@ -655,7 +671,7 @@ index b9ca4da..c6d3348 100644
      for (uint32_t model = 0; model < total; ++model) {
        if (owners[model] == ~0u) {
          complete = false;
-@@ -348,6 +407,19 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -348,6 +407,21 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
        }
      }
      completeInstances += complete;
@@ -663,9 +679,11 @@ index b9ca4da..c6d3348 100644
 +      static std::unordered_map<uint32_t, uint32_t> seen;
 +      if (!seen[instance.asset]++) {
 +        const auto *d = out.faces.size() > firstFace ? &out.faces[firstFace].draw : nullptr;
-+        std::printf("[MGS HD] character %u: %u parts, vblank %u, complete %d, deformed %d, flags %x, opcode %x, effect %u, thermal %d\n",
++        std::printf("[MGS HD] character %u: %u parts, vblank %u, complete %d, deformed %d, flags %x, opcode %x, effect %u, thermal %d, at %.0f %.0f %.0f\n",
 +                    instance.asset, total, scene.vblank, complete, instance.deformed, instance.flags,
-+                    d ? d->opcode : 0, d ? unsigned(d->surfaceEffect.kind) : 0, d && d->originalMesh->thermalEmission);
++                    d ? d->opcode : 0, d ? unsigned(d->surfaceEffect.kind) : 0, d && d->originalMesh->thermalEmission,
++                    instance.models[0].presentationWorld[12], instance.models[0].presentationWorld[13],
++                    instance.models[0].presentationWorld[14]);
 +        std::fflush(stdout);
 +      }
 +    }
@@ -675,7 +693,7 @@ index b9ca4da..c6d3348 100644
    }
    metrics::setState("mgs.source.complete_instances", completeInstances);
    metrics::count("mgs.source.visible_instance_captures", visibleInstances);
-@@ -1324,7 +1396,37 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+@@ -1324,7 +1398,37 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
          changedFaces.insert(face.sourceFace);
        nativeFaces[face.sourceFace].push_back(node);
      }
@@ -713,7 +731,7 @@ index b9ca4da..c6d3348 100644
        if (changedFaces.contains(face.sourceFace)) {
          metrics::count("mgs.source.changed_packet_faces");
          continue;
-@@ -1415,6 +1517,8 @@ bool bindRecoveredSceneDraw(gpu::replay::DrawPacket &packet,
+@@ -1415,6 +1519,8 @@ bool bindRecoveredSceneDraw(gpu::replay::DrawPacket &packet,
    state.textureUvDomain.maxV = maxV;
    packet.originalMesh->projection[1] = state.drawOffset.x;
    packet.originalMesh->projection[2] = state.drawOffset.y;
@@ -873,10 +891,10 @@ index 57ea8f4..665fba2 100644
      runtime/test_mgs_pose.cpp
 diff --git a/engine/ps1Test/runtime/test_mgs_hd_model.cpp b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
 new file mode 100644
-index 0000000..f13dd7f
+index 0000000..3b5ca09
 --- /dev/null
 +++ b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
-@@ -0,0 +1,191 @@
+@@ -0,0 +1,194 @@
 +#include "runtime/games/mgs_hd_model.h"
 +#include <gtest/gtest.h>
 +#include <cstdlib>
@@ -1024,7 +1042,10 @@ index 0000000..f13dd7f
 +    file.insert(file.end(), other.begin(), other.end());
 +    return file;
 +  };
++  const size_t start = cache.bytes().size();
 +  ASSERT_TRUE(load(set({5, 7}), cache));
++  // Both bodies use the same picture: 2x1 and 1x1 pixels, stored once.
++  EXPECT_LT(cache.bytes().size() - start, 24u);
 +  EXPECT_TRUE(mgs::hasHdModel(5));
 +  EXPECT_TRUE(mgs::hasHdModel(7));
 +  EXPECT_FALSE(mgs::hasHdModel(6));
@@ -1042,7 +1063,7 @@ index 0000000..f13dd7f
 +  ASSERT_EQ(b.size(), 1u);
 +  EXPECT_NEAR(a[0].batch->vertices[0][0], 1, 1e-4);
 +  EXPECT_NEAR(b[0].batch->vertices[0][0], -1, 1e-4);
-+  EXPECT_NE(a[0].texture[0], b[0].texture[0]);
++  EXPECT_EQ(a[0].texture[0], b[0].texture[0]); // same picture, stored once
 +
 +  const size_t before = cache.bytes().size();
 +  EXPECT_FALSE(load(set({5, 0xffffff}), cache)) << "one bad body refuses all";
@@ -1069,7 +1090,7 @@ index 0000000..f13dd7f
 +  EXPECT_EQ(cache.bytes().size(), before);
 +}
 diff --git a/scripts/mgs_alpha.py b/scripts/mgs_alpha.py
-index 2850277..ddfd868 100644
+index 2850277..38bdc2b 100644
 --- a/scripts/mgs_alpha.py
 +++ b/scripts/mgs_alpha.py
 @@ -149,7 +149,17 @@ BINDINGS = dict(up='up', down='down', left='left', right='right', z='cross',
@@ -1079,14 +1100,14 @@ index 2850277..ddfd868 100644
 -                volume=100, mute=False, fast_loading=True, ambient_occlusion=True, bindings=BINDINGS)
 +                volume=100, mute=False, fast_loading=True, ambient_occlusion=True, hd_snake=True, bindings=BINDINGS)
 +# Optional and made by the player from their own discs; never packaged.
-+HD_SNAKE = Path('hd/snake.mgshd')
++HD_MODELS = Path('hd/characters.mgshd'), Path('hd/snake.mgshd')  # the older file holds Snake only
 +
 +
 +def hd_snake_file(paths, environ=None):
 +    # In the profile, or simply beside the AppImage (easy to reach on a Deck).
 +    env = os.environ if environ is None else environ
 +    appimage = Path(env.get('APPIMAGE', ''))
-+    places = [paths.data/HD_SNAKE] + ([appimage.parent/HD_SNAKE.name] if appimage.is_absolute() else [])
++    places = [p for m in HD_MODELS for p in ([paths.data/m] + ([appimage.parent/m.name] if appimage.is_absolute() else []))]
 +    return next((p for p in places if p.is_file()), None)
  
  
@@ -1129,7 +1150,7 @@ index 2850277..ddfd868 100644
 -    toggles={k:tk.BooleanVar(value=opts[k]) for k in ('fullscreen','vsync','mute','fast_loading','ambient_occlusion')}
 -    for k,label in (('fullscreen','Avvia a schermo intero'),('vsync','VSync della presentazione'),('mute','Disattiva audio'),('fast_loading','Caricamenti rapidi'),('ambient_occlusion','Occlusione ambientale')):
 +    toggles={k:tk.BooleanVar(value=opts[k]) for k in ('fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake')}
-+    for k,label in (('fullscreen','Avvia a schermo intero'),('vsync','VSync della presentazione'),('mute','Disattiva audio'),('fast_loading','Caricamenti rapidi'),('ambient_occlusion','Occlusione ambientale'),('hd_snake','Snake HD')):
++    for k,label in (('fullscreen','Avvia a schermo intero'),('vsync','VSync della presentazione'),('mute','Disattiva audio'),('fast_loading','Caricamenti rapidi'),('ambient_occlusion','Occlusione ambientale'),('hd_snake','Personaggi HD')):
          ttk.Checkbutton(prefs,text=label,variable=toggles[k]).pack(anchor='w')
      ttk.Label(prefs,text='Volume').pack(anchor='w');tk.Scale(prefs,from_=0,to=100,orient='horizontal',variable=volume).pack(fill='x')
      ttk.Label(prefs,text='Tastiera: un tasto = pulsante per riga (es. z = cross)').pack(anchor='w',pady=(8,0))
@@ -1176,7 +1197,7 @@ index 95c0580..7dcaa54 100644
          env=dict(os.environ,MGS_CONTROLLER_CONFIG=str(paths.config/'controllers.toml'))
          process=subprocess.Popen([str(frontend),str(state),str(request),'1' if big_picture else '0'],cwd=root,env=env,
 diff --git a/scripts/tests/test_mgs_alpha.py b/scripts/tests/test_mgs_alpha.py
-index 112fdd0..0209635 100644
+index 112fdd0..26fba29 100644
 --- a/scripts/tests/test_mgs_alpha.py
 +++ b/scripts/tests/test_mgs_alpha.py
 @@ -92,7 +92,7 @@ class AlphaTests(unittest.TestCase):
@@ -1188,7 +1209,7 @@ index 112fdd0..0209635 100644
          old['fullscreen']=True;old['volume']=37
          self.paths.config.mkdir(parents=True)
          self.paths.settings.write_text(json.dumps(old))
-@@ -105,6 +105,16 @@ class AlphaTests(unittest.TestCase):
+@@ -105,6 +105,18 @@ class AlphaTests(unittest.TestCase):
          parsed=tomllib.loads(alpha.runtime_config(self.paths,self.base/'media',loaded))
          self.assertFalse(parsed['game']['ambient_occlusion'])
  
@@ -1199,8 +1220,10 @@ index 112fdd0..0209635 100644
 +        beside.write_bytes(b'x')
 +        self.assertEqual(alpha.hd_snake_file(self.paths,env),beside)
 +        self.assertIsNone(alpha.hd_snake_file(self.paths,{}))
-+        own=self.paths.data/alpha.HD_SNAKE;own.parent.mkdir(parents=True);own.write_bytes(b'x')
++        own=self.paths.data/alpha.HD_MODELS[1];own.parent.mkdir(parents=True);own.write_bytes(b'x')
 +        self.assertEqual(alpha.hd_snake_file(self.paths,env),own)
++        cast=image.parent/'characters.mgshd';cast.write_bytes(b'x')
++        self.assertEqual(alpha.hd_snake_file(self.paths,env),cast)
 +
      def test_successful_import_and_reimport_preserve_user_data(self):
          self.fake_import()

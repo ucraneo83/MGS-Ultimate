@@ -1,7 +1,7 @@
 # PLAYING
 
 Metal Gear Solid (1998, USA v1.0) running natively through `mgsone-recomp`. This is the
-upstream alpha plus our fixes and an optional HD Snake.
+upstream alpha plus our fixes and optional HD characters.
 
 ## This PC
 Start `builds\windows\MGS-Recomp\MGSRecomp.exe` and choose **PLAY**. The discs are already imported
@@ -20,15 +20,15 @@ F5 / F9 save and load a quick state.
 
 **Save through the Codec (140.96), as in the original.** Quick states can stop loading in a later build.
 
-## HD Snake
-The Twin Snakes model of Snake inside the original game. Switch it with the **HD Snake** box in the launcher settings
-(it shows only when the model file is there) and press **Save settings**; it applies at the next start.
+## HD characters
+The people of The Twin Snakes inside the original game. Switch them with the **HD characters** box in the launcher
+settings (it shows only when the model file is there) and press **Save settings**; it applies at the next start.
 
-- He is HD in every outfit of the first hours: diving mask and fins in the opening, hood and goggles at the dock, and the
-  sneaking suit after he takes the hood off in the lift.
-- Stealth camouflage and thermal goggles show the original Snake.
-- This PC already has the file. On the Deck, put `builds\steam-deck\snake.mgshd` in the same folder as the
-  AppImage and keep its name. It is game data from your own disc: do not share it.
+- Snake in all his outfits, Meryl, Otacon, Liquid, Ocelot, Mantis, Wolf, Raven, the Ninja, Baker, the DARPA chief, every
+  kind of soldier, and the men in the submarine.
+- Stealth camouflage and thermal goggles show the original bodies.
+- This PC already has the file. On the Deck, put `builds\steam-deck\characters.mgshd` in the same folder as the
+  AppImage and keep its name; the old `snake.mgshd` can be deleted. It is game data from your own disc: do not share it.
 
 ## Steam Deck
 1. In Desktop Mode, copy `builds\steam-deck\MGS-Recomp-x86_64.AppImage` and the two folders
@@ -48,6 +48,7 @@ Upstream has never tested on a real Deck, so each answer is new information.
 - [ ] The opening plays with sound, and speech matches the picture.
 - [ ] Snake moves with the D-pad and the stick, and the camera follows.
 - [ ] HD Snake: hood and goggles at the dock, he changes in the lift, and his arms, hands and gun look right.
+- [ ] HD guards at the heliport, then every new person you meet: body, hands and weapon look right, no missing parts.
 - [ ] Speed feels right outdoors at the heliport. Note the FPS from the Steam overlay.
 - [ ] The Codec opens and its text is readable.
 - [ ] A Codec save survives closing and reopening the game.

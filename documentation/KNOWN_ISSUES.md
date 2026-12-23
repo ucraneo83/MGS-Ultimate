@@ -25,10 +25,18 @@
 - **mgs-snakes locks 60 FPS** (logic tied to frame rate); disc 2 under‑tested; Windows build needs AVX2.
 - **Branch C cinematic editing has no existing tool** — the TTS cutscene data format is not publicly
   reverse‑engineered. This is the project's biggest unknown.
-- **HD Snake, known limits:** checked in the opening, at the dock, in the lift films and at the heliport (run, crouch, crawl).
-  Not checked: every weapon in his hand, first-person view, ladders, ropes, water, stages `s10a`/`s10ar` (a slightly
-  different original model there, so he shows as the original).
-- HD Snake's face does not move. The original head is also one rigid piece, so there is no motion to follow.
+- **HD characters, what was seen in the game:** all of these in real scenes, most of them by jumping to the stage
+  (`tests/stage_jump.py`), not by playing there: Snake (five outfits), bare-chested Snake, Meryl, disguised Meryl, Meryl in
+  the jeep, Otacon, Liquid (coat, wounded), Mantis (coat, fight, dying), Ocelot (coat, revolver), Baker, DARPA chief,
+  Ninja, snow, hangar, gas and jeep-chase soldiers, both men of the opening.
+- **Only checked as still pictures beside the original, not in the game:** Raven, Wolf (all three), tank gunner, tower
+  soldiers, bandaged Ocelot, unmasked Mantis, Liquid unwounded, Ninja with gun arm, unmasked or red, Snake in the
+  tuxedo, wounded Snake, and Meryl's bandages.
+- Not checked: every weapon in HD hands, first-person view, ladders, ropes, a complete playthrough.
+- Colours and faces are those of Twin Snakes: Meryl's hair is browner, the Ninja greyer, the gas suits lighter.
+- When the Ninja fades in from stealth, the original body shows until the effect ends, then the HD body replaces it.
+- Undressed Meryl, wolves, ravens, vehicles and Metal Gear stay original.
+- HD faces do not move. The original heads are also one rigid piece, so there is no motion to follow.
 - See-through effects inside his own depth range (breath, smoke touching him) can be hidden behind the HD body.
 - Twin Snakes disc 2 is missing.
 - Licenses absent on `kmy2obj` and `mgs_compilation_tools`; treat as read‑only reference until clarified.

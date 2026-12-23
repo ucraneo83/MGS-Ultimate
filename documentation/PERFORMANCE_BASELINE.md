@@ -16,6 +16,14 @@ PC: Core i5-10300H, 16 GB, GTX 1650 (driver 561.09), Windows 11. Unmodified game
 Heliport, 9 s, 1080p, hidden window: 100% speed and about 30 pictures a second, with and without HD Snake (two runs
 each). One picture on the main thread: 10.7-11.4 ms without, 7.3-7.9 ms with HD, because 5 draws replace 341.
 
+HD characters, 9 s each, 1080p, hidden window, two runs each. Average time to draw one picture:
+
+| Scene | Speed off / on | Original bodies | HD bodies |
+|---|---|---|---|
+| Heliport | 100% / 100% | 9.8-9.9 ms | 8.7-8.8 ms |
+| Ocelot and Baker (`s04b`) | 100% / 100% | 5.7-5.9 ms | 4.3 ms |
+| Corridor of fallen gas soldiers (`s08c`) | 100% / 100% | 13.6-13.7 ms | 9.8-10.2 ms |
+
 Slow opening scene, 10 s of game, same busy PC, runs back to back within each build:
 
 | Version | Speed | One picture on the main thread | Tile uploads per picture |
