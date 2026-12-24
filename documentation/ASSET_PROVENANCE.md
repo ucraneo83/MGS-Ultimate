@@ -29,8 +29,11 @@ aa25db27a170c43d39e0c4e7ca17b317e6c9357116f9ab74a0ed70a62f535a53  incoming: Meta
 f6af6fc1148ab7adb6066d71bf817599c127759f37cac6c70da7bfd82fba1ebe  incoming: Metal Gear Solid_ The Twin Snakes.zip.7z
 ```
 Derived, local only: `derived/hd/characters.mgshd`, SHA-256
-d3e914eb127eed6a2dd2eab0258e0041b9e5d199d83cd142eab98351928f7605, made by `hd_cast.py`
+2edbf551f435a77339503ffb500cce1d68760476270db3b6c738b22f360521a0, made by `hd_cast.py`
 from Twin Snakes disc 1 (groups and model numbers in its tables `CAST` and `MACHINES`) and MGS1 disc 1 (joints, and a few kept pieces).
+
+Checked 2026-12-24: the Twin Snakes archive holds disc 1 only, and no disc 2 image is on C:, D: or the owner's Drive.
+MGS1 discs 1 and 2 hold the same 859 models, so disc 2 adds no original model that still needs an HD version.
 
 Extracted images are marked read-only. Everything derived from them goes to `assets-local/derived/`.
 
