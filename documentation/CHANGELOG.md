@@ -1,7 +1,7 @@
 # CHANGELOG
 
 ## 2026-12-23 - HD characters (Steam Deck candidate 5, Windows candidate 6)
-- 57 HD bodies for 79 original models: Snake (also bare-chested, wounded and in the tuxedo), Meryl, Otacon, Liquid,
+- 58 HD bodies for 81 original models: Snake (also bare-chested, wounded and in the tuxedo), Meryl, Otacon, Liquid,
   Ocelot, Mantis, Wolf, Raven, the Ninja, Baker, the DARPA chief, all soldiers and the two men of the opening.
 - One file, `characters.mgshd`. The older `snake.mgshd` still works and gives Snake only. Launcher box: "HD characters".
 - `hd_cast.py` replaces `fit_snake.py`: it fits any character by itself and keeps swords, guns and coat tails which

@@ -31,11 +31,11 @@
   Ninja, snow, hangar, gas and jeep-chase soldiers, both men of the opening.
 - **Only checked as still pictures beside the original, not in the game:** Raven, Wolf (all three), tank gunner, tower
   soldiers, bandaged Ocelot, unmasked Mantis, Liquid unwounded, Ninja with gun arm, unmasked or red, Snake in the
-  tuxedo, wounded Snake, and Meryl's bandages.
+  tuxedo, wounded Snake, Meryl's bandages, and Meryl without her trousers (cell area and `s07c`).
 - Not checked: every weapon in HD hands, first-person view, ladders, ropes, a complete playthrough.
 - Colours and faces are those of Twin Snakes: Meryl's hair is browner, the Ninja greyer, the gas suits lighter.
 - When the Ninja fades in from stealth, the original body shows until the effect ends, then the HD body replaces it.
-- Undressed Meryl, wolves, ravens, vehicles and Metal Gear stay original.
+- Wolves, ravens, vehicles and Metal Gear stay original.
 - HD faces do not move. The original heads are also one rigid piece, so there is no motion to follow.
 - See-through effects inside his own depth range (breath, smoke touching him) can be hidden behind the HD body.
 - Twin Snakes disc 2 is missing.

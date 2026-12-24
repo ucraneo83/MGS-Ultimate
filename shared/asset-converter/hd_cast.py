@@ -84,6 +84,7 @@ CAST = {
     'sailor khaki': ((19155,), [P('demo50a', 0x0A31368F)], {}),
     'sailor blue': ((19156,), [P('demo50a', 0x0AA136B1)], {}),
     'meryl': ((4535, 9670), [P('mrl_def', 0x0AF13930)], {}),
+    'meryl without trousers': ((4534, 8444), [P('mrl_nop', 0x0A664C91)], {}),
     'meryl disguised': ((4537,), [P('mrl_dis', 0x0A1030A2)], {}),
     'meryl wounded': ((1952, 1953), [P('area15a', 0x0AF4985C, lambda g: not is_leg(g)), P('mrl_vst', 0x0AF13930, BANDAGED)], {}),
     'meryl vest': ((1948, 19330), [P('mrl_vst', 0x0AF13930)], {}),
