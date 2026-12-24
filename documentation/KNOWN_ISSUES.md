@@ -33,7 +33,7 @@
   soldiers, bandaged Ocelot, unmasked Mantis, Liquid unwounded, Ninja with gun arm, unmasked or red, Snake in the
   tuxedo, wounded Snake, Meryl's bandages, and Meryl without her trousers (cell area and `s07c`).
 - Not checked: every weapon in HD hands, first-person view, ladders, ropes, a complete playthrough.
-- Colours and faces are those of Twin Snakes: Meryl's hair is browner, the Ninja greyer, the gas suits lighter.
+- Colours and faces are those of Twin Snakes: the Ninja is greyer, the gas suits lighter.
 - When the Ninja fades in from stealth, the original body shows until the effect ends, then the HD body replaces it.
 - **Animals and machines seen in the game:** wolves, raven, tank (film, hangar), helicopter (film), REX (fight start),
   submarine and pod, Raven's gun, Johnny, Baker sitting. Not seen in the game: mouse, gun camera, the dead DARPA chief,
@@ -42,7 +42,8 @@
   bow in the launch shot, flashing lights, the white raven (a see-through effect), vase, optical disc, small box in `s03b`.
 - **Glass seen in the game:** canopy, snowmobile, broken jeep windscreen, diving goggles. Drawn there but not seen up close: visors of
   the gas soldiers, Mantis's lenses, the jeep's whole windscreen; tower soldiers only as models. Glass does not mirror its surroundings.
-- Meryl's hair stays brown and off her forehead as in Twin Snakes; the original's is red with a fringe.
+- Meryl's hair has the original's red but the cut of Twin Snakes: off her forehead, without the fringe.
+- Close up, Snake's hair shows small dark specks, and a strand of it lies over his bandana.
 - Once in 22 runs Meryl's ending film stood still at the snowmobile (test start by stage jump, busy PC). Not seen again; cause unknown.
 - On an overloaded PC the program can take over 2 seconds to stop and then ends with code 45, older versions too.
 - **Found through the films, seen in the game:** inside of the pod, dock lift, overturned jeep, Liquid's reaching hand,

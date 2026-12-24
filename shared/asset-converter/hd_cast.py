@@ -396,7 +396,12 @@ class Hair(np.ndarray):
 
 
 # Meryl's face is paler and colder than her own arms, and than the original: it gets the colour of the arms.
-PALE, ARM = (0x86B350, 0xA12C81), np.array([202., 158, 131])
+PALE, ARM = (0x86B350, 0xA12C81, 0x3DCBB7), np.array([202., 158, 131])
+# Her hair is red in the original (its median colour) and brown in Twin Snakes; the owner wants it red (2026-12-24).
+RED = np.array([90., 41, 24])
+RED_HAIR = (0x7F7AD5, 0x5472DD, 0xFBA00B, 0x218FFD, 0xAC1076)
+LASHES = (0x7F7AD5, 0xFBA00B, 0x218FFD)  # these also hold her eyelashes, top right: they stay dark
+NAPE = (0x842931, 0x96A758, 0xF5AF9C)  # her clothes, with a small patch of hair among them
 
 
 def tanned(rgb):
@@ -404,6 +409,23 @@ def tanned(rgb):
     skin = np.clip((light - 95) / 40, 0, 1) * np.clip((rgb[..., 0] - rgb[..., 2] - 12) / 15, 0, 1)
     warm = np.minimum(light[..., None] * .95, 178) * ARM / (ARM @ (.3, .59, .11))
     return rgb + (warm - rgb) * (.7 * skin)[..., None]
+
+
+def reddened(rgb, texture):
+    """Brown to red, as light as before; skin, teeth and buckles in the same picture stay."""
+    h, w = rgb.shape[:2]
+    light = rgb @ (.3, .59, .11)
+    brown = np.clip((rgb[..., 0] - rgb[..., 2] - 6) / 10, 0, 1) * np.clip((rgb[..., 0] / np.maximum(rgb[..., 1], 1) - 1.08) / .12, 0, 1)
+    if texture in PALE:
+        brown = brown * np.clip((100 - light) / 30, 0, 1)
+    if texture in LASHES:
+        brown[:int(.43 * h), int(.7 * w):] = 0
+    if texture in NAPE:
+        here = np.zeros_like(brown)
+        here[int(.61 * h):int(.69 * h), int(.455 * w):int(.535 * w)] = 1
+        brown = brown * here
+    red = light[..., None] * 1.12 * RED / (RED @ (.3, .59, .11))
+    return rgb + (red - rgb) * brown[..., None]
 
 
 def picture(name, images):
@@ -419,6 +441,8 @@ def picture(name, images):
         rgb *= 1 + (np.array(SUIT_GAIN) - 1) * grey
     if texture in PALE:
         rgb = tanned(rgb)
+    if texture in PALE + RED_HAIR + NAPE:
+        rgb = reddened(rgb, texture)
     if texture == HAIR_CAP:
         rgb *= HAIR_LIFT
     soft = transparent and ((a[..., 3] > 25) & (a[..., 3] < 230)).mean() > .01

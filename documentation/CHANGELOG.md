@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-12-24 - Meryl's hair is red again (new `characters.mgshd`, same programs)
+- Meryl has the red hair of the original in every outfit, at the owner's wish: the original's own colour (90, 41, 24), with the light and
+  shade of the Twin Snakes hair. The cut stays that of Twin Snakes. Eyes, lashes, skin and clothes are untouched.
+- Her face in the cell scene without trousers had been missed by the skin fix: it has it now.
+- Seen in the game under the jeep and in the ending; the other outfits as pictures beside the original.
+- Works with Windows candidate 11 and Steam Deck candidate 10. SHA-256 bf78fe51...
+
 ## 2026-12-24 - See-through glass, soft hair and lashes, Meryl's face (Windows candidate 11, Steam Deck candidate 10)
 - HD models can be see-through. New: the helicopter's canopy with frame and wipers, the snowmobile's windshield, the jeep's
   windscreen (whole and shattered), Snake's diving goggles (his eyes show), visors of the gas and tower soldiers, lenses of Mantis's mask.
