@@ -28,6 +28,8 @@ settings (it shows only when the model file is there) and press **Save settings*
   kind of soldier, and the men in the submarine.
 - Wolves, ravens, the tank, the helicopter, Metal Gear REX, the submarine, gun cameras and mice.
 - Snake's weapons, his goggles and gas mask, the guards' rifles, Ocelot's revolver and the Ninja's sword.
+- People who lie or sit (Meryl, Wolf, Liquid in the helicopter), the parked tanks, cameras, and the furniture in Mantis's
+  and Otacon's rooms.
 - Stealth camouflage and thermal goggles show the original bodies.
 - This PC already has the file. On the Deck, put `builds\steam-deck\characters.mgshd` in the same folder as the
   AppImage and keep its name; the old `snake.mgshd` can be deleted. **Always copy both files together.** It is game data from your own disc: do not share it.

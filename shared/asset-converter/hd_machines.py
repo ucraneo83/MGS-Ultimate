@@ -33,6 +33,10 @@ RAVEN = {0: (0, 0, None, 0, None), 1: (6, 1, None, 6, None), 2: (1, 2, None, 1, 
          8: (2, 8, 10, 2, 3), 9: (2, 8, 10, 2, 3), 10: (3, 10, None, 3, None)}
 
 
+ARM = {8: (0, 8, 9, 0, 1), 9: (1, 9, 10, 1, 2), 10: (2, 10, None, 2, None)}
+FIN_L, FIN_R, VEST = ('demo01a', 0x0A4EC423), ('demo01a', 0x0AAEC423), ('demo02a', 0x0AA52C5C)
+
+
 def M(assets, pieces, way, **how):
     return dict(assets=assets, pieces=pieces, way=way, **how)
 
@@ -64,6 +68,40 @@ MACHINES = {
                    keep=(2, 3, 4, 5)),
     'chief lying': M((965,), [('area05a', 0x0AA61074)], 'yaw', scale=.98),
     'johnny lying': M((4536,), [('area05a', 0x0ABB4645)], 'yaw', scale=1, turn=-90),
+    # Things in the rooms. `yaw` finds how they are turned; `onto` names the original parts which each piece replaces.
+    'fins': M((382,), [FIN_L, FIN_R], 'yaw', onto=((0,), (1,)), scale=1.1),
+    'fins with shadow': M((378,), [FIN_L, FIN_R], 'yaw', onto=((0,), (1,)), scale=1.1, keep=(2,)),
+    'diving vest': M((383,), [VEST], 'yaw', scale=.83),
+    'diving vest with shadow': M((380,), [VEST], 'yaw', onto=((0,),), scale=.83, keep=(1,)),
+    'diving goggles': M((384,), [('demo01a', 0x0AD8FC85)], 'yaw', onto=((1,),), scale=1.15),
+    'diving gear': M((375,), [VEST, FIN_L, FIN_R, ('demo01a', 0x0AD8FC85)], 'yaw', onto=((0,), (4,), (3,), (2,)), scale=(.83, 1.1, 1.1, 1.15)),
+    'missile': M((715, 10646), [('area19a', 0x0A0CE62A)], 'move', scale=1, shift=(0, 0, 140), part=0, gain=1.8),
+    'missile in flight': M((10371,), [('area19a', 0x0A0CE62A)], 'move', scale=.75, shift=(0, 0, 105), part=0, gain=1.8),
+    'camera': M((1558,), [('area02a', 0x0A7F8D0A)], 'move', scale=(1, 1, 1.2), shift=(-19, -205, -339), parts={1: 0}, drop=lambda m: m == 0),
+    'camera arm': M((1562,), [('area02a', 0x0A7F8D0A)], 'move', scale=(1, 1, 1.6), shift=(0, -180, 0), parts={0: 0}, drop=lambda m: m == 1),
+    'torture machine': M((4930,), [('area16a', 0x0A1BBCA3)], 'move', scale=1, shift=(0, -10, 65), part=1),
+    'red crate': M((4932,), [('area16a', 0x0AEDA95F)], 'boxes', part=0),
+    'handset': M((4934,), [('demo16b', 0x0A3321EC)], 'yaw', scale=.95),
+    'ketchup': M((5310,), [('demo16d', 0x0AEB9976)], 'yaw', scale=.64),
+    'johnny kneeling': M((5625,), [('area05a', 0x0ABB4645)], 'yaw', scale=1),
+    'mantis mask': M((8097,), [('demo10a', 0x0A67E68F)], 'free', onto=(None,), scale=1.1),
+    'bust': M((8099,), [('area13a', 0x0A4A5C2D)], 'yaw', scale=1.04),
+    'broken bust': M((8106,), [('area13a', 0x0A0D67A0)], 'yaw', scale=1.04),
+    'trophy': M((8104,), [('area13a', 0x0A764532)], 'yaw', scale=1),
+    'arm chair': M((8105,), [('area13a', 0x0A34E12B)], 'yaw', scale=.98),
+    'book': M((8112,), [('area13a', 0x0A48A6C8)], 'yaw', scale=1.03),
+    'desk chair': M((9031,), [('area12b', 0x0A659198)], 'yaw', scale=.73),
+    'monitor': M((9035,), [('area12b', 0x0AEFD0FD)], 'yaw', scale=1.02),
+    'broken monitor': M((9036,), [('area12b', 0x0AE849FD)], 'yaw', scale=1.02),
+    'parked tank hull': M((3042,), [('area08a', 0x0A3750D1)], 'boxes', parts={1: 2, 2: 2, 3: 2}, reverse=True),  # the gun points over the engine
+    'rex cockpit': M((14498,), [('demo24c', 0x0A2CB6E6)], 'move', scale=1, shift=(0, -700, 581), floor=-950, part=0, gain=1.6),
+    'rex cockpit with liquid': M((14491,), [('area25a', 0x0AB98D6F)], 'move', scale=1, shift=(0, -700, 581), floor=-950, parts={1: 1, 2: 1}, part=0),
+    'rex missile': M((14510,), [('area25a', 0x0AB15EE4)], 'boxes', part=0, limit=2.2),
+    'bomb': M((1968,), [('area26a', 0x0A517843)], 'yaw', scale=1.2),
+    'cut off arm': M((14493,), [('nj2_dmo', 0x0AA530FF)], 'bones', bones=ARM, scale=.95),
+    'cut off arm red': M((18350,), [('nR2_dmo', 0x0AA530FF)], 'bones', bones=ARM, scale=.95),
+    'pod in the distance': M((19159,), [('demo50a', 0x0A18ACE3)], 'boxes', part=0),
+    'meryl lying': M((1949,), [('mrl_lie', 0x0AA7AF24)], 'yaw', onto=((1, 2, 3, 4),), scale=1, keep=(0,)),
     'baker sitting': M((6948,), [('area06c', 0x0ACB21D1)], 'yaw', scale=1.02, turn=45, still=True),
 }
 
@@ -184,15 +222,19 @@ def build(name, cache, disc, picture, pack):
         V, N, UV, B, F, T = gather(model, m.get('drop'))
         P = np.zeros((len(V), len(joints)))
         part = np.array([m.get('parts', {}).get(b[0], m.get('part', -1)) for b in B])
+        if m.get('reverse'):
+            V, N = V * (-1, 1, -1), N * (-1, 1, -1)
         if m['way'] == 'move':
             s = np.broadcast_to(np.array(m['scale'], float), 3)
             V, N = V * s + m['shift'], N / s
+            if 'floor' in m:  # its lower box would show below REX's head
+                V[:, 1] = np.maximum(V[:, 1], m['floor'])
         elif m['way'] == 'boxes':
             for p in sorted(set(part) - {-1}):
                 k = part == p
                 a, b = (V[k].min(0), V[k].max(0)), box[p]
                 r = (b[1] - b[0]) / np.maximum(a[1] - a[0], 1)
-                s = np.clip(np.exp(np.log(r).mean()), .75, 1.4)
+                s = np.clip(np.exp(np.log(r).mean()), .75, m.get('limit', 1.4))
                 s = np.clip(r, s * .88, s * 1.14)  # nearly even: parts keep their shape
                 V[k] = (V[k] - (a[0] + a[1]) / 2) * s + (b[0] + b[1]) / 2
                 N[k] /= s
@@ -210,7 +252,9 @@ def build(name, cache, disc, picture, pack):
                 carry[b] = (p, A, joints[o0] - A @ J[a0], np.linalg.inv(A).T)
             for i_v, (_, own, w) in enumerate(B):
                 for b, x in w:
-                    b = b if b in carry else max(own, 0)
+                    if b not in carry:  # finger bones of the left hand; helper bones follow their mesh
+                        b = 10 if max(b, own) >= 70 else max(own, 0)
+                        b = b if b in carry else min(carry)
                     p, A, t, G = carry[b]
                     out_v[i_v] += x * (A @ V[i_v] + t)
                     out_n[i_v] += x * (G @ N[i_v])
@@ -218,17 +262,20 @@ def build(name, cache, disc, picture, pack):
             V, N, part = out_v, out_n, None
         else:
             up = m['way'] == 'yaw'
-            target = tris(None if up else m['onto'][i])
+            where = m['onto'][i] if 'onto' in m else None
+            size = m.get('scale')
+            size = size[i] if isinstance(size, tuple) else size
+            target = tris(where)
             step = np.ptp(target.reshape(-1, 3), 0).max() / 40
             a, b = samples(V[F], step), samples(target, step)
-            e, R, s, t = register(a, b, turns(up), up, m.get('scale'))
+            e, R, s, t = register(a, b, turns(up), up, size)
             if m.get('turn'):  # the closest pose had head and feet mixed up: go on from there
-                e, R, s, t = register(a, b, [turn(np.radians(m['turn'])) @ R], up, m.get('scale'), m.get('still'))
+                e, R, s, t = register(a, b, [turn(np.radians(m['turn'])) @ R], up, size, m.get('still'))
             V, N = s * V @ R.T + t, N @ R.T
             if up:
                 V[:, 1] += target[..., 1].min() - V[:, 1].min()
             note.append(f'distance {e / 2:.0f} scale {s:.2f}')
-            part = np.zeros(len(V), int)
+            part = np.full(len(V), where[0] if where else 0)
         if part is not None:
             P[np.arange(len(V)), np.maximum(part, 0)] = 1
             F_ok = [k for k, f in enumerate(F) if (part[f] >= 0).all()]

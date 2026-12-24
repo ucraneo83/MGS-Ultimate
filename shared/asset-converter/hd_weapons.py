@@ -45,6 +45,9 @@ WEAPONS = {
     'c4': W((1989,), [common(0x0A019932)], 'hand', along=.95, gain=.8),
     'c4 on the floor': W((6629,), [common(0x0A019932)], 'free', gain=.8),
     'desert eagle': W((8110,), [('demo15a', 0x0A019EC5)], 'hand', along=.82, grey=.8, gain=1.7),
+    # In Mantis's room both float on their own: the first around its middle
+    'socom floating': W((8100,), [common(0x0A680BBC)], 'hand', along=.82, gain=1.25, offset=(0, 202, -20)),
+    'desert eagle floating': W((8102,), [('demo15a', 0x0A019EC5)], 'hand', along=.82, grey=.8, gain=1.7),
     'ninja sword': W((9030,), [('demo06b', 0x0ADEB3A9)], 'hand', along=.95, deep=.97),
     'cane': W((6627,), [('demo06b', 0x0A26380B)], 'hand', along=.86),
     'cut off hand': W((6626,), [('demo06b', 0x0A5F76B5), ('demo06b', 0x0A42F63E)], 'hand', along=.82, from_body=True, part=(0, 2)),
@@ -130,7 +133,7 @@ def build(name, cache, disc, picture, pack, body):
             e, R, s, shift = hd_machines.register(hd_machines.samples(v[f], step), hd_machines.samples(tris, step), hd_machines.turns(False), False)
             v, n = v @ R.T, n @ R.T
             note.append(f'distance {e / 2:.0f} scale {s:.2f}')
-        v, n = v * s + shift, n / s
+        v, n = v * s + shift + m.get('offset', (0, 0, 0)), n / s
         ids = sorted(set(t))
         part = m.get('part', (0,) * len(m['pieces']))[i]
         add(v, n, uv, part, f, [ids.index(x) for x in t], [metal(picture(x, images), m.get('grey', 0), m.get('gain', 1)) for x in ids])

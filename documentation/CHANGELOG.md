@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-24 - The remaining people, machines and objects in HD (new `characters.mgshd`, same programs)
+- 38 more HD models (135 in all): Meryl and Wolf lying wounded, Liquid in the helicopter and in REX's cockpit, the body
+  and Johnny in the cells, the Ninja's cut-off arm, the parked tanks' hulls, helicopter missiles, REX's missile and cockpit,
+  the pod in the distance, security cameras with their arms, the torture machine, red crate, bomb, busts, trophy, chairs,
+  book, monitors, ketchup, handset, Mantis's mask, the two pistols which float in his room, and Snake's diving gear.
+- New `hd_pose.py`: bends a standing HD body, joint by joint, onto an original which only exists in one fixed pose.
+- `hd_cast.py` uses one maths thread per worker: a full build now takes about 8 minutes, and gives the same file each time.
+- Speed is unchanged: 100% in three places, two runs each, against the previous file.
+- SHA-256 2edbf551...; 118.5 MB. Works with Steam Deck candidates 6-8 and Windows candidates 7-9.
+
 ## 2026-12-23 - No more rare error while closing on Windows (Windows candidate 9, Steam Deck candidate 8)
 - Fixed (`0008`): now and then the Windows version ended with an error after "Quit". Nothing was lost: it happened after
   everything had been saved and closed.

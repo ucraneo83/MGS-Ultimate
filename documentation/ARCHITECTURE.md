@@ -34,6 +34,10 @@ same change as the HD hand (measured on the hand's own corners) and lies in its 
 chosen per weapon, to end where the original ends. Goggles and gas mask are stored with a copy of Snake's HD head, because
 the game hides his head and shows another model.
 
+### People in one fixed pose
+`hd_pose.py`. Some originals exist only lying or sitting. The standing HD body is bent until both surfaces lie closest:
+Gauss-Newton on 15 joints, closest points in both directions, from a rough start pose. The result is one rigid piece.
+
 ### Effects which look at the scene
 Snow, smoke, breath, glows, water and glass read the picture behind them. `planScreenSnapshots` (patch 0007) walks
 through the drawing list once, marks 16x16 tiles which each run of effects will read, and only those are copied. Glass,

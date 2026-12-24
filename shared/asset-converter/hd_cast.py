@@ -10,14 +10,18 @@ File (little-endian): 'MGSHD003', u32 bodies, then per body: u32 n, u32[n] origi
 (u32[3] vertex, u32 texture); textures x (u32 width, height, byte offset, flags: 1 cut-out, 2 draw the body first); RGBA8 pixels.
 """
 import json
+import os
 import struct
 import sys
 from pathlib import Path
+
+os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')  # several bodies are made at once: more threads each only get in the way
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hd_machines
+import hd_pose
 import hd_weapons
 import tts_extract
 import tts_model
@@ -636,6 +640,9 @@ def job(name):
         elif name in hd_weapons.WEAPONS:
             chunk, shown = hd_weapons.build(name, cache, disc, picture, pack, lambda wearer: build(wearer, cache, disc, {})[0])
             chunk = labelled(hd_weapons.WEAPONS[name]['assets'], chunk)
+        elif name in hd_pose.POSED:
+            chunk, shown = hd_pose.build(name, cache, disc, sys.modules[__name__])
+            chunk = labelled(hd_pose.POSED[name]['assets'], chunk)
         else:
             chunk, shown = build(name, cache, disc, {})
         if len(sys.argv) > 5:
@@ -644,7 +651,7 @@ def job(name):
     return chunk, log.getvalue()
 
 
-ALL = list(CAST) + list(hd_machines.MACHINES) + list(hd_weapons.WEAPONS)
+ALL = list(CAST) + list(hd_machines.MACHINES) + list(hd_weapons.WEAPONS) + list(hd_pose.POSED)
 
 
 def main():

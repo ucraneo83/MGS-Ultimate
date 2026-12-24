@@ -38,9 +38,15 @@
 - **Animals and machines seen in the game:** wolves, raven, tank (film, hangar), helicopter (film), REX (fight start),
   submarine and pod, Raven's gun, Johnny, Baker sitting. Not seen in the game: mouse, gun camera, the dead DARPA chief,
   the helicopter fight itself, damage states of machines.
-- Still original: jeep, snowmobile and the animals of the ending (not found on Twin Snakes disc 1), Liquid and the pilot
-  inside the helicopter, Liquid in REX, Meryl and Wolf lying down, REX standing in the hangar, security cameras, item boxes,
-  cardboard boxes, the jeep's machine gun (not on Twin Snakes disc 1), Mantis's loose mask, the DARPA chief's arm close-up.
+- Still original because Twin Snakes disc 1 does not have them: the jeep and its machine gun, the snowmobile, the animals of
+  the ending, the helicopter's pilot, the pod while it opens, first-person arms and hands with cards, the empty uniform.
+- Still original on purpose: rooms, doors, beams, containers; item boxes and cardboard boxes (their colours and labels
+  tell what is inside); identity cards and pictures (flat); REX standing in the hangar (it is part of the room).
+- **Objects seen in the game:** Meryl lying, bomb, parked tanks, bust, chairs. Loaded without trouble but not seen up close:
+  Wolf lying, Liquid in the helicopter, cameras, torture machine, red crate, monitors, trophy, book, missiles. Only
+  drawn beside the original: REX's cockpit, its missile, the bodies in the cells, cut-off arm, mask, ketchup,
+  handset, floating pistols, diving gear, the pod in the distance.
+- The HD monitors have a blank screen; the original showed text.
 - The game has one model for chaff and stun grenades: both show Twin Snakes' chaff grenade. Night vision and thermal
   goggles also share one model.
 - **Weapons seen in the game:** all of Snake's ten in his hand, planted, thrown or fired; silencer, cigarette, gas mask, a
