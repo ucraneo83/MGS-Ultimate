@@ -61,6 +61,7 @@ The launcher's support menu can export a diagnostics file.
 ## Good to know
 - The opening used to run slowly in its second half. This is fixed in the build of 2026-12-23 13:37 (Deck candidate 2,
   Windows candidate 3). An older AppImage still has it: replace the file, your saves and imported discs stay.
+- Snow and smoke cost much less since Deck candidate 7 / Windows candidate 8: compare the heliport on the Deck.
 - Gameplay at the dock runs at full speed at 720p and 1080p on the GTX 1650 PC.
 - Close heavy programs before playing.
 - On a GTX 1650 use 1080p. 4K is too heavy for it.

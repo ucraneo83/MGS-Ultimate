@@ -27,6 +27,15 @@ HD characters, 9 s each, 1080p, hidden window, two runs each. Average time to dr
 | Tank film (`s05a`) | 100% / 100% | 4.8 ms | 4.0-4.2 ms |
 | Helicopter film (`s11g`) | **49-51% / 50-52%** | 50 ms | 48-50 ms |
 
+The same scenes with patch 0007 (small scene copies), HD on, two runs each:
+
+| Scene | Speed | One picture, before | One picture, now |
+|---|---|---|---|
+| Helicopter film (`s11g`), 15 s | 100% (slowest stretch before: 33%) | 48-50 ms, at worst 101 ms | 11-12 ms |
+| Heliport (snow) | 100% | 8.7-8.8 ms | 5.2-5.3 ms |
+| Ocelot and Baker (`s04b`) | 100% | 4.3 ms | 4.1-4.8 ms |
+| Opening, first 30 s | 100% | not measured | 5.6-6.3 ms |
+
 Slow opening scene, 10 s of game, same busy PC, runs back to back within each build:
 
 | Version | Speed | One picture on the main thread | Tile uploads per picture |

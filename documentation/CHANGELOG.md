@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 2026-12-23 - Snow, smoke and other effects at full speed (Steam Deck candidate 7, Windows candidate 8)
+- The helicopter film on the tower roof ran at 33-60% speed on this PC; it now holds 100% (`0007`). The heliport and
+  other places with snow, smoke or breath draw faster too.
+- Cause: each group of such effects needs a copy of the scene behind it, and the *whole* screen was copied, about 80
+  times per picture in that film. Now only the small areas which the effects really read are copied (about 25 times less).
+- Pictures are identical to the old way: 9 places, 140 pictures, all equal. One new unit test.
+- `characters.mgshd` has not changed.
+- AppImage SHA-256 71731a5c...fff6b5; Windows runtime 3ea0d5a3...e0186f.
+
 ## 2026-12-23 - HD animals and machines (Steam Deck candidate 6, Windows candidate 7)
 - 19 more HD bodies: wolves, ravens, mice, gun cameras, the tank (fight and hangar), the helicopter, Metal Gear REX, the
   submarine and its pod, Raven's gun, and three people who only lie or sit (DARPA chief, Johnny, Baker).

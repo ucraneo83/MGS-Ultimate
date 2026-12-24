@@ -29,10 +29,16 @@ gun, legs. Machines mostly share the original's measures; REX is fitted part by 
 - Up to a quarter of special faces is accepted; above that (stealth, thermal) the original body shows.
 - See-through surfaces reset the depth they cover. A hull with crew and glass of its own is therefore drawn first.
 
+### Effects which look at the scene
+Snow, smoke, breath, glows, water and glass read the picture behind them. `planScreenSnapshots` (patch 0007) walks
+through the drawing list once, marks 16x16 tiles which each run of effects will read, and only those are copied. Glass,
+water, stealth and mosaics look sideways and still get their whole half of the screen.
+
 ## Switches
 | Variable | Effect |
 |---|---|
 | `PS1_MGS_HD_SNAKE` | model file; empty = original. The launcher sets it from the "HD characters" box |
+| `PS1_MGS_SMALL_SNAPSHOTS=0` | copies whole screens for effects, as before patch 0007 |
 | `PS1_MGS_HD_LOG=1` | lists each model of 12 or more parts the first time it appears, and where; `2` lists all models |
 
 ## Branch C

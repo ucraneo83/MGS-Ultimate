@@ -41,7 +41,10 @@
 - Still original: jeep, snowmobile and the animals of the ending (not found on Twin Snakes disc 1), Liquid and the pilot
   inside the helicopter, Liquid in REX, Meryl and Wolf lying down, REX standing in the hangar, security cameras, weapons.
 - Johnny wears white shorts, as in Twin Snakes.
-- **Open: the helicopter film on the tower roof (`s11g`) runs at about half speed**, with HD on and off alike.
+- **Fixed by us (patch 0007): the helicopter film on the tower roof (`s11g`) ran at half speed.** Snow, smoke, breath and
+  light beams read the scene behind them; the whole screen was copied for each group of them. Now only the parts they
+  read are copied. `PS1_MGS_SMALL_SNAPSHOTS=0` brings the old way back.
+- That film still draws about 25-30 pictures a second with a few 40-48 ms gaps: the game's own work, not the graphics card.
 - Seen once: two test runs ended with an error while closing, after they had finished. 36 repeats closed cleanly.
 - HD faces do not move. The original heads are also one rigid piece, so there is no motion to follow.
 - See-through effects inside his own depth range (breath, smoke touching him) can be hidden behind the HD body.

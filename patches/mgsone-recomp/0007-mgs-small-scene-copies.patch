@@ -1,0 +1,464 @@
+diff --git a/engine/ps1Runtime/include/runtime/games/mgs_screen_effects.h b/engine/ps1Runtime/include/runtime/games/mgs_screen_effects.h
+index 9118891..261c1d2 100644
+--- a/engine/ps1Runtime/include/runtime/games/mgs_screen_effects.h
++++ b/engine/ps1Runtime/include/runtime/games/mgs_screen_effects.h
+@@ -1,7 +1,11 @@
+ #pragma once
+ 
++#include "runtime/games/mgs_frame_interpolation.h"
+ #include "runtime/gpu/modern_replay_vulkan_bake.h"
++#include <map>
+ #include <optional>
++#include <span>
++#include <vector>
+ 
+ namespace ps1::games::mgs {
+ // MGS US uses two adjacent 320x224 draw buffers. This is a presentation-only
+@@ -40,4 +44,21 @@ private:
+   uint32_t group_ = 0;
+   std::vector<gpu::replay::VulkanReplayBakedRect> writes_;
+ };
++
++// What has to be copied before a draw which reads the scene, for this draw and
++// all later ones that share the copy. Snow alone needs dozens of copies per
++// picture, for flakes of a few pixels: whole-screen copies cost most of a
++// frame. Areas are native pixels, never overlap, and cover every read.
++struct ScreenSnapshot {
++  std::vector<gpu::replay::VulkanReplayBakedRect> areas;
++  bool depth = false; // besides color and mask
++};
++// Keyed by command index. `assets` is the storage behind mgsPointBytes; without
++// it, or with PS1_MGS_SMALL_SNAPSHOTS=0, whole screens are copied. `between`
++// holds the smoothed in-between pictures: one plan has to serve them all, and
++// the effects stand elsewhere in each.
++std::map<size_t, ScreenSnapshot>
++planScreenSnapshots(const gpu::replay::VulkanReplayBakedBatch &batch,
++                    std::span<const uint8_t> assets,
++                    const TemporalPair *between = nullptr);
+ } // namespace ps1::games::mgs
+diff --git a/engine/ps1Runtime/src/games/mgs_screen_effects.cpp b/engine/ps1Runtime/src/games/mgs_screen_effects.cpp
+index 2719a28..a60df0c 100644
+--- a/engine/ps1Runtime/src/games/mgs_screen_effects.cpp
++++ b/engine/ps1Runtime/src/games/mgs_screen_effects.cpp
+@@ -3,7 +3,9 @@
+ #include "runtime/games/mgs_surface_effects.h"
+ #include "runtime/metrics.h"
+ #include <algorithm>
++#include <array>
+ #include <cmath>
++#include <cstdlib>
+ #include <cstring>
+ #include <map>
+ #include <set>
+@@ -783,4 +785,184 @@ bool ScreenReadTracker::needsSnapshot(const ScreenRead &read) {
+   writes_.push_back(read.destination);
+   return refresh;
+ }
++namespace {
++constexpr uint32_t TILE = 16; // native pixels
++constexpr uint32_t COLUMNS = SCREEN_TEXTURE_WIDTH / TILE,
++                   ROWS = SCREEN_TEXTURE_HEIGHT / TILE;
++using Tiles = std::array<bool, COLUMNS * ROWS>;
++
++// Bounds on screen of a draw, by the same transform as mgs_original_mesh.glsl.
++std::optional<std::array<float, 4>>
++drawBounds(const r::VulkanReplayBakedDraw &draw,
++           const r::vulkan_abi::DrawUniforms &u,
++           const r::VulkanReplayBakedBatch &batch,
++           std::span<const uint8_t> assets) {
++  std::array<std::array<float, 3>, 4> corners{};
++  const bool projected = u.mgsProjection[3] != 0.f;
++  if (projected) {
++    if (u.mgsProjection[3] == 0.5f)
++      return {}; // a posed HD body
++    for (uint32_t lane = 0; lane < 4; ++lane) {
++      const uint32_t offset = u.mgsPointBytes[lane] & 0x7fffffffu;
++      const bool packed = (u.mgsPointBytes[lane] & 0x80000000u) != 0;
++      const size_t size = packed ? 6 : 12;
++      if (assets.size() < size || offset > assets.size() - size)
++        return {};
++      std::array<float, 4> point{0, 0, 0, 1};
++      if (packed) {
++        int16_t raw[3];
++        std::memcpy(raw, assets.data() + offset, 6);
++        std::copy(raw, raw + 3, point.begin());
++      } else {
++        std::memcpy(point.data(), assets.data() + offset, 12);
++      }
++      for (uint32_t row = 0; row < 3; ++row)
++        for (uint32_t k = 0; k < 4; ++k)
++          corners[lane][row] += u.mgsViewRows[lane * 3 + row][k] * point[k];
++    }
++  }
++  std::array<float, 4> bounds{1e9f, 1e9f, -1e9f, -1e9f};
++  for (uint32_t i = 0; i < draw.vertexCount; ++i) {
++    const auto &v = batch.vertices[draw.firstVertex + i];
++    float x = v.positionNative[0], y = v.positionNative[1];
++    if (projected) {
++      const uint32_t lane = x >= 0 && x < 4 ? uint32_t(x) : 4;
++      if (lane == 4)
++        return {};
++      std::array<float, 3> eye{};
++      for (uint32_t k = 0; k < 4; ++k)
++        for (uint32_t row = 0; row < 3; ++row)
++          eye[row] += u.mgsWeights[lane][k] * corners[k][row];
++      if (!(eye[2] > 1.f))
++        return {}; // reaches behind the eye
++      x = eye[0] * u.mgsProjection[0] / eye[2] + u.mgsProjection[1];
++      y = eye[1] * u.mgsProjection[0] / eye[2] + u.mgsProjection[2];
++    }
++    if (!std::isfinite(x) || !std::isfinite(y))
++      return {};
++    bounds = {std::min(bounds[0], x), std::min(bounds[1], y),
++              std::max(bounds[2], x), std::max(bounds[3], y)};
++  }
++  return bounds;
++}
++void addReads(Tiles &tiles, const r::VulkanReplayBakedDraw &draw,
++              const ScreenRead &read, const r::VulkanReplayBakedBatch &batch,
++              const r::vulkan_abi::DrawUniforms &uniforms,
++              std::span<const uint8_t> assets) {
++  auto area = read.source;
++  float left, top, right, bottom;
++  const auto whole = [&](const r::VulkanReplayBakedRect &a) {
++    left = float(a.x), top = float(a.y);
++    right = float(a.x + a.width), bottom = float(a.y + a.height);
++  };
++  whole(area);
++  if (read.group) {
++    // Effects on the scene stay in the buffer they are drawn to.
++    area = read.destination;
++    whole(area);
++    const auto kind = r::MgsSurfaceKind(
++        uint32_t(draw.segments[0].uniforms.mgsSurfaceEffect[0][0]));
++    // These read displaced pixels; all others read the pixel behind each
++    // fragment and nothing else (mgs_surface_effects.glsl).
++    const bool displaced = kind == r::MgsSurfaceKind::Glass ||
++                           kind == r::MgsSurfaceKind::Water ||
++                           kind == r::MgsSurfaceKind::Camo ||
++                           kind == r::MgsSurfaceKind::Mosaic;
++    if (!displaced)
++      if (const auto b = drawBounds(draw, uniforms, batch, assets)) {
++        left = std::max(left, (*b)[0]), top = std::max(top, (*b)[1]);
++        right = std::min(right, (*b)[2]), bottom = std::min(bottom, (*b)[3]);
++        if (right + 2 <= left || bottom + 2 <= top)
++          return; // off screen
++      }
++  }
++  // Two pixels more than needed, for rounding and filtered lookups.
++  const auto first = [](float v) {
++    return uint32_t(std::max(0.f, std::floor((v - 2) / TILE)));
++  };
++  const auto last = [](float v, uint32_t count) {
++    return std::min(count, uint32_t(std::max(0.f, std::ceil((v + 2) / TILE))));
++  };
++  for (uint32_t y = first(top); y < last(bottom, ROWS); ++y)
++    for (uint32_t x = first(left); x < last(right, COLUMNS); ++x)
++      tiles[y * COLUMNS + x] = true;
++}
++// Rows of marked tiles, joined downwards while they are equally wide.
++std::vector<r::VulkanReplayBakedRect> tileAreas(const Tiles &tiles) {
++  std::vector<r::VulkanReplayBakedRect> out;
++  std::map<std::pair<uint32_t, uint32_t>, size_t> above;
++  for (uint32_t y = 0; y < ROWS; ++y) {
++    std::map<std::pair<uint32_t, uint32_t>, size_t> here;
++    for (uint32_t x = 0; x < COLUMNS; ++x) {
++      if (!tiles[y * COLUMNS + x])
++        continue;
++      const uint32_t start = x;
++      while (x + 1 < COLUMNS && tiles[y * COLUMNS + x + 1])
++        ++x;
++      const std::pair key{start, x + 1 - start};
++      if (const auto it = above.find(key); it != above.end()) {
++        out[it->second].height += TILE;
++        here.emplace(key, it->second);
++      } else {
++        here.emplace(key, out.size());
++        out.push_back({start * TILE, y * TILE, key.second * TILE, TILE});
++      }
++    }
++    above = std::move(here);
++  }
++  return out;
++}
++} // namespace
++std::map<size_t, ScreenSnapshot>
++planScreenSnapshots(const r::VulkanReplayBakedBatch &batch,
++                    std::span<const uint8_t> assets,
++                    const TemporalPair *between) {
++  static const bool small = [] {
++    const char *value = std::getenv("PS1_MGS_SMALL_SNAPSHOTS");
++    return !value || std::strcmp(value, "0") != 0;
++  }();
++  std::map<size_t, ScreenSnapshot> out;
++  ScreenReadTracker tracker;
++  ScreenSnapshot *current = nullptr;
++  size_t firstUniform = 0, uniform = 0; // position in the phases of `between`
++  Tiles tiles{};
++  const auto finish = [&] {
++    if (current)
++      current->areas = tileAreas(tiles);
++    tiles.fill(false);
++  };
++  for (size_t i = 0; i < batch.commands.size(); ++i) {
++    const auto &payload = batch.commands[i].payload;
++    if (std::holds_alternative<r::VulkanReplayBakedNativeUpload>(payload))
++      continue;
++    const auto *draw = std::get_if<r::VulkanReplayBakedDraw>(&payload);
++    if (draw)
++      firstUniform = uniform, uniform += draw->segmentCount;
++    if (draw && draw->segmentCount != 0 &&
++        (draw->segments[0].uniforms.textureState[2] &
++         r::replayDrawFlagBit(r::ReplayDrawFlag::ScreenTexture))) {
++      const auto read = screenRead(*draw, batch);
++      if (!read)
++        continue; // refused by the renderer
++      if (tracker.needsSnapshot(*read)) {
++        finish();
++        current = &out[i];
++      }
++      current->depth |= read->depth;
++      if (small) {
++        addReads(tiles, *draw, *read, batch, draw->segments[0].uniforms, assets);
++        for (uint32_t phase = 0; between && phase + 1 < between->steps; ++phase)
++          addReads(tiles, *draw, *read, batch,
++                   between->phases[phase].at(firstUniform), assets);
++      } else
++        tiles.fill(true);
++    } else if (!std::holds_alternative<r::VulkanReplayBakedDepthClear>(
++                   payload) &&
++               !std::holds_alternative<r::VulkanReplayBakedLatch>(payload)) {
++      tracker.invalidate();
++    }
++  }
++  finish();
++  return out;
++}
+ } // namespace ps1::games::mgs
+diff --git a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+index 501dcf4..359856f 100644
+--- a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
++++ b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+@@ -1887,6 +1887,7 @@ struct RendererVulkan::Impl {
+     VkDeviceSize uniformBase = 0;
+     std::array<VkDeviceSize, 2> mgsPhaseUniformBase{};
+     uint32_t mgsPhaseCount = 0;
++    std::map<size_t, games::mgs::ScreenSnapshot> screenSnapshots;
+     VkDeviceSize nativeUploadBase = 0;
+     VkDeviceSize vertexBufferOffset = 0;
+     VkDeviceSize residentBatchedOpaqueMaterialIndexBufferOffset = 0;
+@@ -20676,6 +20677,12 @@ struct RendererVulkan::Impl {
+     prepared.uniformBase = uniformBase;
+     prepared.mgsPhaseUniformBase = mgsPhaseUniformBase;
+     prepared.mgsPhaseCount = mgsPhaseCount;
++    if (games::mgs::active())
++      prepared.screenSnapshots = games::mgs::planScreenSnapshots(
++          batch,
++          mgsAssetCache ? std::span<const uint8_t>(mgsAssetCache->assets().bytes())
++                        : std::span<const uint8_t>{},
++          mgsPair);
+     prepared.nativeUploadBase = nativeUploadBase;
+     prepared.vertexBufferOffset = 0u;
+     prepared.residentBatchedOpaqueMaterialIndexBufferOffset =
+@@ -24190,13 +24197,15 @@ struct RendererVulkan::Impl {
+     if (visibilityAudit)
+       initializeFeedbackScratch();
+ 
+-    const auto recordColorMaskSnapshot = [&](const replay::VulkanReplayBakedRect
+-                                                 &area,
++    const auto recordColorMaskSnapshot = [&](std::span<const replay::VulkanReplayBakedRect>
++                                                 areas,
+                                              auto feedbackPlanes,
+                                              VkImage colorScratch,
+                                              VkImage maskScratch,
+                                              bool screenSource, bool depthSource = false) {
+-      if (area.width == 0 || area.height == 0)
++      if (std::all_of(areas.begin(), areas.end(), [](const auto &area) {
++            return area.width == 0 || area.height == 0;
++          }))
+         return false;
+       endRenderPass();
+       initializeFeedbackScratch();
+@@ -24265,21 +24274,31 @@ struct RendererVulkan::Impl {
+                            VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
+                            nullptr, copyCount * 2u, toTransfer.data());
+ 
+-      for (uint32_t index = 0; index < copyCount; ++index) {
++      std::vector<VkImageCopy> regions;
++      uint64_t pixels = 0;
++      for (const auto &area : areas) {
+         VkImageCopy region{};
+         region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+         region.srcSubresource.layerCount = 1;
+         region.srcOffset = {static_cast<int32_t>(area.x),
+                             static_cast<int32_t>(area.y), 0};
++        // Destination snapshots are addressed from their own corner; a copy of
++        // the scene keeps its place.
++        if (screenSource)
++          region.dstOffset = region.srcOffset;
+         region.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+         region.dstSubresource.layerCount = 1;
+         region.extent = {area.width, area.height, 1};
++        regions.push_back(region);
++        pixels += static_cast<uint64_t>(area.width) * area.height;
++      }
++      for (uint32_t index = 0; index < copyCount; ++index) {
+         vkCmdCopyImage(commandBuffer, copies[index].source,
+                        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        copies[index].destination,
+-                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
++                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
++                       static_cast<uint32_t>(regions.size()), regions.data());
+         ps1::metrics::count(copies[index].metric);
+-        const uint64_t pixels = static_cast<uint64_t>(area.width) * area.height;
+         ps1::metrics::count(
+             screenSource
+                 ? "host.renderer.mgs_screen.snapshot_pixels"
+@@ -24323,7 +24342,7 @@ struct RendererVulkan::Impl {
+     const auto recordDestinationSnapshot = [&](const auto &segment,
+                                                auto planes) {
+       return recordColorMaskSnapshot(
+-          segment.destinationSnapshot, planes,
++          std::span(&segment.destinationSnapshot, 1), planes,
+           replayGeometryResources.destinationColorScratch.image,
+           replayGeometryResources.destinationMaskScratch.image, false);
+     };
+@@ -25729,7 +25748,6 @@ struct RendererVulkan::Impl {
+     // All statically used sampler bindings need a defined layout even when
+     // the current packet takes the original-texture branch in the shader.
+     initializeFeedbackScratch();
+-    games::mgs::ScreenReadTracker screenReads;
+     uint32_t drawIndex = 0;
+     for (std::size_t commandIndex = 0; commandIndex < batch.commands.size();
+          ++commandIndex) {
+@@ -25757,24 +25775,31 @@ struct RendererVulkan::Impl {
+         if (!read)
+           throw std::runtime_error("invalid modern screen texture read");
+         ps1::metrics::count("host.renderer.mgs_screen.draw");
+-        if (screenReads.needsSnapshot(*read)) {
++        if (const auto plan = prepared.screenSnapshots.find(commandIndex);
++            plan != prepared.screenSnapshots.end()) {
+           const auto extent = replayGeometryResources.screenColorScratch.extent;
+-          recordColorMaskSnapshot(
+-              {0, 0, extent.width, extent.height},
++          std::vector<replay::VulkanReplayBakedRect> areas;
++          for (auto area : plan->second.areas) {
++            const uint32_t x = std::min(extent.width, area.x * batch.internalScale),
++                           y = std::min(extent.height, area.y * batch.internalScale);
++            areas.push_back(
++                {x, y,
++                 std::min(extent.width - x, area.width * batch.internalScale),
++                 std::min(extent.height - y, area.height * batch.internalScale)});
++          }
++          constexpr auto colorPlanes =
+               replay::vulkanReplayFeedbackPlaneBit(
+                   replay::VulkanReplayFeedbackPlane::Color) |
+-                  replay::vulkanReplayFeedbackPlaneBit(
+-                      replay::VulkanReplayFeedbackPlane::Mask),
++              replay::vulkanReplayFeedbackPlaneBit(
++                  replay::VulkanReplayFeedbackPlane::Mask);
++          recordColorMaskSnapshot(
++              areas, colorPlanes,
+               replayGeometryResources.screenColorScratch.image,
+-              replayGeometryResources.screenMaskScratch.image, true, read->depth);
++              replayGeometryResources.screenMaskScratch.image, true,
++              plan->second.depth);
+         } else {
+           ps1::metrics::count("host.renderer.mgs_screen.snapshot_reused");
+         }
+-      } else if (!std::holds_alternative<replay::VulkanReplayBakedDepthClear>(
+-                     command.payload) &&
+-                 !std::holds_alternative<replay::VulkanReplayBakedLatch>(
+-                     command.payload)) {
+-        screenReads.invalidate();
+       }
+       if (const auto *cpuUpload =
+               std::get_if<replay::VulkanReplayBakedCpuUpload>(
+diff --git a/engine/ps1Test/runtime/test_mgs_screen_effects.cpp b/engine/ps1Test/runtime/test_mgs_screen_effects.cpp
+index 5166f5c..4479c33 100644
+--- a/engine/ps1Test/runtime/test_mgs_screen_effects.cpp
++++ b/engine/ps1Test/runtime/test_mgs_screen_effects.cpp
+@@ -58,6 +58,83 @@ TEST(MgsScreenEffectsTest, CameraLensGlowDoesNotReadWorldDepth) {
+   auto smoke=screenRead(draw,batch);ASSERT_TRUE(smoke);EXPECT_TRUE(smoke->depth);
+ }
+ 
++TEST(MgsScreenEffectsTest, SnapshotsCoverOnlyWhatEachRunOfEffectsReads) {
++  VulkanReplayBakedBatch batch;
++  batch.internalScale = 6;
++  const auto draw = [&](MgsSurfaceKind kind, float actor, float x, float y) {
++    VulkanReplayBakedDraw d;
++    d.segmentCount = 1;
++    d.firstVertex = uint32_t(batch.vertices.size());
++    d.vertexCount = 3;
++    for (auto [dx, dy] : {std::pair{0.f, 0.f}, {4.f, 0.f}, {0.f, 4.f}}) {
++      batch.vertices.emplace_back();
++      batch.vertices.back().positionNative = {x + dx, y + dy};
++    }
++    auto &segment = d.segments[0];
++    segment.scissor = {320 * 6, 0, 320 * 6, 224 * 6};
++    segment.uniforms.mgsSurfaceEffect[0][0] = float(kind);
++    segment.uniforms.mgsSurfaceEffect[2][3] = actor;
++    segment.uniforms.textureState[2] =
++        replayDrawFlagBit(ReplayDrawFlag::ScreenTexture);
++    batch.commands.emplace_back();
++    batch.commands.back().payload = d;
++  };
++  draw(MgsSurfaceKind::Snow, 1, 330, 20); // 0: first actor, two flakes
++  draw(MgsSurfaceKind::Snow, 1, 500, 100);
++  draw(MgsSurfaceKind::Smoke, 2, 330, 20); // 2
++  draw(MgsSurfaceKind::Glass, 3, 330, 20); // 3: bends the view
++  batch.commands.emplace_back();
++  batch.commands.back().payload = VulkanReplayBakedDraw{}; // 4: geometry
++  draw(MgsSurfaceKind::Glass, 3, 330, 20);                 // 5
++  draw(MgsSurfaceKind::Snow, 1, 330, 20);                  // 6
++
++  const auto plan = planScreenSnapshots(batch, {});
++  ASSERT_EQ(plan.size(), 5u);
++  const auto &snow = plan.at(0);
++  EXPECT_TRUE(snow.depth);
++  uint32_t covered = 0;
++  const auto holds = [&](const ScreenSnapshot &s, uint32_t x, uint32_t y) {
++    return std::count_if(s.areas.begin(), s.areas.end(), [&](const auto &a) {
++      return x >= a.x && x < a.x + a.width && y >= a.y && y < a.y + a.height;
++    });
++  };
++  for (const auto &a : snow.areas)
++    covered += a.width * a.height;
++  EXPECT_LE(covered, 8u * 256u);
++  EXPECT_EQ(holds(snow, 331, 21), 1);
++  EXPECT_EQ(holds(snow, 503, 103), 1);
++  EXPECT_EQ(holds(snow, 400, 60), 0);
++  EXPECT_EQ(holds(plan.at(2), 503, 103), 0);
++  for (const size_t glass : {3, 5}) {
++    EXPECT_EQ(holds(plan.at(glass), 320, 0), 1);
++    EXPECT_EQ(holds(plan.at(glass), 639, 223), 1);
++    EXPECT_EQ(holds(plan.at(glass), 100, 100), 0); // the other buffer
++  }
++
++  // A smoothed in-between picture shows the first flake elsewhere: 8 units
++  // right of the eye's axis at depth 100 instead of its place on screen.
++  TemporalPair between;
++  between.steps = 2;
++  for (const auto &command : batch.commands) {
++    const auto &d = std::get<VulkanReplayBakedDraw>(command.payload);
++    for (uint32_t s = 0; s < d.segmentCount; ++s)
++      between.phases[0].push_back(d.segments[s].uniforms);
++  }
++  std::vector<uint8_t> point(12);
++  auto &moved = between.phases[0][0];
++  moved.mgsProjection = {320, 320 + 160, 112, 1};
++  for (auto &lane : moved.mgsWeights)
++    lane = {1, 0, 0, 0};
++  moved.mgsViewRows[0][3] = 8;
++  moved.mgsViewRows[2][3] = 100;
++  for (uint32_t v = 0; v < 3; ++v) // projected draws name corners, not pixels
++    batch.vertices[v].positionNative = {float(v), 0};
++  const auto smoothed = planScreenSnapshots(batch, point, &between);
++  EXPECT_EQ(holds(smoothed.at(0), 480 + 25, 112), 1);
++  EXPECT_EQ(holds(smoothed.at(0), 503, 103), 1);
++  EXPECT_EQ(holds(plan.at(0), 480 + 25, 118), 0);
++}
++
+ TEST(MgsScreenEffectsTest, BubblePlumesShareSceneOnlyAcrossConsecutiveDrawsInOneBuffer) {
+   VulkanReplayBakedBatch batch;batch.internalScale=1;batch.vertices.resize(6);
+   VulkanReplayBakedDraw draw;draw.segmentCount=1;draw.vertexCount=6;
