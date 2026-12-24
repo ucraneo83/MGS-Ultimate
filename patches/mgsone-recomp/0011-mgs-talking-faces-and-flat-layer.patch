@@ -134,10 +134,23 @@ index 59604b7..696033b 100644
    MgsScreenEffect screenEffect{};
    MgsSurfaceEffect surfaceEffect{};
 diff --git a/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl b/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
-index 6414ba6..d2135bc 100644
+index 6414ba6..9d99035 100644
 --- a/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
 +++ b/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
-@@ -235,6 +235,9 @@ vec3 mgs_screen_effect(float scale) {
+@@ -216,7 +216,11 @@ vec3 mgs_screen_effect(float scale) {
+     return mix(min(vec3(1),current+light),shoulder,0.25);
+   }
+   if (kind == 8u) {
+-    float previousX = 320.0 - x;
++    // The same in films: the plain blur is left out, and the zooming ones take
++    // their trails from this picture instead of the one before.
++    bool film = u_draw.mgs_view_rows[1].x != 0.0;
++    if (film && uint(parameters.x) == 0u) return current;
++    float previousX = film ? x : 320.0 - x;
+     float top = clamp(parameters.z, 0.0, 223.0);
+     float bottom = clamp(parameters.w, top + 1.0, 224.0);
+     float zoom = uint(parameters.x) == 2u ? -0.065 : 0.065;
+@@ -235,6 +239,9 @@ vec3 mgs_screen_effect(float scale) {
      float amount = uint(parameters.x) == 3u ? 0.25 : 0.5;
      return clamp(mix(current, shutter/total, amount), vec3(0.0), vec3(1.0));
    }
@@ -147,7 +160,7 @@ index 6414ba6..d2135bc 100644
    if (kind == 5u) {
      float previousX = 320.0 - x;
      vec2 previousP = p + vec2(previousX - x, 0.0);
-@@ -304,6 +307,9 @@ vec3 mgs_water_color(vec2 p, float scale, out vec2 refracted) {
+@@ -304,6 +311,9 @@ vec3 mgs_water_color(vec2 p, float scale, out vec2 refracted) {
    float b = dot(warped,vec2(-5.2,10.0))-time*0.83;
    float c = dot(warped,vec2(16.0,-8.2))+time*0.49;
    float edge = smoothstep(6.0,18.0,p.y)*(1.0-smoothstep(206.0,218.0,p.y));
@@ -157,7 +170,7 @@ index 6414ba6..d2135bc 100644
    edge *= smoothstep(0.0,9.0,p.x-x)*(1.0-smoothstep(311.0,320.0,p.x-x));
    // At most 0.70 native pixel of displacement (~7 UHD pixels), with a
    // slow two-dimensional flow. Preserve silhouettes instead of bending them.
-@@ -319,8 +325,8 @@ vec3 mgs_water_color(vec2 p, float scale, out vec2 refracted) {
+@@ -319,8 +329,8 @@ vec3 mgs_water_color(vec2 p, float scale, out vec2 refracted) {
    // Deep-water absorption and shadow contrast, with no additive veil or
    // screen-space caustics lifting the authored blacks. The original intro
    // has a very dark seabed; retain continuous RGB8 gradients in those shadows.
@@ -168,7 +181,7 @@ index 6414ba6..d2135bc 100644
    // Beer-Lambert extinction in camera-space scene units. The underwater
    // medium is dark blue: distant detail fades without a milky global veil.
    // HUD/unpositioned pixels have no physical depth and remain unaffected.
-@@ -329,7 +335,7 @@ vec3 mgs_water_color(vec2 p, float scale, out vec2 refracted) {
+@@ -329,7 +339,7 @@ vec3 mgs_water_color(vec2 p, float scale, out vec2 refracted) {
      float distance=max(0.0,depth-2500.0);
      vec3 transmission=exp(-distance*vec3(0.000060,0.000045,0.000033));
      vec3 fogged=color*transmission+vec3(0.004,0.012,0.020)*(vec3(1)-transmission);
@@ -462,6 +475,26 @@ index 1f5355e..c7cd995 100644
      float eye[3]{}, normal[3]{};
      for (unsigned k = 0; k < 4 && v.weight[k]; ++k) {
        const auto &part = parts[v.part[k]];
+diff --git a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
+index f79bcff..7c63b68 100644
+--- a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
++++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
+@@ -262,11 +262,13 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+   size_t special = 0, count = 0;
+   std::array<uint32_t, 4> why{};
+   const bool pane = hdModelIsGlass(instance.asset); // see-through on purpose
+-  // The snowmobile's windshield reflects the sky in the original.
++  // The snowmobile's windshield reflects the sky in the original, and the
++  // submarine wears the light of the water as a skin of its own.
+   const auto plainSurface = [&](const gpu::replay::DrawPacket &draw) {
+     using Kind = gpu::replay::MgsSurfaceKind;
+     return draw.surfaceEffect.kind == Kind::None ||
+-           (pane && draw.surfaceEffect.kind == Kind::Environment);
++           (pane && (draw.surfaceEffect.kind == Kind::Environment ||
++                     draw.surfaceEffect.kind == Kind::Submarine));
+   };
+   for (const auto &face : own) {
+     if (!body.replaces(face))
 diff --git a/engine/ps1Runtime/src/games/mgs_profile.cpp b/engine/ps1Runtime/src/games/mgs_profile.cpp
 index 6e25bb6..aa56c8b 100644
 --- a/engine/ps1Runtime/src/games/mgs_profile.cpp
@@ -595,7 +628,7 @@ index 155fb81..c96073c 100644
    metrics::setState("mgs.scene.instances", count);
    metrics::setState("mgs.scene.visible_instances", visible);
 diff --git a/engine/ps1Runtime/src/games/mgs_screen_effects.cpp b/engine/ps1Runtime/src/games/mgs_screen_effects.cpp
-index a60df0c..8f20d74 100644
+index a60df0c..b5c9039 100644
 --- a/engine/ps1Runtime/src/games/mgs_screen_effects.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_screen_effects.cpp
 @@ -28,6 +28,7 @@ std::vector<EffectRange> effectRanges;
@@ -606,11 +639,26 @@ index a60df0c..8f20d74 100644
    captureSurfaceEffects(ram);
    captureWaterEffects(ram);
    effectRanges.clear();
-@@ -213,6 +214,8 @@ void captureScreenEffects(std::span<const uint8_t> ram) {
+@@ -48,6 +49,7 @@ void captureScreenEffects(std::span<const uint8_t> ram) {
+   // the intro's red lighting must not turn characters into hot silhouettes.
+   const bool cinematic =
+       valid(0x800adb3c, 4) && (word(0x800adb3c) & 0x80000000u);
++  static const bool filmBlur = std::getenv("PS1_MGS_FILM_BLUR") != nullptr;
+   // USA gvd.c Act (0x80014c30): GV_Time is gp+76, gp=0x800ad9fc.
+   // Capture guest time, never presentation/submission IDs or a host clock.
+   // Paused sensors use a deterministic stationary pattern. Restoring a state
+@@ -181,6 +183,7 @@ void captureScreenEffects(std::span<const uint8_t> ram) {
+             r::MgsScreenEffect e;
+             e.kind = Kind::ZoomBlur;
+             e.parts = 4;
++            e.parameters[1][0] = cinematic && !filmBlur ? 1.f : 0.f;
+             e.parameters[0] = {
+                 float(word(actor + 84)), float(word(actor + 88) != 0),
+                 float(word(actor + 104)), 224.f - float(word(actor + 108))};
+@@ -213,6 +216,7 @@ void captureScreenEffects(std::span<const uint8_t> ram) {
            r::MgsScreenEffect e;
            e.kind = Kind::TemporalBlur;
            e.parts = 2;
-+          static const bool filmBlur = std::getenv("PS1_MGS_FILM_BLUR") != nullptr;
 +          e.parameters[0][1] = cinematic && !filmBlur ? 1.f : 0.f; // left out
            for (uint32_t b = 0; b < 2; ++b) {
              add(p + 116 + b * 20, 20, 1, 1, e);

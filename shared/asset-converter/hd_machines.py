@@ -12,6 +12,7 @@ import itertools
 
 import numpy as np
 
+import hd_weapons
 import tts_model
 
 LEG = {15: 1, 16: 2, 17: 3, 18: 4, 19: 5, 20: 5, 23: 7, 25: 8, 26: 8, 29: 9, 30: 10, 27: 11, 28: 12}
@@ -97,6 +98,8 @@ MACHINES = {
              parts={12: 0, 1: 1, 2: 2, 4: 3, 5: 4, 6: 5, 7: 5, 8: 6, 9: 7, 10: 7, 11: 8, 13: 9, 14: 9}),
     'rex left leg': M((14489,), [('area25a', 0x0AA155F8)], 'boxes', parts=LEG),
     'rex right leg': M((14490,), [('area25a', 0x0AA155F8)], 'boxes', parts=LEG_R),
+    # The light of the water on the original's hull: a see-through skin around it, which would stand off the HD hull.
+    'submarine light': M((19143,), [], 'hide'),
     'submarine': M((19142,), [('demo50a', 0x0A81738B)], 'move', scale=(.97, .97, .982), shift=(0, 0, 0), parts={0: 1}, part=0,
                    gain=1.7),
     'pod': M((19148,), [('demo50a', 0x0A98ACE3)], 'move', scale=(.527, .527, .635), shift=(1932.8, -565.7, 2116), part=0, gain=1.9),
@@ -390,6 +393,13 @@ def build(name, cache, disc, picture, pack):
         if np.abs(cache.model(a)[0] - joints).max() > 3:
             raise ValueError(f'asset {a} has other joints than {m["assets"][0]}')
     joints, faces = cache.model(m['assets'][0])
+    if m['way'] == 'hide':  # a clear speck in its place: only bodies of glass may stand for see-through originals
+        clear = np.zeros((4, 4, 4), np.uint8).view(hd_weapons.KINDS[8])
+        V = joints[0] + np.array([[0, 0, 0], [.1, 0, 0], [0, .1, 0]])
+        P = np.eye(len(joints))[[0, 0, 0]]
+        chunk = pack(m['assets'][0], joints, V, np.tile([0., 0, 1], (3, 1)), np.zeros((3, 2)), P, [[0, 1, 2]], [0], [clear])
+        print(f'{name:20} hidden')
+        return chunk, (V[None], np.zeros((1, 3, 2)), np.tile([0., 0, 1], (1, 3, 1)), [clear], faces, m['assets'][0])
     box = {}
     for q, _, p, _ in faces:
         q = np.array(q)
