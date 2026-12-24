@@ -57,6 +57,9 @@ WEAPONS = {
 }
 
 
+KINDS = {}  # flag of a picture: its class; filled in by hd_cast.py
+
+
 def worn_head(chunk, part=6):
     """The triangles which the game hides when Snake puts gear on: every one with a corner that follows the head."""
     count = struct.unpack_from('<I', chunk)[0]
@@ -75,6 +78,7 @@ def worn_head(chunk, part=6):
     t = t[(v['b'][t[:, :3], 0] == part).any(1)]
     P = v['p'] / np.where(v['s'] > 0, v['s'], 16)[:, None] - joints[part]
     pictures = [np.frombuffer(b, np.uint8, int(w * h * 4), at + int(o)).reshape(h, w, 4) for w, h, o, _ in tex]
+    pictures = [a.view(next((KINDS[k] for k in KINDS if f & k), np.ndarray)) for a, (*_, f) in zip(pictures, tex)]
     return P, -v['n'][:, :3] / 127, v['uv'], t[:, :3], t[:, 3], pictures
 
 

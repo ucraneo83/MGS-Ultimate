@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-24 - Snake's hair cleaned up (new `characters.mgshd`, same programs)
+- The small black specks in Snake's hair are gone. They were a dark blob in the scalp's picture, repeated round the head and seen through the
+  gaps between hard-cut strands. The strands now have soft edges and a solid middle.
+- The lock of hair that lay flat on the front of the bandana and looked like a stain is removed (four triangles of the Twin Snakes model).
+- Every outfit with that hair is rebuilt, and the night-vision goggles and the gas mask, which carry a copy of his head.
+- Seen in the game in the ending, in the dock film and bare-chested in the cell; tuxedo, wounded, goggles and gas mask only as pictures.
+- Works with Windows candidate 11 and Steam Deck candidate 10. SHA-256 5bd6d357...
+
 ## 2026-12-24 - Meryl's hair is red again (new `characters.mgshd`, same programs)
 - Meryl has the red hair of the original in every outfit, at the owner's wish: the original's own colour (90, 41, 24), with the light and
   shade of the Twin Snakes hair. The cut stays that of Twin Snakes. Eyes, lashes, skin and clothes are untouched.

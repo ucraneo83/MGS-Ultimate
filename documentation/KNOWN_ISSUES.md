@@ -43,7 +43,6 @@
 - **Glass seen in the game:** canopy, snowmobile, broken jeep windscreen, diving goggles. Drawn there but not seen up close: visors of
   the gas soldiers, Mantis's lenses, the jeep's whole windscreen; tower soldiers only as models. Glass does not mirror its surroundings.
 - Meryl's hair has the original's red but the cut of Twin Snakes: off her forehead, without the fringe.
-- Close up, Snake's hair shows small dark specks, and a strand of it lies over his bandana.
 - Once in 22 runs Meryl's ending film stood still at the snowmobile (test start by stage jump, busy PC). Not seen again; cause unknown.
 - On an overloaded PC the program can take over 2 seconds to stop and then ends with code 45, older versions too.
 - **Found through the films, seen in the game:** inside of the pod, dock lift, overturned jeep, Liquid's reaching hand,

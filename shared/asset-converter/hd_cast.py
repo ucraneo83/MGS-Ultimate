@@ -42,7 +42,8 @@ SHAPES = {  # original part of each role, by the parents of the original's parts
 SNAKE_SUITS = (0x92B726, 0xB5766E)
 SUIT_GAIN = (1.08, 1.0, 1.12)  # measured: the original suit is bluer; skin stays as it is
 HAIR_CAP, HAIR_STRANDS, HAIR_LIFT, HAIR_SOFTNESS = 0xDC1E74, 0xE01E74, 1.6, 0.6
-SNAKE_HAIR = (0xDE1E74, 0xE01E74, 0x5B42B1)
+SNAKE_HAIR = (0xDE1E74, 0xE01E74)
+CAPS = {0xDC1E74: (0, 1), 0x33B709: (.83, .6)}  # where the scalp is in its picture: from this column, down to this row
 # Textures whose alpha is glass: the game mixes them with what is behind.
 # How much of it is kept: under 1 it is clearer than in Twin Snakes.
 SEE_THROUGH = {0x0D4B57: .75,  # diving goggles: the eyes show better
@@ -208,6 +209,14 @@ def fold(model, bone, own, fingers=None):
     return max(bone, 0)
 
 
+def stray_lock(g, triangle):
+    """Snake's lock which lies flat on the front of the bandana: from where the game looks it is a stain, not hair."""
+    if g['textures'][1] not in (HAIR_STRANDS, 0x33B709) or not g['flags'] & 0x1000:
+        return False
+    points = np.array([g['corners'][i]['p'] for i in triangle])
+    return bool(points[:, 1].max() < 664 and points[:, 2].min() > 105)
+
+
 class Pieces:
     """Corners and triangles gathered from several models that share the 21 body bones."""
     def __init__(self):
@@ -237,8 +246,9 @@ class Pieces:
                 self.V.append(p); self.N.append(c['n']); self.UV.append(c['uv']); self.W.append(w)
                 self.far.append(bool(piece.get('long')))
                 self.wig.append('at' in piece or 'long' in piece)
-            self.F += [[first + i for i in t] for t in g['triangles']]
-            self.T += [(g['textures'][1], bool(g['flags'] & 0x1000))] * len(g['triangles'])  # flag: drawn with transparency
+            kept = [t for t in g['triangles'] if not stray_lock(g, t)]
+            self.F += [[first + i for i in t] for t in kept]
+            self.T += [(g['textures'][1], bool(g['flags'] & 0x1000))] * len(kept)  # flag: drawn with transparency
 
     def arrays(self):
         return np.array(self.V, float), np.array(self.N, float), np.array(self.UV, float), np.array(self.W), np.array(self.F)
@@ -395,6 +405,8 @@ class Hair(np.ndarray):
     """A picture with soft edges: hair, lashes."""
 
 
+hd_weapons.KINDS.update({8: Pane, 16: Hair})
+
 # Meryl's face is paler and colder than her own arms, and than the original: it gets the colour of the arms.
 PALE, ARM = (0x86B350, 0xA12C81, 0x3DCBB7), np.array([202., 158, 131])
 # Her hair is red in the original (its median colour) and brown in Twin Snakes; the owner wants it red (2026-12-24).
@@ -428,6 +440,11 @@ def reddened(rgb, texture):
     return rgb + (red - rgb) * brown[..., None]
 
 
+def firm(alpha):
+    """Strands which are solid in the middle and soft at the edge: half clear all over, they look like mist against the sky."""
+    return np.clip((alpha.astype(float) - 45) * 255 / 95, 0, 255).round().astype(np.uint8)
+
+
 def picture(name, images):
     texture, transparent = name
     w, h, rgba, fmt = images[texture]
@@ -443,16 +460,26 @@ def picture(name, images):
         rgb = tanned(rgb)
     if texture in PALE + RED_HAIR + NAPE:
         rgb = reddened(rgb, texture)
+    if texture in CAPS:  # one dark blob, repeated round the head
+        left, bottom = CAPS[texture]
+        cap = rgb[:int(np.ceil(bottom * h)), int(left * w):]
+        light = cap.sum(-1)
+        dark = np.clip((np.median(light) * .8 - light) / (np.median(light) * .25), 0, 1)[..., None]
+        cap += (np.median(cap.reshape(-1, 3), 0) * .85 - cap) * dark
     if texture == HAIR_CAP:
         rgb *= HAIR_LIFT
-    soft = transparent and ((a[..., 3] > 25) & (a[..., 3] < 230)).mean() > .01
-    if soft and texture not in SNAKE_HAIR:
-        a[..., :3] = np.clip(np.round(rgb), 0, 255)
-        return a.view(Hair)
-    if texture in SNAKE_HAIR:  # the game blends these over the dark cap; solid, they need its colour mixed in
+    if transparent and texture in SNAKE_HAIR:  # over the dark scalp the game shows the strands weaker than they are painted
         cap = np.frombuffer(images[HAIR_CAP][2], np.uint8).reshape(-1, 4)[:, :3].mean(0) * HAIR_LIFT if HAIR_CAP in images else 20
-        cover = np.clip(a[..., 3:4] / 255.0, 0, 1) * (HAIR_SOFTNESS if texture == HAIR_STRANDS else 1)
-        rgb = rgb * cover + cap * (1 - cover)
+        k = HAIR_SOFTNESS if texture == HAIR_STRANDS else 1
+        a[..., :3] = np.clip(np.round(rgb * k + cap * (1 - k)), 0, 255)
+        a[..., 3] = firm(a[..., 3])
+        return a.view(Hair)
+    soft = transparent and ((a[..., 3] > 25) & (a[..., 3] < 230)).mean() > .01
+    if soft:
+        a[..., :3] = np.clip(np.round(rgb), 0, 255)
+        if texture in CAPS:  # bare-chested Snake has his strands and the scalp in one picture
+            a[..., 3] = firm(a[..., 3])
+        return a.view(Hair)
     if not transparent:
         a[..., 3] = 255
     elif texture not in SNAKE_HAIR and max(a.shape[:2]) > 100:  # soft edges of hair fade to its own darker tone
