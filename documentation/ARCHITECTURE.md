@@ -19,8 +19,7 @@ thermal goggles, see-through states, or a face the game changed itself. Guest me
 ### How a body is fitted
 Heights follow landmarks (sole, ankle, knee, hip, waist, shoulder, elbow, wrist) and are tuned until both surfaces lie
 closest; the head keeps its proportions. Sideways, each limb is scaled and slid onto the original's middle line.
-Original pieces are kept where Twin Snakes has none on the body: swim fins, Baker's cane, the tail of Liquid's coat, the
-Ninja's sword and Ocelot's revolver. The bandaged Ocelot's arm is folded as in the original.
+Original pieces are kept where Twin Snakes has none on the body: swim fins and the tail of Liquid's coat. The bandaged Ocelot's arm is folded as in the original.
 
 ### Animals and machines
 `hd_machines.py` (used by `hd_cast.py`) ties each Twin Snakes mesh to one moving part of the original: rotors, turret,
@@ -28,6 +27,12 @@ gun, legs. Machines mostly share the original's measures; REX is fitted part by 
 - A part which the game hides (`DG_OBJ.raise` = -30000, Snake's head under a mask) is hidden in HD too.
 - Up to a quarter of special faces is accepted; above that (stealth, thermal) the original body shows.
 - See-through surfaces reset the depth they cover. A hull with crew and glass of its own is therefore drawn first.
+
+### Weapons and gear
+`hd_weapons.py` (used by `hd_cast.py`). Both games keep a held thing in the frame of the hand bone, so it goes through the
+same change as the HD hand (measured on the hand's own corners) and lies in its grip; only the scale along the barrel is
+chosen per weapon, to end where the original ends. Goggles and gas mask are stored with a copy of Snake's HD head, because
+the game hides his head and shows another model.
 
 ### Effects which look at the scene
 Snow, smoke, breath, glows, water and glass read the picture behind them. `planScreenSnapshots` (patch 0007) walks

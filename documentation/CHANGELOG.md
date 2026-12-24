@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 2026-12-23 - HD weapons and gear, hands repaired (new `characters.mgshd`, same programs)
+- 20 new HD models: SOCOM (with and without silencer), FAMAS, PSG1, Nikita, Stinger, both missiles, grenades, claymore, C4
+  (hand and floor), Meryl's pistol, the Ninja's sword, Baker's cane, Ocelot's cut-off hand, the cigarette, and Snake's
+  head with goggles and with the gas mask.
+- The Ninja, Ocelot and Baker now hold the HD sword, revolver and cane instead of the original ones.
+- **Fixed, wrong since the first HD characters:** on the film models with separate fingers (Liquid, Mantis, Baker, dying
+  DARPA chief, one-handed Ocelot, the Ninja unmasked and with the gun arm) most of the fingers were tied to the hips and
+  were torn off or stretched when the arm moved. The gun-arm Ninja also had a second, loose right hand.
+- Only `characters.mgshd` changed (97 bodies, 95.4 MB, SHA-256 80a4d1d4...2c7846d). It works with Steam Deck candidates
+  6 and 7 and Windows candidates 7 and 8.
+
 ## 2026-12-23 - Snow, smoke and other effects at full speed (Steam Deck candidate 7, Windows candidate 8)
 - The helicopter film on the tower roof ran at 33-60% speed on this PC; it now holds 100% (`0007`). The heliport and
   other places with snow, smoke or breath draw faster too.

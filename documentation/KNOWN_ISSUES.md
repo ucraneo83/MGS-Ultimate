@@ -39,13 +39,20 @@
   submarine and pod, Raven's gun, Johnny, Baker sitting. Not seen in the game: mouse, gun camera, the dead DARPA chief,
   the helicopter fight itself, damage states of machines.
 - Still original: jeep, snowmobile and the animals of the ending (not found on Twin Snakes disc 1), Liquid and the pilot
-  inside the helicopter, Liquid in REX, Meryl and Wolf lying down, REX standing in the hangar, security cameras, weapons.
+  inside the helicopter, Liquid in REX, Meryl and Wolf lying down, REX standing in the hangar, security cameras, item boxes,
+  cardboard boxes, the jeep's machine gun (not on Twin Snakes disc 1), Mantis's loose mask, the DARPA chief's arm close-up.
+- The game has one model for chaff and stun grenades: both show Twin Snakes' chaff grenade. Night vision and thermal
+  goggles also share one model.
+- **Weapons seen in the game:** all of Snake's ten in his hand, planted, thrown or fired; silencer, cigarette, gas mask, a
+  guard's FAMAS, Meryl's pistol, Ocelot's revolver and cut-off hand, floor C4. Not seen there, only drawn: the
+  Ninja's loose sword, Baker's cane from close by, the Stinger missile and the goggles from outside (the screen is tinted then).
 - Johnny wears white shorts, as in Twin Snakes.
 - **Fixed by us (patch 0007): the helicopter film on the tower roof (`s11g`) ran at half speed.** Snow, smoke, breath and
   light beams read the scene behind them; the whole screen was copied for each group of them. Now only the parts they
   read are copied. `PS1_MGS_SMALL_SNAPSHOTS=0` brings the old way back.
 - That film still draws about 25-30 pictures a second with a few 40-48 ms gaps: the game's own work, not the graphics card.
-- Seen once: two test runs ended with an error while closing, after they had finished. 36 repeats closed cleanly.
+- Rare, cause unknown: three test runs so far ended with an error while closing, after they had finished (0xC000041D twice,
+  0xC0000005 once). 36 and 6 repeats closed cleanly.
 - HD faces do not move. The original heads are also one rigid piece, so there is no motion to follow.
 - See-through effects inside his own depth range (breath, smoke touching him) can be hidden behind the HD body.
 - Twin Snakes disc 2 is missing.

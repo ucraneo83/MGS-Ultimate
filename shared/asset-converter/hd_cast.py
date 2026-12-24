@@ -18,6 +18,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hd_machines
+import hd_weapons
 import tts_extract
 import tts_model
 
@@ -56,9 +57,14 @@ SUIT, DOCK = ('r_sna', 0x0AF7A622), ('area01a', 0x0AA5346D)
 NOT_HEAD = lambda g: not is_head(g)
 BANDAGED = lambda g: g['mesh'] == 0 or 13 <= g['mesh'] <= 20 or 32 <= g['mesh'] <= 36  # legs without the vest
 GUN_ARM = lambda g: g['mesh'] in (4, 5, 6) or (g['mesh'] > 20 and g['bone'] in (4, 5, 6))
+NOT_GUN_ARM = lambda g: not GUN_ARM(g) and not 21 <= g['mesh'] <= 37  # nor the fingers of that arm
 LIQUID_HAIR = P('r_dmo01', 0x0AC0422F, at=11)  # hair of its own skeleton hangs from the neck joint
 GLASSES = P('area11a', 0x0A0BCCEC, shift=(0, 534, 68))  # Otacon's; measured from his eyelashes
 WOLF_HAIR = P('demo15a', 0x0A92C28C, long=True)
+# held things: Twin Snakes model in the frame of the hand bone, that bone, the original's part, scale along and across
+SWORD = dict(model=('demo06b', 0x0ADEB3A9), bone=6, part=4, along=.95, deep=.97)
+CANE = dict(model=('demo06b', 0x0A26380B), bone=10, part=3, along=.86)
+REVOLVER = dict(model=('demo06b', 0x0A938C48), bone=6, part=5, along=1.1, slide=-20)  # it spins around its trigger guard
 OCELOT_SKIRT = P('area06b', 0x0A1AD48E, away=22, below=60, to=1)  # his simpler model has the long coat
 # name: original assets, pieces, and what is kept from the original
 CAST = {
@@ -91,7 +97,7 @@ CAST = {
     'meryl vest': ((1948, 19330), [P('mrl_vst', 0x0AF13930)], {}),
     'darpa chief': ((964,), [P('area05a', 0x0A4136EC)], {}),
     'darpa chief dying': ((966,), [P('demo05a', 0x0A4137F5)], {}),
-    'baker': ((6623, 6947), [P('demo06b', 0x0ABCF8F7)], {'keep': 'cane'}),
+    'baker': ((6623, 6947), [P('demo06b', 0x0ABCF8F7)], {'held': CANE}),
     'baker no cane': ((6624, 6949), [P('demo06b', 0x0ABCF8F7)], {}),
     'raven': ((963,), [P('area08a', 0x0AF13B76)], {}),
     'otacon': ((1178,), [P('area11a', 0x0A6139B4), P('area11a', 0x0A29275E, at=11), GLASSES], {}),
@@ -103,19 +109,19 @@ CAST = {
     'mantis dying': ((8095,), [P('area13a', 0x0AC139F3), P('demo13a', 0x0AD2EFA1, decal=True)], {}),
     'mantis unmasked': ((8096,), [P('demo13a', 0x0AC13AFC), P('demo13a', 0x0AD2EFA1, decal=True)], {}),
     'ocelot': ((4925,), [P('area06b', 0x0A938C32), OCELOT_SKIRT], {}),
-    'ocelot armed': ((6621,), [P('area06b', 0x0A938C32), OCELOT_SKIRT], {'keep': 5}),  # his revolver
+    'ocelot armed': ((6621,), [P('area06b', 0x0A938C32), OCELOT_SKIRT], {'held': REVOLVER}),
     'ocelot maimed': ((6622,), [P('demo06b', 0x0A1CDBCF), OCELOT_SKIRT], {}),
     'ocelot one hand': ((4929,), [P('area16a', 0x0AF86750)], {'fold': (124, 24, 255)}),
-    'ocelot one hand armed': ((14123,), [P('area16a', 0x0AF86750)], {'fold': (124, 24, 255), 'keep': 10}),
+    'ocelot one hand armed': ((14123,), [P('area16a', 0x0AF86750)], {'fold': (124, 24, 255), 'held': {**REVOLVER, 'bone': 10, 'part': 10, 'mirror': True}}),
     'wolf': ((4927, 9669), [P('area15a', 0x0A313AA9), WOLF_HAIR], {}),
     'wolf snow': ((11290,), [P('area20a', 0x0AD38CEA), WOLF_HAIR], {}),
     'wolf dying': ((11291,), [P('area20a', 0x0A5292DF), WOLF_HAIR], {}),
-    'ninja': ((5306,), [P('nja_def', 0x0AF3A0E7)], {'keep': 4}),  # his sword
-    'ninja red': ((5307,), [P('njR_def', 0x0AF3A0E7)], {'keep': 4}),
+    'ninja': ((5306,), [P('nja_def', 0x0AF3A0E7)], {'held': SWORD}),
+    'ninja red': ((5307,), [P('njR_def', 0x0AF3A0E7)], {'held': SWORD}),
     'ninja bare hands': ((6625,), [P('nja_def', 0x0AF3A0E7)], {}),
     'ninja bare hands red': ((17452,), [P('njR_def', 0x0AF3A0E7)], {}),
-    'ninja gun arm': ((9027, 9028), [P('nja_dmo', 0x0A93A813, lambda g: not GUN_ARM(g)), P('nj2_dmo', 0x0AB53285, GUN_ARM)], {}),
-    'ninja gun arm red': ((17698, 17699), [P('njR_dmo', 0x0A93A813, lambda g: not GUN_ARM(g)), P('nR2_dmo', 0x0AB53285, GUN_ARM)], {}),
+    'ninja gun arm': ((9027, 9028), [P('nja_dmo', 0x0A93A813, NOT_GUN_ARM, fingers=21), P('nj2_dmo', 0x0AB53285, GUN_ARM)], {}),
+    'ninja gun arm red': ((17698, 17699), [P('njR_dmo', 0x0A93A813, NOT_GUN_ARM, fingers=21), P('nR2_dmo', 0x0AB53285, GUN_ARM)], {}),
     'ninja unmasked': ((14486,), [P('nj2_dmo', 0x0AB53285)], {}),
     'ninja wounded': ((14487,), [P('nj2_dmo', 0x0A65B4DF)], {}),
     'ninja unmasked red': ((18348,), [P('nR2_dmo', 0x0AB53285)], {}),
@@ -182,8 +188,11 @@ def surface(tris, n=12):
     return t[:, 0] + r[:, :1] * (t[:, 1] - t[:, 0]) + r[:, 1:] * (t[:, 2] - t[:, 0]), which
 
 
-def fold(model, bone, own):
+def fold(model, bone, own, fingers=None):
     """Body bone of a weight; finger, face and helper bones (some have no entry in the file) follow the body part they sit on."""
+    fingers = fingers or (53 if len(model.bones) == 53 else 999)  # film models: 17 finger bones for each hand, right before left
+    if fingers <= bone < fingers + 34:
+        return 6 if bone < fingers + 17 else 10
     while bone >= len(ROLE):
         bone, own = (model.bones[bone]['parent'], own) if bone < len(model.bones) else (own, 0)
     return max(bone, 0)
@@ -212,7 +221,7 @@ class Pieces:
                     w[piece['to']] = 1
                 else:
                     for b, x in c['w']:
-                        w[fold(model, b, g['bone'])] += x
+                        w[fold(model, b, g['bone'], piece.get('fingers'))] += x
                 if piece.get('decal'):
                     p += 1.5 * np.array(c['n'])
                 self.V.append(p); self.N.append(c['n']); self.UV.append(c['uv']); self.W.append(w)
@@ -418,7 +427,7 @@ def pack(asset, joints, V, N, UV, P, F, T, pictures, first=False):
     return struct.pack('<8s6I', b'MGSHD001', asset, len(joints), len(V), len(F), len(pictures), len(body)) + body
 
 
-def kept(kind, cache, assets, joints, faces, hd_colour, solid):
+def kept(kind, cache, assets, joints, faces, hd_colour):
     """Original faces which stay, moved to the joints of this body: corners, normals, uv, part, texture; tint per texture."""
     if kind == 'fins':
         fjoints, faces = cache.model(FINNED)
@@ -426,15 +435,28 @@ def kept(kind, cache, assets, joints, faces, hd_colour, solid):
         tip = {p: max(c[2] for q, _, o, _ in boots if o == p for c in q) for p in (12, 15)}
         fins = {t for q, _, p, t in faces if p in tip and max(c[2] for c in q) > tip[p] + 20}
         return FINNED, [([c - fjoints[p] + joints[p] for c in q], uv, p, t) for q, uv, p, t in faces if p in tip and t in fins], None
-    if kind == 'cane':
-        long = {t for q, _, p, t in faces if p == 3 and min(c[1] for c in q) < joints[3][1] - 200}
-        return assets[0], [f for f in faces if f[2] == 3 and f[3] in long and np.ptp([c[0] for c in f[0]]) < 40], None
-    if isinstance(kind, int):  # something held by this part: what reaches far from the new body
-        near = lambda q: nearest(np.concatenate([q, [np.mean(q, 0)]]), solid).max()
-        held = {t for q, _, p, t in faces if p == kind and near(q) > 60}
-        return assets[0], [f for f in faces if f[2] == kind and f[3] in held], None
     # Liquid's coat below the belt, without the trousers and boots
     return assets[0], [f for f in faces if f[2] in (0, 10, 11, 13, 14) and f[3] not in (0xE38A, 0xBE70)], hd_colour
+
+
+def held(how, disc, groups, raw, placed, W, B, hand):
+    """A thing in the hand goes through the same change as the hand itself: corners, normals, uv, triangles, pictures."""
+    group, ident = how['model']
+    files = groups.get(group) or groups.setdefault(group, disc.group(group))
+    m = tts_model.Model(files[ident])
+    images = dict(tts_model.textures(files[0x13000000 | m.archive]))
+    v, n, uv, _, f, t = hd_machines.gather(m, None)
+    if how.get('mirror'):
+        v, n, f = v * (-1, 1, 1), n * (-1, 1, 1), f[:, ::-1]
+    k = W[:, how['bone']] > .9
+    s, at = np.array([np.polyfit((raw[k] - B[how['bone']])[:, i], (placed[k] - hand)[:, i], 1) for i in range(3)]).T
+    at[1] += (how['along'] - s[1]) * hd_weapons.GRIP + how.get('slide', 0)  # the grip stays in the hand
+    s[1] = how['along']
+    s[2] = how.get('deep', s[2])
+    ids = sorted(set(t))
+    v = v * s + at
+    print(f'  held: scale {s.round(2).tolist()}, box {v.min(0).round().tolist()} {v.max(0).round().tolist()} from the hand')
+    return v + hand, n / s, uv, f, [ids.index(x) for x in t], [picture(x, images) for x in ids]
 
 
 def mean_colour(uv, tris, tex, images):
@@ -499,8 +521,10 @@ def build(name, cache, disc, groups):
     snake = name.startswith('snake') and name not in ('snake bare', 'snake wounded')
     fit = Fit(solid[0], solid[3], solid[4], np.array(base.wig), bones, joints, measured, shape)
     after = fit.error()
-    V, N, UV, W, F = parts.arrays()
-    V = fit.place(V, W)
+    raw, N, UV, W, F = parts.arrays()
+    V = fit.place(raw, W)
+    if 'held' in extra:
+        thing = held(extra['held'], disc, groups, raw, V, W, B, joints[shape[ROLE[extra['held']['bone']]]])
     if 'fold' in extra:  # his bandaged arm is held in front of the chest, and belongs to it
         w = W[:, 5:7].sum(1)
         fore = V[(w > .9)]
@@ -531,10 +555,17 @@ def build(name, cache, disc, groups):
         PW *= (1 - t)[:, None]
         PW[:, 16] += t
     F = [list(f) for f in F]
+    if 'held' in extra:
+        v, n, uv, f, t, images = thing
+        F += [[len(V) + int(x) for x in c] for c in f]
+        T += [len(pictures) + x for x in t]
+        pictures += images
+        row = np.eye(len(joints))[extra['held']['part']]
+        V, N, UV, PW = np.concatenate([V, v]), np.concatenate([N, n]), np.concatenate([UV, uv]), np.concatenate([PW, np.tile(row, (len(v), 1))])
     if 'keep' in extra:
         chest = [i for i, t in enumerate(F) if W[t, 2].mean() > .5]
         coat = mean_colour(UV, [F[i] for i in chest], [T[i] for i in chest], pictures) if extra['keep'] == 'skirt' else None
-        source, stay, tint = kept(extra['keep'], cache, assets, joints, faces, coat, V)
+        source, stay, tint = kept(extra['keep'], cache, assets, joints, faces, coat)
         slots, more = {}, [[], [], [], []]
         if tint is not None:
             shade = np.mean([cache.image(source, t)[..., :3].mean((0, 1)) for _, _, _, t in stay], 0)
@@ -572,7 +603,7 @@ def preview(name, shown, cache, folder):
         oc += [cache.image(asset, t)] * 2
     ot, ou = np.array(ot), np.array(ou)
     box = (np.array([-420.0, ot[..., 1].min() - 20, -420]), np.array([420.0, ot[..., 1].max() + 30, 420]))
-    if name in hd_machines.MACHINES:
+    if name not in CAST:
         both = np.concatenate([v, ot]).reshape(-1, 3)
         box = (both.min(0), both.max(0))
         sheet = Image.new('RGB', (1200, 420))
@@ -589,6 +620,10 @@ def preview(name, shown, cache, folder):
     sheet.save(Path(folder) / f'{name.replace(" ", "_")}.png')
 
 
+def labelled(assets, chunk):
+    return struct.pack(f'<{len(assets) + 2}I', len(assets), *assets, len(chunk)) + chunk
+
+
 def job(name):
     import io
     from contextlib import redirect_stdout
@@ -597,8 +632,10 @@ def job(name):
         cache, disc = Cache(sys.argv[1], sys.argv[2]), tts_extract.Disc(sys.argv[3])
         if name in hd_machines.MACHINES:
             chunk, shown = hd_machines.build(name, cache, disc, picture, pack)
-            chunk = struct.pack(f'<{len(hd_machines.MACHINES[name]["assets"]) + 2}I', len(hd_machines.MACHINES[name]['assets']),
-                                *hd_machines.MACHINES[name]['assets'], len(chunk)) + chunk
+            chunk = labelled(hd_machines.MACHINES[name]['assets'], chunk)
+        elif name in hd_weapons.WEAPONS:
+            chunk, shown = hd_weapons.build(name, cache, disc, picture, pack, lambda wearer: build(wearer, cache, disc, {})[0])
+            chunk = labelled(hd_weapons.WEAPONS[name]['assets'], chunk)
         else:
             chunk, shown = build(name, cache, disc, {})
         if len(sys.argv) > 5:
@@ -607,7 +644,7 @@ def job(name):
     return chunk, log.getvalue()
 
 
-ALL = list(CAST) + list(hd_machines.MACHINES)
+ALL = list(CAST) + list(hd_machines.MACHINES) + list(hd_weapons.WEAPONS)
 
 
 def main():

@@ -47,7 +47,8 @@ image number at +0x1C). Formats seen: C8, C4, RGBA8, CMPR.
 
 Mesh group flag 0x1000 means "drawn with the alpha of its texture" (hair, lashes, lenses, badges). Without it, alpha
 holds something else and must be ignored. Face strips may have no normals (offset 0). Bone numbers past the end of the
-bone list are small helper bones; they follow the body part of their mesh.
+bone list are small helper bones; they follow the body part of their mesh. Exception: film models with 53 bones number 17
+finger bones per hand from there: 53-69 right, 70-86 left (`nja_dmo`, 21 bones: 21-37 and 38-54).
 
 ## Our HD model file (`.mgshd`)
 Written by `shared/asset-converter/hd_cast.py`, which describes the layout. It contains game data: it stays on the
