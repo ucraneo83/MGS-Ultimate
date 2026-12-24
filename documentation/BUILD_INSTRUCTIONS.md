@@ -20,7 +20,7 @@ Kit in `~/mgs/deck`, all verified by SHA-256: Steam Runtime 4 *Platform* sysroot
 `scripts/package_alpha.py` and `scripts/package_portable.py appimage`.
 
 ## HD characters (local only)
-In WSL, with numpy and Pillow, from the project folder (about 3 minutes for all):
+In WSL, with numpy and Pillow, from the project folder (about 4 minutes for all):
 ```
 OPENBLAS_NUM_THREADS=1 python3 shared/asset-converter/hd_cast.py ~/mgs/mgsone-recomp/scripts \
   assets-local/derived/mgs1-cache <Twin Snakes disc 1 image> assets-local/derived/hd/characters.mgshd \

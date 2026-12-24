@@ -1,0 +1,272 @@
+"""Animals, machines and posed bodies for the HD file: each Twin Snakes mesh follows one part of the original.
+
+Used by hd_cast.py, which writes the file. A model is laid onto its original in one of these ways:
+  move   one scale per axis and one shift for everything (both games mostly share the layout)
+  boxes  each part is scaled evenly and centred on the box of its original part (Metal Gear REX)
+  bones  each bone is carried from joint to joint, so legs of other proportions still meet (wolf, raven)
+  yaw    turned about the vertical axis and shifted until both surfaces lie closest (bodies lying or sitting)
+  free   like yaw, with any rotation (Raven's gun on the ground)
+`first` marks a hull with crew and glass of its own inside (the glass of the HD model is left out).
+"""
+import itertools
+
+import numpy as np
+
+import tts_model
+
+LEG = {15: 1, 16: 2, 17: 3, 18: 4, 19: 5, 20: 5, 23: 7, 25: 8, 26: 8, 29: 9, 30: 10, 27: 11, 28: 12}
+LEG_R = {31: 1, 32: 2, 33: 3, 34: 4, 35: 5, 36: 5, 39: 7, 41: 8, 42: 8, 45: 9, 46: 10, 43: 11, 44: 12}
+HIND = {17: 1, 1: 1, 18: 2, 3: 3, 4: 4, 19: 4, 20: 5, 21: 6, 22: 7, 23: 8}  # rotors, gun, missiles; the rest is hull
+TANK = {1: 0, 2: 0, 3: 0, 4: 3, 5: 5, 6: 5, 7: 4, 9: 4, 10: 4, 11: 6, 13: 8, 12: 9, 14: 11, 15: 4, 16: 12, 17: 12, 18: 13,
+        19: 13, 20: 14, 21: 14}
+# Twin Snakes bone: original part, bone where it starts, bone where it ends, original joints of both (None: free end)
+BODY = (0, 15, 7, 4, 13)  # trunk: from the neck to the hips
+WOLF = {0: BODY, 1: BODY, 2: BODY, 3: BODY, 18: BODY, 23: BODY,
+        4: (16, 4, 6, 16, 17), 5: (16, 4, 6, 16, 17), 6: (17, 6, None, 17, None),  # tail
+        15: (4, 15, 16, 4, 5), 16: (5, 16, None, 5, None), 17: (6, 17, None, 6, None),  # neck, head, jaw
+        7: (13, 7, 8, 13, 14), 8: (14, 8, 9, 14, 15), 9: (15, 9, None, 15, None), 10: (15, 9, None, 15, None),
+        11: (10, 11, 12, 10, 11), 12: (11, 12, 13, 11, 12), 13: (12, 13, None, 12, None), 14: (12, 13, None, 12, None),
+        19: (1, 19, 20, 1, 2), 20: (2, 20, 21, 2, 3), 21: (3, 21, None, 3, None), 22: (3, 21, None, 3, None),
+        24: (7, 24, 25, 7, 8), 25: (8, 25, 26, 8, 9), 26: (9, 26, None, 9, None), 27: (9, 26, None, 9, None)}
+RAVEN = {0: (0, 0, None, 0, None), 1: (6, 1, None, 6, None), 2: (1, 2, None, 1, None), 3: (1, 2, None, 1, None),
+         4: (1, 2, None, 1, None), 5: (4, 5, 7, 4, 5), 6: (4, 5, 7, 4, 5), 7: (5, 7, None, 5, None),
+         8: (2, 8, 10, 2, 3), 9: (2, 8, 10, 2, 3), 10: (3, 10, None, 3, None)}
+
+
+def M(assets, pieces, way, **how):
+    return dict(assets=assets, pieces=pieces, way=way, **how)
+
+
+MACHINES = {
+    'wolf dog': M((9380, 9384), [('area14a', 0x0A913BA4)], 'bones', bones=WOLF, scale=1.32),
+    'raven bird': M((7304,), [('demo08a', 0x0A2137BA)], 'bones', bones=RAVEN, scale=1.1, stretch={5: 1.56, 7: 1.56, 8: 1.56, 10: 1.56},
+                    drop=lambda m: 11 <= m <= 16),  # it flies: the original has no legs either
+    'mouse': M((379,), [('area01a', 0x0A713A4F)], 'move', scale=.638, shift=(0, 51, -37), part=0),
+    'gun camera': M((4539,), [('area05a', 0x0A01A8CD)], 'boxes', parts={1: 0}, drop=lambda m: m == 0),
+    'tank': M((7301,), [('area08a', 0x0A3750D1)], 'move', scale=.918, shift=(0, 341, 0), parts=TANK),
+    'parked tank': M((3041,), [('area08a', 0x0A3750D1)], 'move', scale=(.918, .918, .865), shift=(0, -1549, -5385), part=1,
+                     drop=lambda m: m < 4),  # the hull belongs to the room
+    'helicopter': M((710,), [('area19a', 0x0A747828)], 'move', scale=1, shift=(0, -250, 0), parts=HIND, part=0, first=True,
+        drop=lambda m: m in (16, 29)),
+    'helicopter fight': M((10640,), [('area19a', 0x0A747828)], 'move', scale=1, shift=(0, -250, 0), parts=HIND, part=0, first=True,
+        drop=lambda m: m in (16, 29)),
+    'rex': M((14488,), [('area25a', 0x0AA155F8)], 'boxes',
+             parts={12: 0, 1: 1, 2: 2, 4: 3, 5: 4, 6: 5, 7: 5, 8: 6, 9: 7, 10: 7, 11: 8, 13: 9, 14: 9}),
+    'rex left leg': M((14489,), [('area25a', 0x0AA155F8)], 'boxes', parts=LEG),
+    'rex right leg': M((14490,), [('area25a', 0x0AA155F8)], 'boxes', parts=LEG_R),
+    'submarine': M((19142,), [('demo50a', 0x0A81738B)], 'move', scale=(.97, .97, .982), shift=(0, 0, 0), parts={0: 1}, part=0,
+                   gain=1.7),
+    'pod': M((19148,), [('demo50a', 0x0A98ACE3)], 'move', scale=(.527, .527, .635), shift=(1932.8, -565.7, 2116), part=0, gain=1.9),
+    'pod closed': M((19154,), [('demo50a', 0x0A81738D)], 'move', scale=(5.26, 5.26, 6.25), shift=(1927.8, -565.5, 2060), part=0, gain=1.9),
+    'pod far': M((19157,), [('demo50a', 0x0A81738D)], 'move', scale=(5.26, 5.26, 6.25), shift=(1927.8, -565.5, 2060), part=0, gain=1.9),
+    # The moving light on both hulls is a model of its own (19143, 19160), just outside: these stay a little smaller.
+    'raven gun': M((967, 12425), [('area23a', 0x0AB44798), ('area23a', 0x0A8438CD)], 'free', onto=((0, 1), (6, 7, 8, 9)),
+                   keep=(2, 3, 4, 5)),
+    'chief lying': M((965,), [('area05a', 0x0AA61074)], 'yaw', scale=.98),
+    'johnny lying': M((4536,), [('area05a', 0x0ABB4645)], 'yaw', scale=1, turn=-90),
+    'baker sitting': M((6948,), [('area06c', 0x0ACB21D1)], 'yaw', scale=1.02, turn=45, still=True),
+}
+
+
+def gather(model, drop):
+    V, N, UV, B, F, T = [], [], [], [], [], []
+    for g in model.groups:
+        if drop and drop(g['mesh']):
+            continue
+        first = len(V)
+        for c in g['corners']:
+            V.append(c['p']); N.append(c['n']); UV.append(c['uv']); B.append((g['mesh'], g['bone'], c['w']))
+        F += [[first + i for i in t] for t in g['triangles']]
+        T += [(g['textures'][1], bool(g['flags'] & 0x1000))] * len(g['triangles'])
+    return np.array(V, float), np.array(N, float), np.array(UV, float), B, np.array(F), T
+
+
+def samples(tri, step):
+    """Points spread over triangles, for distances."""
+    tri = np.asarray(tri, float)
+    out = []
+    for t in tri:
+        n = int(np.clip(np.ptp(t, 0).max() / step, 1, 24))
+        for i in range(n + 1):
+            for j in range(n + 1 - i):
+                out.append(t[0] + (t[1] - t[0]) * i / n + (t[2] - t[0]) * j / n)
+    return np.array(out)
+
+
+def closest(a, b):
+    """For each point of a: distance to b and index there."""
+    d, k = np.empty(len(a)), np.empty(len(a), int)
+    b2 = (b * b).sum(1)
+    for i in range(0, len(a), 1024):
+        p = a[i:i + 1024]
+        q = (p * p).sum(1)[:, None] + b2 - 2 * (p @ b.T)
+        k[i:i + 1024] = q.argmin(1)
+        d[i:i + 1024] = np.sqrt(np.maximum(q.min(1), 0))
+    return d, k
+
+
+def thin(p, n=700):
+    return p[np.random.default_rng(1).permutation(len(p))[:n]]
+
+
+def register(a, b, starts, upright, scale=None, still=False):
+    """Turn, scale and shift a onto b; from several starts, the closest result."""
+    a, b = thin(a), thin(b, 1100)
+    best = None
+    for R in starts:
+        s = scale or np.linalg.norm(np.ptp(b, 0)) / np.linalg.norm(np.ptp(a, 0))
+        t = b.mean(0) - s * (R @ a.mean(0))
+        for _ in range(25):
+            p = s * a @ R.T + t
+            _, k = closest(p, b)
+            _, m = closest(b, p)
+            x, y = np.concatenate([a, a[m]]), np.concatenate([b[k], b])
+            xc, yc = x - x.mean(0), y - y.mean(0)
+            if still:
+                pass
+            elif upright:
+                h = xc[:, [0, 2]].T @ yc[:, [0, 2]]
+                g = np.arctan2(h[0, 1] - h[1, 0], h[0, 0] + h[1, 1])
+                c, z = np.cos(g), np.sin(g)
+                R = np.array([[c, 0, -z], [0, 1, 0], [z, 0, c]])
+            else:
+                u, w, v = np.linalg.svd(xc.T @ yc)
+                e = np.diag([1, 1, np.sign(np.linalg.det(v.T @ u.T))])
+                R = v.T @ e @ u.T
+                if scale is None:
+                    s = float(np.clip((w * np.diag(e)).sum() / (xc ** 2).sum(), .6 * s, 1.5 * s))
+            t = y.mean(0) - s * (R @ x.mean(0))
+        p = s * a @ R.T + t
+        e = closest(p, b)[0].mean() + closest(b, p)[0].mean()
+        if best is None or e < best[0]:
+            best = (e, R, s, t)
+    return best
+
+
+def turn(g):
+    return np.array([[np.cos(g), 0, -np.sin(g)], [0, 1, 0], [np.sin(g), 0, np.cos(g)]])
+
+
+def turns(upright):
+    if upright:
+        return [turn(g) for g in np.arange(0, 2 * np.pi, np.pi / 8)]
+    out = []
+    for perm in itertools.permutations(range(3)):
+        for sign in itertools.product((1, -1), repeat=3):
+            R = np.zeros((3, 3))
+            for i, (p, s) in enumerate(zip(perm, sign)):
+                R[i, p] = s
+            if np.linalg.det(R) > 0:
+                out.append(R)
+    return out + [turn(.8) @ R for R in out]
+
+
+def build(name, cache, disc, picture, pack):
+    m = MACHINES[name]
+    joints, faces = cache.model(m['assets'][0])
+    for a in m['assets'][1:]:
+        if np.abs(cache.model(a)[0] - joints).max() > 3:
+            raise ValueError(f'asset {a} has other joints than {m["assets"][0]}')
+    joints, faces = cache.model(m['assets'][0])
+    box = {}
+    for q, _, p, _ in faces:
+        q = np.array(q)
+        lo, hi = box.get(p, (q.min(0), q.max(0)))
+        box[p] = (np.minimum(lo, q.min(0)), np.maximum(hi, q.max(0)))
+    tris = lambda parts: np.array([t for q, _, p, _ in faces if parts is None or p in parts for t in ((q[0], q[1], q[2]), (q[0], q[2], q[3]))])
+    out = [[], [], [], [], [], []]
+    images, note, files = {}, [], {}
+    for i, (group, ident) in enumerate(m['pieces']):
+        files = files if group in files else {group: disc.group(group)}
+        model = tts_model.Model(files[group][ident])
+        for t, v in tts_model.textures(files[group][0x13000000 | model.archive]).items():
+            images.setdefault(t, v)
+        V, N, UV, B, F, T = gather(model, m.get('drop'))
+        P = np.zeros((len(V), len(joints)))
+        part = np.array([m.get('parts', {}).get(b[0], m.get('part', -1)) for b in B])
+        if m['way'] == 'move':
+            s = np.broadcast_to(np.array(m['scale'], float), 3)
+            V, N = V * s + m['shift'], N / s
+        elif m['way'] == 'boxes':
+            for p in sorted(set(part) - {-1}):
+                k = part == p
+                a, b = (V[k].min(0), V[k].max(0)), box[p]
+                r = (b[1] - b[0]) / np.maximum(a[1] - a[0], 1)
+                s = np.clip(np.exp(np.log(r).mean()), .75, 1.4)
+                s = np.clip(r, s * .88, s * 1.14)  # nearly even: parts keep their shape
+                V[k] = (V[k] - (a[0] + a[1]) / 2) * s + (b[0] + b[1]) / 2
+                N[k] /= s
+                note.append(f'{p}:' + '/'.join(f'{x:.2f}' for x in s))
+        elif m['way'] == 'bones':
+            J = np.array([b['world'] for b in model.bones], float)
+            out_v, out_n = np.zeros_like(V), np.zeros_like(N)
+            carry = {}
+            for b, (p, a0, a1, o0, o1) in m['bones'].items():
+                s = m.get('stretch', {}).get(a0, m['scale'])
+                A = np.eye(3) * s
+                if a1 is not None:
+                    d, e = J[a1] - J[a0], joints[o1] - joints[o0]
+                    A += np.outer(e - s * d, d) / (d @ d)
+                carry[b] = (p, A, joints[o0] - A @ J[a0], np.linalg.inv(A).T)
+            for i_v, (_, own, w) in enumerate(B):
+                for b, x in w:
+                    b = b if b in carry else max(own, 0)
+                    p, A, t, G = carry[b]
+                    out_v[i_v] += x * (A @ V[i_v] + t)
+                    out_n[i_v] += x * (G @ N[i_v])
+                    P[i_v, p] += x
+            V, N, part = out_v, out_n, None
+        else:
+            up = m['way'] == 'yaw'
+            target = tris(None if up else m['onto'][i])
+            step = np.ptp(target.reshape(-1, 3), 0).max() / 40
+            a, b = samples(V[F], step), samples(target, step)
+            e, R, s, t = register(a, b, turns(up), up, m.get('scale'))
+            if m.get('turn'):  # the closest pose had head and feet mixed up: go on from there
+                e, R, s, t = register(a, b, [turn(np.radians(m['turn'])) @ R], up, m.get('scale'), m.get('still'))
+            V, N = s * V @ R.T + t, N @ R.T
+            if up:
+                V[:, 1] += target[..., 1].min() - V[:, 1].min()
+            note.append(f'distance {e / 2:.0f} scale {s:.2f}')
+            part = np.zeros(len(V), int)
+        if part is not None:
+            P[np.arange(len(V)), np.maximum(part, 0)] = 1
+            F_ok = [k for k, f in enumerate(F) if (part[f] >= 0).all()]
+            F, T = F[F_ok], [T[k] for k in F_ok]
+        N = N / np.maximum(np.linalg.norm(N, axis=1), 1e-6)[:, None]
+        first = sum(len(x) for x in out[0])
+        for o, x in zip(out[:4], (V, N, UV, P)):
+            o.append(x)
+        out[4] += [[first + k for k in f] for f in F]
+        out[5] += T
+    V, N, UV, P = (np.concatenate(x) for x in out[:4])
+    F, T = out[4], out[5]
+    ids = sorted(set(T))
+    pictures = [picture(t, images) for t in ids]
+    if 'gain' in m:  # Twin Snakes has it dark blue, the original is steel grey
+        for a in pictures:
+            rgb = a[..., :3].astype(float)
+            a[..., :3] = np.clip((rgb * .4 + rgb.mean(-1, keepdims=True) * .6) * m['gain'], 0, 255)
+    T = [ids.index(t) for t in T]
+    if m.get('keep'):
+        slots, more = {}, [[], [], [], []]
+        for q, uv, p, t in faces:
+            if p not in m['keep']:
+                continue
+            if t not in slots:
+                slots[t] = len(pictures)
+                pictures.append(cache.image(m['assets'][0], t).copy())
+            n = np.cross(np.subtract(q[2], q[0]), np.subtract(q[1], q[0]))
+            first = len(V) + len(more[0])
+            for c, u in zip(q, uv):
+                more[0].append(c); more[1].append(n); more[2].append(u); more[3].append(np.eye(len(joints))[p])
+            F += [[first, first + 2, first + 1], [first, first + 3, first + 2]]
+            T += [slots[t]] * 2
+        V, N, UV, P = (np.concatenate([a, np.array(b)]) for a, b in zip((V, N, UV, P), more))
+    used = np.zeros(len(V), bool)
+    used[np.array(F)] = True
+    where = np.cumsum(used) - 1
+    V, N, UV, P, F = V[used], N[used], UV[used], P[used], [[int(where[i]) for i in f] for f in F]
+    chunk = pack(m['assets'][0], joints, V, N, UV, P, F, T, pictures, m.get('first', False))
+    print(f'{name:20} {m["assets"]}: {len(F)} triangles, {m["way"]} ' + ' '.join(note), flush=True)
+    return chunk, (V[np.array(F)], UV[np.array(F)], N[np.array(F)], [pictures[t] for t in T], faces, m['assets'][0])

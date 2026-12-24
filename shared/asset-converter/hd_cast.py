@@ -4,10 +4,10 @@
 
 Needs numpy (and Pillow for previews); run it in WSL. The output holds game data: keep it on the owner's machines.
 
-File (little-endian): 'MGSHD002', u32 bodies, then per body: u32 n, u32[n] original assets, u32 length, and a body:
+File (little-endian): 'MGSHD003', u32 bodies, then per body: u32 n, u32[n] original assets, u32 length, and a body:
 'MGSHD001', u32 first asset, parts, vertices, triangles, textures, byte length; parts x f32[3] rest joint; vertices x
-(i16[4] position x 16, f32[2] uv, i8[4] inward normal, u8[4] parts, u8[4] weights adding up to 255); triangles x
-(u32[3] vertex, u32 texture); textures x (u32 width, height, byte offset, flags); RGBA8 pixels.
+(i16[3] position x steps, i16 steps per unit (0: 16), f32[2] uv, i8[4] inward normal, u8[4] parts, u8[4] weights adding up to 255); triangles x
+(u32[3] vertex, u32 texture); textures x (u32 width, height, byte offset, flags: 1 cut-out, 2 draw the body first); RGBA8 pixels.
 """
 import json
 import struct
@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hd_machines
 import tts_extract
 import tts_model
 
@@ -395,21 +396,23 @@ def picture(name, images):
     return a
 
 
-def pack(asset, joints, V, N, UV, P, F, T, pictures):
+def pack(asset, joints, V, N, UV, P, F, T, pictures, first=False):
     """V in the original's rest pose, N outward, P weights per part, T picture index per triangle."""
+    P = np.pad(P, ((0, 0), (0, max(0, 4 - P.shape[1]))))
     order = np.argsort(-P, 1)[:, :4]
     weight = np.take_along_axis(P, order, 1)
+    steps = 16 if np.abs(V).max() < 2000 else int(32000 // np.abs(V).max())  # large machines are stored more coarsely
     weight = np.round(weight / weight.sum(1, keepdims=True) * 255).astype(int)
     weight[:, 0] += 255 - weight.sum(1)
     body = b''.join(struct.pack('<3f', *j) for j in joints)
     for i in range(len(V)):
         n = N[i] / max(1e-6, np.linalg.norm(N[i]))
-        body += struct.pack('<4h2f4b4B4B', *np.round(V[i] * 16).astype(int), 0, *UV[i], *np.round(-n * 127).astype(int), 0,
+        body += struct.pack('<4h2f4b4B4B', *np.round(V[i] * steps).astype(int), 0 if steps == 16 else steps, *UV[i], *np.round(-n * 127).astype(int), 0,
                             *order[i], *weight[i])
     body += b''.join(struct.pack('<4I', *f, t) for f, t in zip(F, T))
     pixels = b''
     for a in pictures:
-        body += struct.pack('<4I', a.shape[1], a.shape[0], len(pixels), int(a[..., 3].min() < 100))
+        body += struct.pack('<4I', a.shape[1], a.shape[0], len(pixels), int(a[..., 3].min() < 100) + 2 * first)
         pixels += a.tobytes()
     body += pixels
     return struct.pack('<8s6I', b'MGSHD001', asset, len(joints), len(V), len(F), len(pictures), len(body)) + body
@@ -569,6 +572,15 @@ def preview(name, shown, cache, folder):
         oc += [cache.image(asset, t)] * 2
     ot, ou = np.array(ot), np.array(ou)
     box = (np.array([-420.0, ot[..., 1].min() - 20, -420]), np.array([420.0, ot[..., 1].max() + 30, 420]))
+    if name in hd_machines.MACHINES:
+        both = np.concatenate([v, ot]).reshape(-1, 3)
+        box = (both.min(0), both.max(0))
+        sheet = Image.new('RGB', (1200, 420))
+        for i, (args, yaw) in enumerate((((ot, ou, oc), .6), ((v, uv, tex), .6), ((ot, ou, oc), 1.57), ((v, uv, tex), 1.57), ((v, uv, tex), 2.6))):
+            sheet.paste(draw(*args, yaw=yaw, box=box, size=(400, 210), nrm=n if args[0] is v else None), (i % 3 * 400, i // 3 * 210))
+        sheet.paste(draw(np.concatenate([v, ot]), np.concatenate([uv, ou]), [(90, 140, 210)] * len(v) + [(230, 150, 60)] * len(ot), box=box, yaw=.6, size=(400, 210)), (800, 210))
+        sheet.save(Path(folder) / f'{name.replace(" ", "_")}.png')
+        return
     sheet = Image.new('RGB', (6 * 200, 420))
     for i, (args, yaw) in enumerate((((ot, ou, oc), 0.0), ((v, uv, tex), 0.0), ((v, uv, tex), 2.6), ((ot, ou, oc), 1.57), ((v, uv, tex), 1.57))):
         sheet.paste(draw(*args, yaw=yaw, box=box, size=(200, 420), nrm=n if args[0] is v else None), (i * 200, 0))
@@ -583,11 +595,19 @@ def job(name):
     log = io.StringIO()
     with redirect_stdout(log):
         cache, disc = Cache(sys.argv[1], sys.argv[2]), tts_extract.Disc(sys.argv[3])
-        chunk, shown = build(name, cache, disc, {})
+        if name in hd_machines.MACHINES:
+            chunk, shown = hd_machines.build(name, cache, disc, picture, pack)
+            chunk = struct.pack(f'<{len(hd_machines.MACHINES[name]["assets"]) + 2}I', len(hd_machines.MACHINES[name]['assets']),
+                                *hd_machines.MACHINES[name]['assets'], len(chunk)) + chunk
+        else:
+            chunk, shown = build(name, cache, disc, {})
         if len(sys.argv) > 5:
             sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'model-validator'))
             preview(name, shown, cache, sys.argv[5])
     return chunk, log.getvalue()
+
+
+ALL = list(CAST) + list(hd_machines.MACHINES)
 
 
 def main():
@@ -597,7 +617,7 @@ def main():
     parts.mkdir(parents=True, exist_ok=True)
     if len(sys.argv) > 5:
         Path(sys.argv[5]).mkdir(parents=True, exist_ok=True)
-    names, failed = sys.argv[6:] or list(CAST), []
+    names, failed = sys.argv[6:] or ALL, []
     with ProcessPoolExecutor(5) as pool:
         jobs = {pool.submit(job, n): n for n in names}
         for done in as_completed(jobs):
@@ -609,12 +629,12 @@ def main():
                 continue
             print(log, end='', flush=True)
             (parts / f'{jobs[done]}.bin').write_bytes(chunk)
-    missing = [n for n in CAST if not (parts / f'{n}.bin').exists()]
+    missing = [n for n in ALL if not (parts / f'{n}.bin').exists()]
     if failed or missing:
         raise SystemExit(f'not written; failed: {failed}, missing: {missing}')
-    out = struct.pack('<8sI', b'MGSHD002', len(CAST)) + b''.join((parts / f'{n}.bin').read_bytes() for n in CAST)
+    out = struct.pack('<8sI', b'MGSHD003', len(ALL)) + b''.join((parts / f'{n}.bin').read_bytes() for n in ALL)
     Path(sys.argv[4]).write_bytes(out)
-    print(f'{len(CAST)} bodies, {len(out) / 1e6:.1f} MB')
+    print(f'{len(ALL)} bodies, {len(out) / 1e6:.1f} MB')
 
 
 if __name__ == '__main__':

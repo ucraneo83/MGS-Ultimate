@@ -53,5 +53,7 @@ bone list are small helper bones; they follow the body part of their mesh.
 Written by `shared/asset-converter/hd_cast.py`, which describes the layout. It contains game data: it stays on the
 owner's machines and is never committed or uploaded.
 
+Twin Snakes machines often have no bone list: each mesh then names its parent mesh, and vertices are already in place.
+
 ## Not decoded
 Twin Snakes motion (`MAR`) and cutscene (`demo.dat`) formats.

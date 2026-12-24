@@ -35,7 +35,14 @@
 - Not checked: every weapon in HD hands, first-person view, ladders, ropes, a complete playthrough.
 - Colours and faces are those of Twin Snakes: Meryl's hair is browner, the Ninja greyer, the gas suits lighter.
 - When the Ninja fades in from stealth, the original body shows until the effect ends, then the HD body replaces it.
-- Wolves, ravens, vehicles and Metal Gear stay original.
+- **Animals and machines seen in the game:** wolves, raven, tank (film, hangar), helicopter (film), REX (fight start),
+  submarine and pod, Raven's gun, Johnny, Baker sitting. Not seen in the game: mouse, gun camera, the dead DARPA chief,
+  the helicopter fight itself, damage states of machines.
+- Still original: jeep, snowmobile and the animals of the ending (not found on Twin Snakes disc 1), Liquid and the pilot
+  inside the helicopter, Liquid in REX, Meryl and Wolf lying down, REX standing in the hangar, security cameras, weapons.
+- Johnny wears white shorts, as in Twin Snakes.
+- **Open: the helicopter film on the tower roof (`s11g`) runs at about half speed**, with HD on and off alike.
+- Seen once: two test runs ended with an error while closing, after they had finished. 36 repeats closed cleanly.
 - HD faces do not move. The original heads are also one rigid piece, so there is no motion to follow.
 - See-through effects inside his own depth range (breath, smoke touching him) can be hidden behind the HD body.
 - Twin Snakes disc 2 is missing.

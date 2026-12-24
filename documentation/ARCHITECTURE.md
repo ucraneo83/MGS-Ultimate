@@ -22,11 +22,18 @@ closest; the head keeps its proportions. Sideways, each limb is scaled and slid 
 Original pieces are kept where Twin Snakes has none on the body: swim fins, Baker's cane, the tail of Liquid's coat, the
 Ninja's sword and Ocelot's revolver. The bandaged Ocelot's arm is folded as in the original.
 
+### Animals and machines
+`hd_machines.py` (used by `hd_cast.py`) ties each Twin Snakes mesh to one moving part of the original: rotors, turret,
+gun, legs. Machines mostly share the original's measures; REX is fitted part by part, wolves joint by joint.
+- A part which the game hides (`DG_OBJ.raise` = -30000, Snake's head under a mask) is hidden in HD too.
+- Up to a quarter of special faces is accepted; above that (stealth, thermal) the original body shows.
+- See-through surfaces reset the depth they cover. A hull with crew and glass of its own is therefore drawn first.
+
 ## Switches
 | Variable | Effect |
 |---|---|
 | `PS1_MGS_HD_SNAKE` | model file; empty = original. The launcher sets it from the "HD characters" box |
-| `PS1_MGS_HD_LOG=1` | lists each character model the first time it appears, and where |
+| `PS1_MGS_HD_LOG=1` | lists each model of 12 or more parts the first time it appears, and where; `2` lists all models |
 
 ## Branch C
 Not started: Twin Snakes disc 2 is missing.

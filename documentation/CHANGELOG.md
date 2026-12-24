@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-23 - HD animals and machines (Steam Deck candidate 6, Windows candidate 7)
+- 19 more HD bodies: wolves, ravens, mice, gun cameras, the tank (fight and hangar), the helicopter, Metal Gear REX, the
+  submarine and its pod, Raven's gun, and three people who only lie or sit (DARPA chief, Johnny, Baker).
+- **Program and `characters.mgshd` belong together:** this version reads older files, but an older program ignores the new
+  file and shows the original bodies (new file mark `MGSHD003`, because machines need larger numbers).
+- Fixed: with the gas mask or goggles, HD Snake showed two heads at once.
+- Fixed: one special face (such as a wolf's glowing eye) no longer switches the whole body back to the original.
+- The helicopter's hull is drawn before its crew and glass, so Liquid stays visible inside.
+- AppImage SHA-256 de06e58d...d9c06c; Windows runtime a980e442...f10db5.
+
 ## 2026-12-23 - HD characters (Steam Deck candidate 5, Windows candidate 6)
 - 58 HD bodies for 81 original models: Snake (also bare-chested, wounded and in the tuxedo), Meryl, Otacon, Liquid,
   Ocelot, Mantis, Wolf, Raven, the Ninja, Baker, the DARPA chief, all soldiers and the two men of the opening.

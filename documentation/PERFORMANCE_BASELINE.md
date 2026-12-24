@@ -23,6 +23,9 @@ HD characters, 9 s each, 1080p, hidden window, two runs each. Average time to dr
 | Heliport | 100% / 100% | 9.8-9.9 ms | 8.7-8.8 ms |
 | Ocelot and Baker (`s04b`) | 100% / 100% | 5.7-5.9 ms | 4.3 ms |
 | Corridor of fallen gas soldiers (`s08c`) | 100% / 100% | 13.6-13.7 ms | 9.8-10.2 ms |
+| REX (`s17a`) | 100% / 100% | 9.6-10.5 ms | 6.1-6.5 ms |
+| Tank film (`s05a`) | 100% / 100% | 4.8 ms | 4.0-4.2 ms |
+| Helicopter film (`s11g`) | **49-51% / 50-52%** | 50 ms | 48-50 ms |
 
 Slow opening scene, 10 s of game, same busy PC, runs back to back within each build:
 

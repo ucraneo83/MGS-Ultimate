@@ -16,4 +16,4 @@ A feature is not done because the game boots, and a test must fail on a faulty b
 The HD check is `m0_reanchor`: more than 1 or 2 means frames fell back to original pixels. The faulty build
 gave 6,185; the fixed one gives 2. `m0_present_only` must be absent: it is a one-frame flash of original pixels.
 
-Upstream's own tests: Python 211 (1 random failure, 8 skipped). Compiled, on Linux: 1,396 passed, 0 failed, 31 skipped.
+Upstream's own tests: Python 211 (1 random failure, 8 skipped). Compiled, on Linux: 1,397 passed, 0 failed, 31 skipped.

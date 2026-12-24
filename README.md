@@ -38,6 +38,6 @@ builds/ patches/ backups/   (git-ignored)                  documentation/  the d
 `CHANGELOG.md`, `KNOWN_ISSUES.md`, `BUILD_INSTRUCTIONS.md`.
 
 ## Next steps
-1. Branch B: Windows candidate 6 and Steam Deck candidate 5 are built, with HD versions of all human characters. Next: play-test (`documentation/PLAYING.md`).
-2. After the play test: fix what it shows; then wolves, ravens and machines if wanted.
+1. Branch B: Windows candidate 7 and Steam Deck candidate 6 are built, with HD people, animals and machines. Next: play-test (`documentation/PLAYING.md`).
+2. After the play test: fix what it shows; the slow helicopter film; HD weapons.
 3. Get Twin Snakes disc 2, then build `mgs-snakes` (Branch C).

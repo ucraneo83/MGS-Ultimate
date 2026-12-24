@@ -5,7 +5,7 @@
 
 Synthetic: it shows how things look there, not that the game can be played to that point. Start it with
 launch_check.py --load <new folder>. PS1_MGS_HD_LOG=1 prints where each character stands, a good value for --at.
-Useful pairs: s03a 29, s04b 39, s06a 69, s07b 129 and 133, s08b 0 and 91, s08c 75, s09a 137, s16d 246, s18a 277, s19b 283.
+Useful pairs: s03a 29, s04b 39, s06a 69, s07b 129 and 133, s08b 0 and 91, s08c 75, s05a 64 (--at 0,1000,8000: tank), s09a 137 and 149, s11g 0, s16d 246, s17a 255, s18a 277, s19b 283.
 """
 import argparse
 import struct

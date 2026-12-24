@@ -26,9 +26,10 @@ settings (it shows only when the model file is there) and press **Save settings*
 
 - Snake in all his outfits, Meryl, Otacon, Liquid, Ocelot, Mantis, Wolf, Raven, the Ninja, Baker, the DARPA chief, every
   kind of soldier, and the men in the submarine.
+- Wolves, ravens, the tank, the helicopter, Metal Gear REX, the submarine, gun cameras and mice.
 - Stealth camouflage and thermal goggles show the original bodies.
 - This PC already has the file. On the Deck, put `builds\steam-deck\characters.mgshd` in the same folder as the
-  AppImage and keep its name; the old `snake.mgshd` can be deleted. It is game data from your own disc: do not share it.
+  AppImage and keep its name; the old `snake.mgshd` can be deleted. **Always copy both files together.** It is game data from your own disc: do not share it.
 
 ## Steam Deck
 1. In Desktop Mode, copy `builds\steam-deck\MGS-Recomp-x86_64.AppImage` and the two folders

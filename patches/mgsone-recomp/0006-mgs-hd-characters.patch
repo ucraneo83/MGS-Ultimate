@@ -26,10 +26,10 @@ index a2b0b40..0b5d44a 100644
    std::array<AssetSection, Count> sections_{};
 diff --git a/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h b/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
 new file mode 100644
-index 0000000..7219e7a
+index 0000000..b9f8e2f
 --- /dev/null
 +++ b/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,30 @@
 +#pragma once
 +#include "runtime/games/mgs_scene.h"
 +#include "runtime/gpu/modern_replay.h"
@@ -45,14 +45,20 @@ index 0000000..7219e7a
 +// asset storage, so call this before that storage is uploaded.
 +void loadHdModel(AssetCache &cache);
 +bool hasHdModel(uint32_t asset);
++// Hollow machines: their crew and glass are models of their own, and see-through
++// surfaces reset the depth they cover, so the hull has to come before them.
++bool hdModelDrawnFirst(uint32_t asset);
 +// One batch per texture in eye space, or nothing if the pose is unusable.
 +// `texture` receives the storage binding of each batch.
 +struct HdDraw {
 +  std::shared_ptr<const gpu::replay::HdMeshBatch> batch;
 +  std::array<uint32_t, 4> texture{};
 +};
++// `hidden` has a bit for each original part which the game does not draw, such
++// as Snake's head under the gas mask (a model of its own).
 +std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
-+                                const SceneInstance &instance);
++                                const SceneInstance &instance,
++                                uint64_t hidden = 0);
 +} // namespace ps1::games::mgs
 diff --git a/engine/ps1Runtime/include/runtime/games/mgs_mesh_replay.h b/engine/ps1Runtime/include/runtime/games/mgs_mesh_replay.h
 index dea204b..136a8e4 100644
@@ -278,10 +284,10 @@ index b800a5f..a127e74 100644
    const bool sourceOnly = std::memcmp(bytes.data(), "MGSAC003", 8) == 0;
 diff --git a/engine/ps1Runtime/src/games/mgs_hd_model.cpp b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
 new file mode 100644
-index 0000000..ef0c1ab
+index 0000000..2e545ab
 --- /dev/null
 +++ b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
-@@ -0,0 +1,289 @@
+@@ -0,0 +1,306 @@
 +#include "runtime/games/mgs_hd_model.h"
 +#include <algorithm>
 +#include <cmath>
@@ -300,7 +306,8 @@ index 0000000..ef0c1ab
 +  uint32_t asset, parts, vertices, triangles, textures, bytes;
 +};
 +struct FileVertex {
-+  int16_t position[4]; // rest pose x 16
++  int16_t position[3]; // rest pose x steps
++  int16_t steps;       // per unit; 0 means 16, machines use fewer
 +  float uv[2];
 +  int8_t normal[4]; // inward, like the original normals
 +  uint8_t part[4], weight[4];
@@ -309,7 +316,7 @@ index 0000000..ef0c1ab
 +  uint32_t vertex[3], texture;
 +};
 +struct FileTexture {
-+  uint32_t width, height, offset, cutout;
++  uint32_t width, height, offset, flags; // 1: cut-out, 2: body drawn first
 +};
 +#pragma pack(pop)
 +struct Model {
@@ -318,6 +325,7 @@ index 0000000..ef0c1ab
 +  std::vector<FileVertex> vertices;
 +  std::vector<std::vector<std::array<uint32_t, 3>>> triangles; // per texture
 +  std::vector<std::array<uint32_t, 4>> textures; // byte, levels, width, height
++  bool first = false;
 +};
 +std::vector<Model> models;
 +size_t textureBytes = 0;
@@ -396,6 +404,7 @@ index 0000000..ef0c1ab
 +    next.triangles[t.texture].push_back({t.vertex[0], t.vertex[1], t.vertex[2]});
 +  }
 +  for (const auto &t : textures) {
++    next.first |= (t.flags & 2) != 0;
 +    const uint64_t size = uint64_t(t.width) * t.height * 4;
 +    if (!t.width || !t.height || t.width > 4096 || t.height > 4096 ||
 +        t.offset > file.size() - at || size > file.size() - at - t.offset)
@@ -425,6 +434,7 @@ index 0000000..ef0c1ab
 +    next.assets = {head.asset};
 +  return true;
 +}
++// MGSHD003 only tells older builds that a body may use its own steps per unit.
 +// One body, or a set: several outfits in one file, each with the originals it
 +// stands for. Nothing is kept unless every body is sound.
 +bool parse(const std::vector<uint8_t> &file, AssetCache &cache) {
@@ -437,7 +447,8 @@ index 0000000..ef0c1ab
 +    std::memcpy(&value, file.data() + at, 4);
 +    return value;
 +  };
-+  if (file.size() >= 12 && std::memcmp(file.data(), "MGSHD002", 8) == 0) {
++  if (file.size() >= 12 && (std::memcmp(file.data(), "MGSHD002", 8) == 0 ||
++                            std::memcmp(file.data(), "MGSHD003", 8) == 0)) {
 +    const uint32_t bodies = word(8);
 +    size_t at = 12;
 +    if (bodies == 0 || bodies > 256)
@@ -501,8 +512,13 @@ index 0000000..ef0c1ab
 +bool hasHdModel(uint32_t asset) {
 +  return asset != ~0u && find(asset);
 +}
++bool hdModelDrawnFirst(uint32_t asset) {
++  const Model *model = asset == ~0u ? nullptr : find(asset);
++  return model && model->first;
++}
 +std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
-+                                const SceneInstance &instance) {
++                                const SceneInstance &instance,
++                                uint64_t hidden) {
 +  const Model *found = instance.asset == ~0u ? nullptr : find(instance.asset);
 +  if (!found || instance.models.size() != found->joints.size())
 +    return {};
@@ -538,8 +554,9 @@ index 0000000..ef0c1ab
 +  std::vector<std::array<float, 8>> posed(model.vertices.size());
 +  for (size_t i = 0; i < posed.size(); ++i) {
 +    const auto &v = model.vertices[i];
-+    const float x = v.position[0] / 16.f, y = v.position[1] / 16.f,
-+                z = v.position[2] / 16.f;
++    const float unit = 1.f / (v.steps > 0 ? v.steps : 16);
++    const float x = v.position[0] * unit, y = v.position[1] * unit,
++                z = v.position[2] * unit;
 +    float eye[3]{}, normal[3]{};
 +    for (unsigned k = 0; k < 4 && v.weight[k]; ++k) {
 +      const auto &part = parts[v.part[k]];
@@ -562,9 +579,15 @@ index 0000000..ef0c1ab
 +  for (size_t t = 0; t < model.textures.size(); ++t) {
 +    auto batch = std::make_shared<gpu::replay::HdMeshBatch>();
 +    batch->vertices.reserve(model.triangles[t].size() * 3);
-+    for (const auto &triangle : model.triangles[t])
++    for (const auto &triangle : model.triangles[t]) {
++      // Weights are sorted: the first part carries most of the vertex.
++      if (hidden && std::any_of(triangle.begin(), triangle.end(), [&](uint32_t v) {
++            return hidden >> model.vertices[v].part[0] & 1;
++          }))
++        continue;
 +      for (const uint32_t v : triangle)
 +        batch->vertices.push_back(posed[v]);
++    }
 +    if (!batch->vertices.empty())
 +      out.push_back({std::move(batch), model.textures[t]});
 +  }
@@ -572,7 +595,7 @@ index 0000000..ef0c1ab
 +}
 +} // namespace ps1::games::mgs
 diff --git a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
-index b9ca4da..329a549 100644
+index b9ca4da..5c78ea2 100644
 --- a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 @@ -1,4 +1,5 @@
@@ -606,42 +629,66 @@ index b9ca4da..329a549 100644
  };
  std::array<RecoverySource, 2> recoverySources;
  std::array<uint64_t, 2> recoveredCaptures{};
-@@ -231,6 +239,56 @@ void applySourceGeometry(gpu::replay::DrawPacket &packet, const Face &face) {
+@@ -231,6 +239,80 @@ void applySourceGeometry(gpu::replay::DrawPacket &packet, const Face &face) {
    packet.state.depth.compare = gpu::replay::DepthCompare::Always;
    packet.state.depth.invalidateOnAccepted = packet.state.blend.enabled;
  }
 +// Builds the HD stand-in from the complete original faces of one instance.
 +// Special looks (stealth, thermal, see-through, effects) keep the original.
 +void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
-+                   std::span<const RecoveryFace> own, RecoverySource &out) {
++                   std::span<const RecoveryFace> own, uint64_t hidden,
++                   RecoverySource &out) {
 +  if (own.empty() || instance.deformed || !hasHdModel(instance.asset))
 +    return;
-+  uint8_t nearest = 255;
++  uint8_t nearest = 255, farthest = 0;
 +  std::array<uint32_t, 3> paint{};
++  // Stealth, thermal vision and the like change the whole body: the original
++  // shows them. Single special faces, such as glowing eyes, do not count.
++  size_t special = 0;
++  std::array<uint32_t, 4> why{};
 +  for (const auto &face : own) {
 +    const auto &draw = face.draw;
-+    if (draw.opcode != 0x3c || draw.originalMesh->thermalEmission ||
-+        draw.originalMesh->runtimeTexture ||
-+        draw.surfaceEffect.kind != gpu::replay::MgsSurfaceKind::None) {
-+      metrics::count("mgs.hd.special_look");
-+      return;
-+    }
++    const std::array<bool, 4> odd{
++        draw.opcode != 0x3c, bool(draw.originalMesh->thermalEmission),
++        bool(draw.originalMesh->runtimeTexture),
++        draw.surfaceEffect.kind != gpu::replay::MgsSurfaceKind::None};
++    bool any = false;
++    for (unsigned k = 0; k < 4; ++k)
++      why[k] += odd[k], any |= odd[k];
++    special += any;
 +    if (face.visible)
-+      nearest = std::min(nearest, face.bucket);
++      nearest = std::min(nearest, face.bucket),
++      farthest = std::max(farthest, face.bucket);
 +    paint[0] += draw.vertices[0].color.r;
 +    paint[1] += draw.vertices[0].color.g;
 +    paint[2] += draw.vertices[0].color.b;
 +  }
-+  const auto draws = poseHdModel(scene, instance);
++  if (special && std::getenv("PS1_MGS_HD_LOG")) {
++    static std::unordered_map<uint64_t, uint32_t> seen;
++    if (!seen[uint64_t(instance.asset) << 32 | special]++)
++      std::printf("[MGS HD] special %u: %zu of %zu faces, opcode %u thermal %u texture %u effect %u\n",
++                  instance.asset, special, own.size(), why[0], why[1], why[2], why[3]);
++  }
++  if (special * 4 > own.size()) {
++    metrics::count("mgs.hd.special_look");
++    return;
++  }
++  const auto draws = poseHdModel(scene, instance, hidden);
 +  if (draws.empty())
 +    return;
 +  HdBody body;
 +  body.instance = uint32_t(own.front().sourceFace >> 32);
 +  // The table is drawn far to near and see-through surfaces have no depth test.
 +  // Entering at the nearest slot keeps the body above its own ground shadow.
-+  body.bucket = nearest;
++  body.bucket = hdModelDrawnFirst(instance.asset) ? farthest : nearest;
++  const auto plain = std::find_if(own.begin(), own.end(), [](const auto &face) {
++    return face.draw.opcode == 0x3c && !face.draw.originalMesh->runtimeTexture &&
++           face.draw.surfaceEffect.kind == gpu::replay::MgsSurfaceKind::None;
++  });
++  if (plain == own.end())
++    return;
 +  for (const auto &part : draws) {
-+    auto draw = own.front().draw;
++    auto draw = plain->draw;
 +    auto &mesh = *draw.originalMesh;
 +    mesh.hd = part.batch;
 +    mesh.temporalIdentity = {};
@@ -663,7 +710,7 @@ index b9ca4da..329a549 100644
  void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
                               RecoverySource &out) {
    if (scene.bufferIndex > 1 || scene.projection <= 0 || scene.clip[2] <= 0 ||
-@@ -284,6 +342,7 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -284,6 +366,7 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
        continue;
      }
      bool complete = true;
@@ -671,11 +718,12 @@ index b9ca4da..329a549 100644
      for (uint32_t model = 0; model < total; ++model) {
        if (owners[model] == ~0u) {
          complete = false;
-@@ -348,6 +407,21 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -348,6 +431,36 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
        }
      }
      completeInstances += complete;
-+    if (std::getenv("PS1_MGS_HD_LOG") && total >= 12) {
++    const char *log = std::getenv("PS1_MGS_HD_LOG"); // 1: twelve parts or more, 2: everything
++    if (log && total >= (std::strcmp(log, "2") == 0 ? 1u : 12u)) {
 +      static std::unordered_map<uint32_t, uint32_t> seen;
 +      if (!seen[instance.asset]++) {
 +        const auto *d = out.faces.size() > firstFace ? &out.faces[firstFace].draw : nullptr;
@@ -687,13 +735,27 @@ index b9ca4da..329a549 100644
 +        std::fflush(stdout);
 +      }
 +    }
-+    if (complete)
++    if (complete && hasHdModel(instance.asset)) {
++      // The game hides a part (Snake's head under the gas mask) with one packet
++      // left and DG_OBJ.raise = -30000: behind everything.
++      uint64_t hidden = 0;
++      for (uint32_t model = 0; model < std::min(total, 64u); ++model)
++        if (int16_t(u16(ptr(instance.models[owners[model]].guestAddress + 80))) <=
++            -30000)
++          hidden |= uint64_t(1) << model;
++      if (hidden && std::getenv("PS1_MGS_HD_LOG")) {
++        static std::unordered_map<uint64_t, uint32_t> seen;
++        if (!seen[uint64_t(instance.asset) << 40 ^ hidden]++)
++          std::printf("[MGS HD] hidden parts of %u: %llx\n", instance.asset,
++                      static_cast<unsigned long long>(hidden));
++      }
 +      prepareHdBody(scene, instance, std::span(out.faces).subspan(firstFace),
-+                    out);
++                    hidden, out);
++    }
    }
    metrics::setState("mgs.source.complete_instances", completeInstances);
    metrics::count("mgs.source.visible_instance_captures", visibleInstances);
-@@ -1324,7 +1398,37 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+@@ -1324,7 +1437,37 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
          changedFaces.insert(face.sourceFace);
        nativeFaces[face.sourceFace].push_back(node);
      }
@@ -731,7 +793,7 @@ index b9ca4da..329a549 100644
        if (changedFaces.contains(face.sourceFace)) {
          metrics::count("mgs.source.changed_packet_faces");
          continue;
-@@ -1415,6 +1519,8 @@ bool bindRecoveredSceneDraw(gpu::replay::DrawPacket &packet,
+@@ -1415,6 +1558,8 @@ bool bindRecoveredSceneDraw(gpu::replay::DrawPacket &packet,
    state.textureUvDomain.maxV = maxV;
    packet.originalMesh->projection[1] = state.drawOffset.x;
    packet.originalMesh->projection[2] = state.drawOffset.y;
@@ -891,10 +953,10 @@ index 57ea8f4..665fba2 100644
      runtime/test_mgs_pose.cpp
 diff --git a/engine/ps1Test/runtime/test_mgs_hd_model.cpp b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
 new file mode 100644
-index 0000000..3b5ca09
+index 0000000..44c4cf7
 --- /dev/null
 +++ b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,216 @@
 +#include "runtime/games/mgs_hd_model.h"
 +#include <gtest/gtest.h>
 +#include <cstdlib>
@@ -922,13 +984,14 @@ index 0000000..3b5ca09
 +};
 +// Two joints ten units apart, one triangle: a vertex on each joint's side and
 +// one shared half and half. A 2x1 texture, red and green.
-+Bytes body(uint32_t asset, uint8_t lastPart = 1) {
++Bytes body(uint32_t asset, uint8_t lastPart = 1, int16_t steps = 0) {
 +  Bytes b;
 +  for (float v : {0.f, 0.f, 0.f, 0.f, 10.f, 0.f})
 +    b << v;
 +  const auto vertex = [&](int16_t x, int16_t y, uint8_t p0, uint8_t p1,
 +                          uint8_t w0, uint8_t w1) {
-+    b << int16_t(x * 16) << int16_t(y * 16) << int16_t(0) << int16_t(0);
++    const int16_t scale = steps ? steps : 16;
++    b << int16_t(x * scale) << int16_t(y * scale) << int16_t(0) << steps;
 +    b << 0.25f << 0.75f;
 +    b << int8_t(127) << int8_t(0) << int8_t(0) << int8_t(0);
 +    b << p0 << p1 << uint8_t(0) << uint8_t(0);
@@ -1012,12 +1075,33 @@ index 0000000..3b5ca09
 +  EXPECT_NEAR(pixels[8], 127, 1);
 +  EXPECT_NEAR(pixels[9], 127, 1);
 +
++  // A part which the game hides takes its triangles along.
++  EXPECT_TRUE(mgs::poseHdModel(scene, instance, 2).empty());
++
 +  // Another character, or a changed skeleton, keeps the original.
 +  instance.asset = 1;
 +  EXPECT_TRUE(mgs::poseHdModel(scene, instance).empty());
 +  instance.asset = 0;
 +  instance.models.pop_back();
 +  EXPECT_TRUE(mgs::poseHdModel(scene, instance).empty());
++}
++
++TEST(MgsHdModel, LargeBodiesChooseTheirOwnStep) {
++  auto cache = realCache();
++  if (cache.bytes().empty())
++    GTEST_SKIP() << "needs the local asset cache";
++  ASSERT_TRUE(load(body(0, 1, 2), cache));
++  mgs::SceneSnapshot scene;
++  scene.view = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 100, 1};
++  mgs::SceneInstance instance;
++  instance.asset = 0;
++  instance.models.resize(2);
++  for (auto &m : instance.models)
++    m.presentationWorld = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
++  const auto draws = mgs::poseHdModel(scene, instance);
++  ASSERT_EQ(draws.size(), 1u);
++  EXPECT_NEAR(draws[0].batch->vertices[0][0], 1, 1e-4);
++  EXPECT_NEAR(draws[0].batch->vertices[0][1], 5 * 58.f / 64.f, 1e-4);
 +}
 +
 +TEST(MgsHdModel, OneFileHoldsSeveralOutfitsForSeveralOriginals) {
