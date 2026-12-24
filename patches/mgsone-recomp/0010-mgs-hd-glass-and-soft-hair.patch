@@ -1,0 +1,391 @@
+diff --git a/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h b/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
+index 62f70ec..cacb0be 100644
+--- a/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
++++ b/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
+@@ -21,11 +21,17 @@ uint64_t hdModelParts(uint32_t asset);
+ // Hollow machines: their crew and glass are models of their own, and see-through
+ // surfaces reset the depth they cover, so the hull has to come before them.
+ bool hdModelDrawnFirst(uint32_t asset);
++// Nothing but glass, like the originals it replaces: a canopy, a windshield.
++bool hdModelIsGlass(uint32_t asset);
+ // One batch per texture in eye space, or nothing if the pose is unusable.
+ // `texture` receives the storage binding of each batch.
+ struct HdDraw {
+   std::shared_ptr<const gpu::replay::HdMeshBatch> batch;
+   std::array<uint32_t, 4> texture{};
++  // Glass mixes with what is behind it, by the texture's alpha. Hair and lashes
++  // come twice: what is solid first, then their soft edges like glass.
++  enum class Look { Solid, HairCore, Glass } look = Look::Solid;
++  bool single = false; // the picture ends at its border instead of repeating
+ };
+ // `hidden` has a bit for each original part which the game does not draw, such
+ // as Snake's head under the gas mask (a model of its own).
+diff --git a/engine/ps1Runtime/include/runtime/gpu/modern_replay_vulkan_bake.h b/engine/ps1Runtime/include/runtime/gpu/modern_replay_vulkan_bake.h
+index ca91493..05f18a9 100644
+--- a/engine/ps1Runtime/include/runtime/gpu/modern_replay_vulkan_bake.h
++++ b/engine/ps1Runtime/include/runtime/gpu/modern_replay_vulkan_bake.h
+@@ -298,6 +298,7 @@ struct VulkanReplayBakedDraw {
+   bool sourceTopology = false;
+   // Carries a whole HD body: its audit owners describe the carrier face only.
+   bool hdBody = false;
++  bool hdGlass = false;
+   VulkanReplayDrawDepthPath depthPath =
+       VulkanReplayDrawDepthPath::LessEqualWrite;
+   VulkanReplayFeedbackPlaneMask feedbackPlanes = 0;
+diff --git a/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl b/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
+index dda51db..a7a9faf 100644
+--- a/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
++++ b/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
+@@ -43,7 +43,7 @@ bool mgs_original_texel(uvec2 uv, out uint texel) {
+   return true;
+ }
+ 
+-// HD body: RGBA8 with a full mip chain, repeated and filtered linearly.
++// HD body: RGBA8 with a full mip chain, repeated (unless mgs_texture_origin.y is 1) and filtered linearly.
+ // mgs_texture_data = byte offset, levels, width, height of the largest level.
+ vec4 mgs_hd_level(vec2 uv, uint level) {
+   uint offset=u_draw.mgs_texture_data.x/4u;
+@@ -52,7 +52,9 @@ vec4 mgs_hd_level(vec2 uv, uint level) {
+   vec2 at=uv*vec2(size)-0.5, base=floor(at), f=at-base;
+   vec4 sum=vec4(0);
+   for(int y=0;y<2;++y) for(int x=0;x<2;++x) {
+-    ivec2 p=ivec2(mod(base+vec2(x,y),vec2(size)));
++    vec2 q=base+vec2(x,y);
++    ivec2 p=ivec2(u_draw.mgs_texture_origin.y==1 ? clamp(q,vec2(0),vec2(size)-1.0)
++                                                 : mod(q,vec2(size)));
+     vec4 texel=unpackUnorm4x8(u_mgs.words[offset+uint(p.y)*size.x+uint(p.x)]);
+     sum+=texel*(x==0 ? 1.0-f.x : f.x)*(y==0 ? 1.0-f.y : f.y);
+   }
+diff --git a/engine/ps1Runtime/shaders/replay_opaque_textured.frag b/engine/ps1Runtime/shaders/replay_opaque_textured.frag
+index 6e424be..fdc9b24 100644
+--- a/engine/ps1Runtime/shaders/replay_opaque_textured.frag
++++ b/engine/ps1Runtime/shaders/replay_opaque_textured.frag
+@@ -118,8 +118,12 @@ void main() {
+   uvec3 color;
+   bool sourceStp, visible;
+   vec4 hd;
++  float behind = 0.0; // HD glass: how much of the picture behind it stays
+   if (mgs_hd_texel(v_uv, hd)) {
+-    if (hd.a < 0.5) discard;
++    const bool glass = u_draw.mgs_texture_origin.w == 1;
++    const bool hair = u_draw.mgs_texture_origin.w == 2; // its edges follow as glass
++    if (hd.a < (glass ? 0.004 : hair ? 0.95 : 0.5)) discard;
++    if (glass) behind = 1.0 - hd.a;
+     sourceStp = false;
+     color = uvec3(round(clamp(hd.rgb * 255.0 * mgs_lighting(v_color_255) / 128.0,
+                               vec3(0.0), vec3(255.0))));
+@@ -137,7 +141,9 @@ void main() {
+   }
+   color = mgs_surface_color(color,v_uv);
+   color = mgs_thermal_emission(color, mgs_lighting(v_color_255));
+-  o_color = vec4(vec3(color) * (1.0 / 255.0), 1.0);
++  o_color = vec4(vec3(color) * (1.0 / 255.0),
++                 u_draw.mgs_texture_origin.z == 4 &&
++                 u_draw.mgs_texture_origin.w == 1 ? behind : 1.0);
+   const bool forceMask =
+       (u_draw.texture_state.z & DRAW_FORCE_MASK) != 0u;
+   o_mask = (sourceStp || forceMask) ? 1u : 0u;
+diff --git a/engine/ps1Runtime/src/games/mgs_hd_model.cpp b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
+index 70ccacb..1f5355e 100644
+--- a/engine/ps1Runtime/src/games/mgs_hd_model.cpp
++++ b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
+@@ -26,7 +26,8 @@ struct FileTriangle {
+   uint32_t vertex[3], texture;
+ };
+ struct FileTexture {
+-  uint32_t width, height, offset, flags; // 1: cut-out, 2: body drawn first, 4: one-sided
++  uint32_t width, height, offset, flags; // 1: cut-out, 2: body drawn first, 4: one-sided, 8: glass, 16: hair,
++                                           // 32: does not repeat
+ };
+ #pragma pack(pop)
+ struct Model {
+@@ -35,6 +36,8 @@ struct Model {
+   std::vector<FileVertex> vertices;
+   std::vector<std::vector<std::array<uint32_t, 3>>> triangles; // per texture
+   std::vector<std::array<uint32_t, 4>> textures; // byte, levels, width, height
++  std::vector<uint8_t> single; // per texture
++  std::vector<uint8_t> glass; // per texture: 1 glass, 2 hair
+   bool first = false, oneSided = false;
+   uint64_t replaces = ~uint64_t(0); // parts of the original
+ };
+@@ -117,6 +120,8 @@ bool parseBody(const std::vector<uint8_t> &file, uint32_t assetCount,
+   for (const auto &t : textures) {
+     next.first |= (t.flags & 2) != 0;
+     next.oneSided |= (t.flags & 4) != 0;
++    next.single.push_back((t.flags & 32) != 0);
++    next.glass.push_back(t.flags & 8 ? 1 : t.flags & 16 ? 2 : 0);
+     const uint64_t size = uint64_t(t.width) * t.height * 4;
+     if (!t.width || !t.height || t.width > 4096 || t.height > 4096 ||
+         t.offset > file.size() - at || size > file.size() - at - t.offset)
+@@ -147,7 +152,8 @@ bool parseBody(const std::vector<uint8_t> &file, uint32_t assetCount,
+   return true;
+ }
+ // MGSHD003 only tells older builds that a body may use its own steps per unit;
+-// MGSHD004 adds which parts of the original each body replaces.
++// MGSHD004 adds which parts of the original each body replaces; MGSHD005 tells
++// that some textures are glass.
+ // One body, or a set: several outfits in one file, each with the originals it
+ // stands for. Nothing is kept unless every body is sound.
+ bool parse(const std::vector<uint8_t> &file, AssetCache &cache, uint64_t limit) {
+@@ -162,8 +168,9 @@ bool parse(const std::vector<uint8_t> &file, AssetCache &cache, uint64_t limit)
+   };
+   if (file.size() >= 12 && (std::memcmp(file.data(), "MGSHD002", 8) == 0 ||
+                             std::memcmp(file.data(), "MGSHD003", 8) == 0 ||
+-                            std::memcmp(file.data(), "MGSHD004", 8) == 0)) {
+-    const bool partial = file[7] == '4';
++                            std::memcmp(file.data(), "MGSHD004", 8) == 0 ||
++                            std::memcmp(file.data(), "MGSHD005", 8) == 0)) {
++    const bool partial = file[7] >= '4';
+     const uint32_t bodies = word(8);
+     size_t at = 12;
+     if (bodies == 0 || bodies > 256)
+@@ -247,6 +254,11 @@ bool hdModelDrawnFirst(uint32_t asset) {
+   const Model *model = asset == ~0u ? nullptr : find(asset);
+   return model && model->first;
+ }
++bool hdModelIsGlass(uint32_t asset) {
++  const Model *model = asset == ~0u ? nullptr : find(asset);
++  return model && std::all_of(model->glass.begin(), model->glass.end(),
++                              [](uint8_t glass) { return glass == 1; });
++}
+ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+                                 const SceneInstance &instance,
+                                 uint64_t hidden) {
+@@ -340,8 +352,21 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+         batch->vertices.push_back(posed[v]);
+     }
+     if (!batch->vertices.empty())
+-      out.push_back({std::move(batch), model.textures[t]});
++{
++      using Look = HdDraw::Look;
++      if (model.glass[t] == 2)
++        out.push_back({batch, model.textures[t], Look::HairCore,
++                       model.single[t] != 0});
++      out.push_back({std::move(batch), model.textures[t],
++                     model.glass[t] ? Look::Glass : Look::Solid,
++                     model.single[t] != 0});
++    }
+   }
++  // Glass shows what is behind it, so the rest of the body has to be there.
++  std::stable_partition(out.begin(), out.end(),
++                        [](const HdDraw &draw) {
++                          return draw.look != HdDraw::Look::Glass;
++                        });
+   return out;
+ }
+ } // namespace ps1::games::mgs
+diff --git a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
+index bb4f23a..f79bcff 100644
+--- a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
++++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
+@@ -261,15 +261,22 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+   // shows them. Single special faces, such as glowing eyes, do not count.
+   size_t special = 0, count = 0;
+   std::array<uint32_t, 4> why{};
++  const bool pane = hdModelIsGlass(instance.asset); // see-through on purpose
++  // The snowmobile's windshield reflects the sky in the original.
++  const auto plainSurface = [&](const gpu::replay::DrawPacket &draw) {
++    using Kind = gpu::replay::MgsSurfaceKind;
++    return draw.surfaceEffect.kind == Kind::None ||
++           (pane && draw.surfaceEffect.kind == Kind::Environment);
++  };
+   for (const auto &face : own) {
+     if (!body.replaces(face))
+       continue;
+     ++count;
+     const auto &draw = face.draw;
+     const std::array<bool, 4> odd{
+-        draw.opcode != 0x3c, bool(draw.originalMesh->thermalEmission),
++        draw.opcode != 0x3c && !(pane && draw.opcode == 0x3e), bool(draw.originalMesh->thermalEmission),
+         bool(draw.originalMesh->runtimeTexture),
+-        draw.surfaceEffect.kind != gpu::replay::MgsSurfaceKind::None};
++        !plainSurface(draw)};
+     bool any = false;
+     for (unsigned k = 0; k < 4; ++k)
+       why[k] += odd[k], any |= odd[k];
+@@ -298,13 +305,24 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+   // Entering at the nearest slot keeps the body above its own ground shadow.
+   body.bucket = hdModelDrawnFirst(instance.asset) ? farthest : nearest;
+   const auto plain = std::find_if(own.begin(), own.end(), [&](const auto &face) {
+-    return body.replaces(face) && face.draw.opcode == 0x3c && !face.draw.originalMesh->runtimeTexture &&
+-           face.draw.surfaceEffect.kind == gpu::replay::MgsSurfaceKind::None;
++    return body.replaces(face) && (pane || face.draw.opcode == 0x3c) && !face.draw.originalMesh->runtimeTexture &&
++           plainSurface(face.draw);
+   });
+   if (plain == own.end())
+     return;
++  HdBody panes;
++  panes.instance = body.instance;
++  panes.parts = body.parts;
++  panes.bucket = nearest; // after everything which can be seen through it
+   for (const auto &part : draws) {
+     auto draw = plain->draw;
++    if (pane) { // the mixing is done by its own pipeline, not as on the console
++      draw.opcode = 0x3c;
++      draw.surfaceEffect = {};
++      draw.state.blend = {};
++      draw.state.depth.writeEnabled = true;
++      draw.state.depth.invalidateOnAccepted = false;
++    }
+     auto &mesh = *draw.originalMesh;
+     mesh.hd = part.batch;
+     mesh.temporalIdentity = {};
+@@ -317,10 +335,15 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+     }
+     draw.originalTexture.emplace();
+     draw.originalTexture->data = part.texture;
+-    draw.originalTexture->origin = {0, 0, 4, 0};
+-    body.draws.push_back(std::move(draw));
++    const bool glass = part.look == HdDraw::Look::Glass;
++    draw.originalTexture->origin = {
++        0, part.single ? 1 : 0, 4, glass ? 1 : part.look == HdDraw::Look::HairCore ? 2 : 0};
++    (glass ? panes : body).draws.push_back(std::move(draw));
+   }
+-  out.hd.push_back(std::move(body));
++  if (!body.draws.empty())
++    out.hd.push_back(std::move(body));
++  if (!panes.draws.empty())
++    out.hd.push_back(std::move(panes));
+   metrics::count("mgs.hd.prepared_bodies");
+ }
+ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+diff --git a/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp b/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp
+index d95e174..1212595 100644
+--- a/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp
++++ b/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp
+@@ -1270,6 +1270,9 @@ VulkanReplayBakedDraw bakeDraw(const DrawPacket &packet, uint32_t internalScale,
+   baked.sourceTopology =
+       packet.originalMesh && packet.originalMesh->sourceTopology;
+   baked.hdBody = packet.originalMesh && packet.originalMesh->hd;
++  baked.hdGlass = baked.hdBody && packet.originalTexture &&
++                  packet.originalTexture->origin[2] == 4 &&
++                  packet.originalTexture->origin[3] == 1;
+   baked.depthPath = drawDepthPath(packet);
+   baked.feedbackPlanes = drawFeedbackPlanes(packet);
+   baked.visibilityOwnerCount = packet.indexCount / 3u;
+diff --git a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+index e00eeee..5c62693 100644
+--- a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
++++ b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+@@ -1140,6 +1140,7 @@ struct RendererVulkan::Impl {
+     VkFramebuffer crash3SceneryFramebuffer = VK_NULL_HANDLE;
+     VkPipeline opaqueUntexturedPipeline = VK_NULL_HANDLE;
+     VkPipeline opaqueTexturedPipeline = VK_NULL_HANDLE;
++    VkPipeline hdGlassPipeline = VK_NULL_HANDLE; // only with independent blend
+     // Writes only D32. Full-scene sidecars use these to carry still-undecoded
+     // 3D packet families into the common occlusion domain without copying
+     // their original colour into the modern presentation layer.
+@@ -1369,6 +1370,7 @@ struct RendererVulkan::Impl {
+              crash3SceneryFramebuffer == VK_NULL_HANDLE &&
+              opaqueUntexturedPipeline == VK_NULL_HANDLE &&
+              opaqueTexturedPipeline == VK_NULL_HANDLE &&
++             hdGlassPipeline == VK_NULL_HANDLE &&
+              opaqueUntexturedDepthGuidePipeline == VK_NULL_HANDLE &&
+              opaqueTexturedDepthGuidePipeline == VK_NULL_HANDLE &&
+              opaqueUntexturedPainterWritePipeline == VK_NULL_HANDLE &&
+@@ -6062,6 +6064,8 @@ struct RendererVulkan::Impl {
+         vkDestroyPipeline(device, resources.opaqueUntexturedDepthGuidePipeline,
+                           nullptr);
+       }
++      if (resources.hdGlassPipeline != VK_NULL_HANDLE)
++        vkDestroyPipeline(device, resources.hdGlassPipeline, nullptr);
+       if (resources.opaqueTexturedPipeline != VK_NULL_HANDLE)
+         vkDestroyPipeline(device, resources.opaqueTexturedPipeline, nullptr);
+       if (resources.opaqueUntexturedPipeline != VK_NULL_HANDLE)
+@@ -6883,7 +6887,7 @@ struct RendererVulkan::Impl {
+       bool sourceAlphaSelectsStp = false,
+       std::optional<uint32_t> fragmentSpecialization = std::nullopt,
+       bool colorWrites = true, bool usesSidecarVertex = false,
+-      bool storageInterlock = false) {
++      bool storageInterlock = false, bool surfaceWrites = true) {
+     VkShaderModule vertex = VK_NULL_HANDLE;
+     VkShaderModule fragment = VK_NULL_HANDLE;
+     try {
+@@ -7000,8 +7004,10 @@ struct RendererVulkan::Impl {
+           VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+           VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+       blendAttachments[0].colorWriteMask = colorWrites ? writeMask : 0u;
+-      blendAttachments[1].colorWriteMask = colorWrites ? writeMask : 0u;
+-      blendAttachments[2].colorWriteMask = colorWrites ? writeMask : 0u;
++      blendAttachments[1].colorWriteMask =
++          colorWrites && surfaceWrites ? writeMask : 0u;
++      blendAttachments[2].colorWriteMask =
++          colorWrites && surfaceWrites ? writeMask : 0u;
+       if (storageInterlock) {
+         if (fixedFunctionAbr.has_value() || !crash3SemiInterlockEnabled ||
+             resources.crash3SemiInterlockRenderPass == VK_NULL_HANDLE) {
+@@ -7209,6 +7215,13 @@ struct RendererVulkan::Impl {
+           "replay_opaque_textured.frag.spv", true, VK_TRUE, VK_TRUE,
+           VK_COMPARE_OP_ALWAYS, candidate.opaqueTexturedPainterWritePipeline,
+           "vkCreateGraphicsPipelines(replay opaque textured painter write)");
++      if (games::mgs::active() && crash3IndependentBlendEnabled)
++        createReplayGeometryPipeline(
++            candidate, "replay_precise.vert.spv",
++            "replay_opaque_textured.frag.spv", true, VK_TRUE, VK_FALSE,
++            VK_COMPARE_OP_LESS_OR_EQUAL, candidate.hdGlassPipeline,
++            "vkCreateGraphicsPipelines(MGS HD glass)", 0u, true, std::nullopt,
++            true, false, false, false);
+       if (candidate.crash3SemiFastPath) {
+         createReplayGeometryPipeline(
+             candidate, "replay_precise.vert.spv",
+@@ -26556,6 +26569,13 @@ struct RendererVulkan::Impl {
+           }
+         }
+ 
++        if (draw->hdGlass &&
++            replayGeometryResources.hdGlassPipeline != VK_NULL_HANDLE) {
++          for (PresentationTrianglePlan &plan : trianglePlans)
++            plan.pipeline = replayGeometryResources.hdGlassPipeline;
++          ps1::metrics::count("mgs.hd.glass_draws");
++        }
++
+         if (objectDepthGuideRequested && prepared.objectSupplementActive &&
+             !objectSupplementDrawn && (opaqueFastPath || crash3SemiFastPath) &&
+             draw->route == replay::PacketRoute::Projected3D &&
+diff --git a/engine/ps1Test/runtime/test_mgs_hd_model.cpp b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
+index b7c4a1c..157fb7e 100644
+--- a/engine/ps1Test/runtime/test_mgs_hd_model.cpp
++++ b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
+@@ -253,6 +253,42 @@ TEST(MgsHdModel, OneSidedBodiesHideTheFacesTurnedAway) {
+   EXPECT_EQ(drawn(true, false) + drawn(true, true), 1u) << "only one of its two sides";
+ }
+ 
++TEST(MgsHdModel, GlassAndHairAreToldApart) {
++  auto cache = realCache();
++  if (cache.bytes().empty())
++    GTEST_SKIP() << "needs the local asset cache";
++  mgs::SceneSnapshot scene;
++  scene.view = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 100, 1};
++  mgs::SceneInstance instance;
++  instance.models.resize(2);
++  for (auto &m : instance.models)
++    m.presentationWorld = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
++  instance.asset = 0;
++  const auto drawn = [&](uint32_t flags) {
++    auto file = body(0);
++    std::memcpy(file.data() + 32 + 2 * 12 + 3 * 28 + 16 + 12, &flags, 4);
++    EXPECT_TRUE(load(file, cache));
++    return mgs::poseHdModel(scene, instance);
++  };
++  using Look = mgs::HdDraw::Look;
++  auto parts = drawn(0);
++  ASSERT_EQ(parts.size(), 1u);
++  EXPECT_EQ(parts[0].look, Look::Solid);
++  EXPECT_FALSE(parts[0].single);
++  EXPECT_FALSE(mgs::hdModelIsGlass(0));
++  parts = drawn(8 | 32);
++  ASSERT_EQ(parts.size(), 1u);
++  EXPECT_EQ(parts[0].look, Look::Glass);
++  EXPECT_TRUE(parts[0].single);
++  EXPECT_TRUE(mgs::hdModelIsGlass(0));
++  parts = drawn(16);
++  ASSERT_EQ(parts.size(), 2u) << "the solid hair first, then its soft edges";
++  EXPECT_EQ(parts[0].look, Look::HairCore);
++  EXPECT_EQ(parts[1].look, Look::Glass);
++  EXPECT_EQ(parts[0].batch, parts[1].batch) << "the same corners, stored once";
++  EXPECT_FALSE(mgs::hdModelIsGlass(0)) << "hair does not make a pane";
++}
++
+ TEST(MgsHdModel, StaysOutWhenTheDeviceCannotHoldIt) {
+   auto cache = realCache();
+   if (cache.bytes().empty())

@@ -52,6 +52,11 @@ for first, joint in ((7, 16), (11, 12)):  # hind legs
                  for i in range(4)})
 
 
+# The frame around the helicopter's glass and its wipers: only the film model has them apart from the seats.
+CANOPY_FRAME = ('demo02a', 0x0A74882E, dict(drop=lambda m: m not in (25, 37, 38, 39, 40), parts={},
+                                            only=lambda c: (np.abs(c[:, 0]) < 700) & (c[:, 2] > 3700)))
+
+
 def jeep_post(V):
     """The post of the machine gun stands a little further forward in the original, and the gun with it."""
     k = (np.abs(V[:, 0]) < 60) & (V[:, 1] > 580) & (V[:, 2] > -1080) & (V[:, 2] < -920)
@@ -76,10 +81,10 @@ MACHINES = {
     'tank': M((7301,), [('area08a', 0x0A3750D1)], 'move', scale=.918, shift=(0, 341, 0), parts=TANK),
     'parked tank': M((3041,), [('area08a', 0x0A3750D1)], 'move', scale=(.918, .918, .865), shift=(0, -1549, -5385), part=1,
                      drop=lambda m: m < 4),  # the hull belongs to the room
-    'helicopter': M((710,), [('area19a', 0x0A747828)], 'move', scale=1, shift=(0, -250, 0), parts=HIND, part=0, first=True,
-        drop=lambda m: m in (16, 29)),
-    'helicopter fight': M((10640,), [('area19a', 0x0A747828)], 'move', scale=1, shift=(0, -250, 0), parts=HIND, part=0, first=True,
-        drop=lambda m: m in (16, 29)),
+    'helicopter': M((710,), [('area19a', 0x0A747828, dict(drop=lambda m: m in (16, 29))), CANOPY_FRAME], 'move', scale=1, shift=(0, -250, 0),
+        parts=HIND, part=0, first=True),
+    'helicopter fight': M((10640,), [('area19a', 0x0A747828, dict(drop=lambda m: m in (16, 29))), CANOPY_FRAME], 'move', scale=1, shift=(0, -250, 0),
+        parts=HIND, part=0, first=True),
     'rex': M((14488,), [('area25a', 0x0AA155F8)], 'boxes',
              parts={12: 0, 1: 1, 2: 2, 4: 3, 5: 4, 6: 5, 7: 5, 8: 6, 9: 7, 10: 7, 11: 8, 13: 9, 14: 9}),
     'rex left leg': M((14489,), [('area25a', 0x0AA155F8)], 'boxes', parts=LEG),
@@ -146,6 +151,8 @@ MACHINES = {
     'baker sitting': M((6948,), [('area06c', 0x0ACB21D1)], 'yaw', scale=1.02, turn=45, still=True),
     # Found through the cast lists of the films (see film_cast.py).
     'dock lift': M((381,), [('demo01a', 0x0A64CE19)], 'move', scale=1, shift=(0, -250, 0), part=1),
+    'canopy': M((713, 10643), [('demo02a', 0x0A74882E)], 'move', scale=1, shift=(0, -250, 0), part=0, drop=lambda m: m != 42, tint=(1.7, 1.4, 1.3)),
+    'windshield': M((19338, 19339), [('2:demo51b', 0x0A513AA6)], 'move', scale=.94, shift=(0, 0, 324), part=0, drop=lambda m: m != 13),
     'nose wheels': M((714,), [('demo02a', 0x0A74882E)], 'move', scale=(1.1, 1.15, 1.1), shift=(0, 3823, -4588), part=0,
                      drop=lambda m: m not in (18, 19, 36)),
     'left wheel': M((716,), [('demo02a', 0x0A74882E)], 'move', scale=.83, shift=(-877, 2533, 763), part=0, drop=lambda m: m != 8),
@@ -358,6 +365,9 @@ def build(name, cache, disc, picture, pack):
         for t, v in tts_model.textures(files[group][0x13000000 | model.archive]).items():
             images.setdefault(t, v)
         V, N, UV, B, F, T = gather(model, m.get('drop'), m.get('without', ()))
+        if 'only' in m:
+            here = m['only'](V[F].mean(1))
+            F, T = F[here], [a for a, k in zip(T, here) if k]
         if 'inside' in m:  # without the outer skin: everything that faces away from the long axis, far from it
             (x, y), far = m['inside']
             t = V[F]

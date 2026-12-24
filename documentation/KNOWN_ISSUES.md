@@ -38,8 +38,13 @@
 - **Animals and machines seen in the game:** wolves, raven, tank (film, hangar), helicopter (film), REX (fight start),
   submarine and pod, Raven's gun, Johnny, Baker sitting. Not seen in the game: mouse, gun camera, the dead DARPA chief,
   the helicopter fight itself, damage states of machines.
-- Still original: the helicopter's glass and the snowmobile's windshield (HD bodies cannot be see-through), the submarine's
+- Still original: the submarine's
   bow in the launch shot, flashing lights, the white raven (a see-through effect), vase, optical disc, small box in `s03b`.
+- **Glass seen in the game:** canopy, snowmobile, broken jeep windscreen, diving goggles. Drawn there but not seen up close: visors of
+  the gas soldiers, Mantis's lenses, the jeep's whole windscreen; tower soldiers only as models. Glass does not mirror its surroundings.
+- Meryl's hair stays brown and off her forehead as in Twin Snakes; the original's is red with a fringe.
+- Once in 22 runs Meryl's ending film stood still at the snowmobile (test start by stage jump, busy PC). Not seen again; cause unknown.
+- On an overloaded PC the program can take over 2 seconds to stop and then ends with code 45, older versions too.
 - **Found through the films, seen in the game:** inside of the pod, dock lift, overturned jeep, Liquid's reaching hand,
   Meryl's bandana, helicopter with its pilot (from afar). Only drawn beside the original: parked jeep, hands with cards, cards,
   empty uniform, burst drums, tracks, open cockpit, dome, mask, suit on the floor, ration, handkerchief, stealth device.
@@ -48,7 +53,7 @@
   through from the radio call the film is right. Not tried with a player's own save state made there.
 - **From disc 2, seen in the game** (jumps to `s19b` and `ending`): jeep, wheels, machine gun, drums, snowmobile, both deer.
   Only drawn beside the original: the snowmobile of Otacon's ending, crane and hook, barrels of Raven's gun, Liquid at the controls.
-- The HD jeep has no radio boxes at the back; its shadow is a solid dark shape, as HD bodies cannot be see-through.
+- The HD jeep has no radio boxes at the back; its shadow is a solid dark shape.
 - Still original on purpose: rooms, doors, beams, containers; item boxes and cardboard boxes (their colours and labels
   tell what is inside); identity cards and pictures (flat); REX standing in the hangar (it is part of the room).
 - **Objects seen in the game:** Meryl lying, bomb, parked tanks, bust, chairs. Loaded without trouble but not seen up close:

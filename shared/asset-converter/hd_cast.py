@@ -4,11 +4,11 @@
 
 Needs numpy (and Pillow for previews); run it in WSL. The output holds game data: keep it on the owner's machines.
 
-File (little-endian): 'MGSHD004', u32 bodies, then per body: u32 n, u32[n] original assets, u64 the original's parts which
+File (little-endian): 'MGSHD005', u32 bodies, then per body: u32 n, u32[n] original assets, u64 the original's parts which
 it replaces (0: all; the others stay), u32 length, and a body:
 'MGSHD001', u32 first asset, parts, vertices, triangles, textures, byte length; parts x f32[3] rest joint; vertices x
 (i16[3] position x steps, i16 steps per unit (0: 16), f32[2] uv, i8[4] inward normal, u8[4] parts, u8[4] weights adding up to 255); triangles x
-(u32[3] vertex, u32 texture); textures x (u32 width, height, byte offset, flags: 1 cut-out, 2 draw the body first, 4 one-sided); RGBA8 pixels.
+(u32[3] vertex, u32 texture); textures x (u32 width, height, byte offset, flags: 1 cut-out, 2 draw the body first, 4 one-sided, 8 glass, 16 hair, 32 does not repeat); RGBA8 pixels.
 """
 import json
 import os
@@ -43,7 +43,11 @@ SNAKE_SUITS = (0x92B726, 0xB5766E)
 SUIT_GAIN = (1.08, 1.0, 1.12)  # measured: the original suit is bluer; skin stays as it is
 HAIR_CAP, HAIR_STRANDS, HAIR_LIFT, HAIR_SOFTNESS = 0xDC1E74, 0xE01E74, 1.6, 0.6
 SNAKE_HAIR = (0xDE1E74, 0xE01E74, 0x5B42B1)
-GLASS, GLASS_GAIN = 0x0D4B57, 0.5  # goggles: half see-through over a dark face in the game
+# Textures whose alpha is glass: the game mixes them with what is behind.
+# How much of it is kept: under 1 it is clearer than in Twin Snakes.
+SEE_THROUGH = {0x0D4B57: .75,  # diving goggles: the eyes show better
+               0xE5B2C0: 1, 0x2E7E5B: 1, 0x7D4616: 1,  # visors of the gas and tower soldiers, lenses of Mantis's mask
+               0x309FB3: .9, 0x2968B8: 1, 0x4191A7: 1, 0x991BE0: 1}  # helicopter, snowmobile, jeep, broken windshield
 FINNED, BOOTED = 369, 370  # Twin Snakes has no swim fins: the original's own are kept
 
 
@@ -383,23 +387,49 @@ class Fit:
         return out
 
 
+class Pane(np.ndarray):
+    """A picture which is glass."""
+
+
+class Hair(np.ndarray):
+    """A picture with soft edges: hair, lashes."""
+
+
+# Meryl's face is paler and colder than her own arms, and than the original: it gets the colour of the arms.
+PALE, ARM = (0x86B350, 0xA12C81), np.array([202., 158, 131])
+
+
+def tanned(rgb):
+    light = rgb @ (.3, .59, .11)
+    skin = np.clip((light - 95) / 40, 0, 1) * np.clip((rgb[..., 0] - rgb[..., 2] - 12) / 15, 0, 1)
+    warm = np.minimum(light[..., None] * .95, 178) * ARM / (ARM @ (.3, .59, .11))
+    return rgb + (warm - rgb) * (.7 * skin)[..., None]
+
+
 def picture(name, images):
     texture, transparent = name
     w, h, rgba, fmt = images[texture]
     a = np.frombuffer(rgba, np.uint8).reshape(h, w, 4).copy()
+    if transparent and texture in SEE_THROUGH:
+        a[..., 3] = np.round(a[..., 3] * SEE_THROUGH[texture])
+        return a.view(Pane)
     rgb = a[..., :3].astype(float)
     if texture in SNAKE_SUITS:
         grey = np.clip(1 - (rgb[..., 0] - rgb[..., 2]) / 12, 0, 1)[..., None]
         rgb *= 1 + (np.array(SUIT_GAIN) - 1) * grey
-    if texture == GLASS:
-        rgb *= GLASS_GAIN
+    if texture in PALE:
+        rgb = tanned(rgb)
     if texture == HAIR_CAP:
         rgb *= HAIR_LIFT
+    soft = transparent and ((a[..., 3] > 25) & (a[..., 3] < 230)).mean() > .01
+    if soft and texture not in SNAKE_HAIR:
+        a[..., :3] = np.clip(np.round(rgb), 0, 255)
+        return a.view(Hair)
     if texture in SNAKE_HAIR:  # the game blends these over the dark cap; solid, they need its colour mixed in
         cap = np.frombuffer(images[HAIR_CAP][2], np.uint8).reshape(-1, 4)[:, :3].mean(0) * HAIR_LIFT if HAIR_CAP in images else 20
         cover = np.clip(a[..., 3:4] / 255.0, 0, 1) * (HAIR_SOFTNESS if texture == HAIR_STRANDS else 1)
         rgb = rgb * cover + cap * (1 - cover)
-    if not transparent or texture == GLASS:
+    if not transparent:
         a[..., 3] = 255
     elif texture not in SNAKE_HAIR and max(a.shape[:2]) > 100:  # soft edges of hair fade to its own darker tone
         solid = rgb[a[..., 3] >= 128]
@@ -426,8 +456,12 @@ def pack(asset, joints, V, N, UV, P, F, T, pictures, first=False, one_sided=Fals
                             *order[i], *weight[i])
     body += b''.join(struct.pack('<4I', *f, t) for f, t in zip(F, T))
     pixels = b''
-    for a in pictures:
-        body += struct.pack('<4I', a.shape[1], a.shape[0], len(pixels), int(a[..., 3].min() < 100) + 2 * first + 4 * one_sided)
+    ends = [True] * len(pictures)  # pictures which no triangle repeats: at their border the opposite one must not shine in
+    for f, t in zip(F, T):
+        u = UV[list(f)]
+        ends[t] = ends[t] and u.min() > -.002 and u.max() < 1.002
+    for a, single in zip(pictures, ends):
+        body += struct.pack('<4I', a.shape[1], a.shape[0], len(pixels), int(a[..., 3].min() < 100) + 2 * first + 4 * one_sided + 8 * isinstance(a, Pane) + 16 * isinstance(a, Hair) + 32 * bool(single))
         pixels += a.tobytes()
     body += pixels
     return struct.pack('<8s6I', b'MGSHD001', asset, len(joints), len(V), len(F), len(pictures), len(body)) + body
@@ -683,7 +717,7 @@ def main():
     missing = [n for n in ALL if not (parts / f'{n}.bin').exists()]
     if failed or missing:
         raise SystemExit(f'not written; failed: {failed}, missing: {missing}')
-    out = struct.pack('<8sI', b'MGSHD004', len(ALL)) + b''.join((parts / f'{n}.bin').read_bytes() for n in ALL)
+    out = struct.pack('<8sI', b'MGSHD005', len(ALL)) + b''.join((parts / f'{n}.bin').read_bytes() for n in ALL)
     Path(sys.argv[4]).write_bytes(out)
     print(f'{len(ALL)} bodies, {len(out) / 1e6:.1f} MB')
 

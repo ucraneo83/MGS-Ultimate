@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 2026-12-24 - See-through glass, soft hair and lashes, Meryl's face (Windows candidate 11, Steam Deck candidate 10)
+- HD models can be see-through. New: the helicopter's canopy with frame and wipers, the snowmobile's windshield, the jeep's
+  windscreen (whole and shattered), Snake's diving goggles (his eyes show), visors of the gas and tower soldiers, lenses of Mantis's mask.
+- Hair ends and eyelashes are soft for everybody. Before, everything under half strength was cut off, and lashes broke into black dots.
+- **Meryl's face (reported by the owner):** those dots around her eyes are gone, and the skin of her face, paler and colder than her
+  own arms, now has their colour.
+- Fixed on every model: at the border of a picture the opposite border no longer shines in (dotted lines along seams).
+- Program (`0010`): glass has a pipeline of its own: tested against the depth of the scene, mixed by the picture's alpha, no depth
+  written; hair is drawn twice, first what is solid, then its edges. File mark `MGSHD005`: **replace program and file together.**
+- 186 bodies; two full builds were not compared this time. All 1,402 unit tests pass (one is new). Speed 100% at the dock, in the pod
+  and at the jeep, two runs each, against the previous file. SHA-256 25c51531...; 148.9 MB.
+
 ## 2026-12-24 - The models I had called missing, found through the films (Windows candidate 10, Steam Deck candidate 9)
 - 36 more HD models (184 in all). The note of this morning that neither disc had a match for most of them was **wrong**: the search
   went by shape. The new `film_cast.py` reads which models every film in `demo.dat` puts on stage.
