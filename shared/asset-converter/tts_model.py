@@ -5,7 +5,7 @@ All numbers are big-endian. Positions are in the model's rest pose. Triangles co
   0x04 bones, 0x08 meshes, 0x0C texture archive id, 0x40 u16 counts (?, positions, normals, uvs),
   0x4C offsets (bone blends, positions, normals, uvs) and 0x5C the base every offset is relative to.
   0x60 bones x 0x40: u32 0, s32 parent, f32[3] local, f32[3] world, f32[4] box low, f32[4] box high.
-  base+0x14 meshes x 0x48: f32[3] at 0x20 local and 0x2C world, u16 groups, u16 bone, ..., u32 groups offset.
+  base + u32 at base+0x10 (0x14, more in rooms): meshes (u16 at 0x3E) x 0x48: f32[3] at 0x20 local and 0x2C world, u16 groups, u16 bone, ..., u32 groups offset.
   group x 0x24: u32 flags, u32 texture ids (relief, colour, gloss), u16 strips, u16 positions, u32 node table (u16 uv index each), 0, 3, u32 strips.
   strip x 0x20: u32 position, node, normal, tangent, tangent, palette and palette-index lists, u16 corners, u16 palette size.
   A bone blend is 8 bytes: u8[4] weights, u8[4] bones (bone 255: unused); used weights add up to 128.
@@ -30,8 +30,9 @@ class Model:
         N = [at(base + nrm + i * 3, '3b') for i in range(nnrm)]
         T = [at(base + uv + i * 4, '2h') for i in range(nuv)]
         self.groups = []
+        table_at, meshes = at(base + 0x10, 'I')[0], at(0x3E, 'H')[0]  # rooms have a list of nodes before the meshes
         for m in range(meshes):
-            o = base + 0x14 + m * 0x48
+            o = base + table_at + m * 0x48
             groups, bone = at(o + 0x38, 'Hh')
             table = at(o + 0x44, 'I')[0] + base
             for g in range(groups):
@@ -59,7 +60,7 @@ class Model:
                             seen[key] = len(corners)
                             corners.append({'p': P[pi[k]],
                                             'n': tuple(a / 127 for a in N[ni[k]]) if ni else None,
-                                            'uv': tuple(a / 4096 for a in T[at(base + nodetable + ti[k] * 2, 'H')[0]]),
+                                            'uv': tuple(a / 4096 for a in T[at(base + nodetable + ti[k] * 2, 'H')[0]]) if T else (0, 0),
                                             'w': [(b, w / 128) for b, w in used]})
                         ids.append(seen[key])
                     for k in range(n - 2):

@@ -59,6 +59,10 @@ def jeep_post(V):
     V[k & (V[:, 1] > 1300), 1] += 72  # and higher: up to the mount
 
 
+WRECK_A, WRECK_B = (0, 1, 2, 3, 4, 5, 6, 7, 8, 36), (9, 10, 11, 12, 13, 14, 37)
+PARKED = (0, 1, 2, 3, 4, 5, 6, 7, 8, 32)
+
+
 def M(assets, pieces, way, **how):
     return dict(assets=assets, pieces=pieces, way=way, **how)
 
@@ -140,6 +144,43 @@ MACHINES = {
     'liquid at the controls': M((14492,), [('area25a', 0x0AB98D6F)], 'move', scale=1, shift=(0, -700, 581), floor=-950, part=0,
                                 without=(0x6A6E03,), head=1),
     'baker sitting': M((6948,), [('area06c', 0x0ACB21D1)], 'yaw', scale=1.02, turn=45, still=True),
+    # Found through the cast lists of the films (see film_cast.py).
+    'dock lift': M((381,), [('demo01a', 0x0A64CE19)], 'move', scale=1, shift=(0, -250, 0), part=1),
+    'nose wheels': M((714,), [('demo02a', 0x0A74882E)], 'move', scale=(1.1, 1.15, 1.1), shift=(0, 3823, -4588), part=0,
+                     drop=lambda m: m not in (18, 19, 36)),
+    'left wheel': M((716,), [('demo02a', 0x0A74882E)], 'move', scale=.83, shift=(-877, 2533, 763), part=0, drop=lambda m: m != 8),
+    'right wheel': M((717,), [('demo02a', 0x0A74882E)], 'move', scale=.83, shift=(877, 2533, 763), part=0, drop=lambda m: m != 9),
+    'tracks left': M((7305, 7307, 7308), [('demo08a', 0x0ACBB217), ('demo08a', 0x0AF3B537)], 'move', scale=(.918, 1, .9), shift=(0, 500, -120), part=0),
+    'tracks right': M((7306, 7309, 7310), [('demo08a', 0x0A1B4D79), ('demo08a', 0x0A1C8D92)], 'move', scale=(.918, 1, .9), shift=(0, 500, -120), part=0),
+    'open cockpit': M((1547,), [('2:demo24b', 0x0ABFCB50, dict(scale=(1, .906, .847), shift=(0, -777, -23))),
+                                ('2:demo24a', 0x0A2CB6E6, dict(scale=(1.274, 1.154, 1.079), shift=(0, 572, -2588)))], 'move', part=2),
+    'suit on the floor': M((1956,), [('2:demo26a', 0x0A2F15DC)], 'yaw'),
+    'mask': M((969,), [('2:demo05b', 0x0A0CC58A)], 'yaw', scale=1.15),
+    'level card': M((4540,), [('demo05a', 0x0A2B1AFF)], 'move', scale=(1.33, 1.16, 1), shift=(0, 32.5, 0), part=0),
+    'gold card': M((8447, 14127), [('demo10a', 0x0A57941E)], 'move', scale=(1.33, 1.16, 1), shift=(0, 32.5, 0), part=0),
+    'blue card': M((8448, 14126), [('demo10a', 0x0A579407)], 'move', scale=(1.33, 1.16, 1), shift=(0, 32.5, 0), part=0),
+    'gold card shown': M((14124,), [('demo10a', 0x0A57941E)], 'move', scale=(1.33, 1.16, 1), shift=(0, 32.5, 0), part=0, like=(8447, (0,))),
+    'ration': M((5308,), [('demo16d', 0x0AA602F4)], 'yaw', scale=1.3),
+    'handkerchief': M((5309,), [('demo16d', 0x0A596E3E)], 'yaw', scale=1.1),
+    'dome': M((14499,), [('2:demo25a', 0x0A85F970)], 'move', scale=(.94, .94, .65), shift=(-642, 46, 1023), part=0, keep_pictures=(34029,)),
+    'dome shot off': M((14503,), [('2:demo25a', 0x0A85F970)], 'move', scale=(.87, .87, .5), shift=(-546, 41, 1430), part=0),
+    'tank drum': M((7311,), [('demo08a', 0x0A268B6E)], 'boxes', part=0),
+    'burst drum': M((15118, 15119), [('2:area27b', 0x0A0765DB)], 'move', scale=(1.95, 2.5, 1.95), shift=(0, 240, 0), part=0, torn=(330, 45)),
+    'stealth device': M((19337,), [('2:demo51b', 0x0A4CD786)], 'free', turn=180),
+    'bandana': M((19336,), [('r_sna', 0x0A265239, dict(strand=(0, 1, 2, 3), lay=33)), ('r_sna', 0x0A26523A, dict(strand=(0, 4, 5, 6), lay=-31))],
+                 'move', scale=.98, shift=(0, 0, 0), part=0, keep=(0,)),
+    'pod open': M((19144,), [('demo50a', 0x0A98ACE3)], 'move', scale=(.527, .527, .635), shift=(1932.8, -565.7, 2116), part=7, gain=1.9, inside=((-3667.5, 1073.5), 480),
+                  drop=lambda m: m == 3),
+    'pod opening': M((19145,), [('demo50a', 0x0A98ACE3)], 'move', scale=(.527, .527, .635), shift=(1932.8, -565.7, 2116), part=6, gain=1.9, inside=((-3667.5, 1073.5), 480),
+                  drop=lambda m: m == 3),
+    'pod lid': M((19164,), [('demo50a', 0x0ADD9672)], 'move', scale=(.527, .527, .635), shift=(1932.8, -565.7, 2116), part=0, gain=1.9),
+    'pod lid far': M((19165,), [('demo50a', 0x0ADD9672)], 'move', scale=(.527, .527, .635), shift=(1932.8, -565.7, 2116), part=0, gain=1.9),
+    # The jeeps after the chase are part of the room, which keeps the rest of its own.
+    'jeep wrecks': M((15656,), [('2:demo51a', 0x0A13D0D2, dict(like=(15112, WRECK_A))),
+                                ('2:demo51a', 0x0A13D0D2, dict(like=(15112, WRECK_B), drop=lambda m: m in (5, 12)))],
+                     'move', scale=.83, shift=(0, 387, -110), part=0, tint=(2.5, 2.4, 2.0), partial=WRECK_A + WRECK_B),
+    'jeep parked': M((15111,), [('2:demo51a', 0x0A13D0D2, dict(like=(15112, PARKED)))], 'move', scale=.83, shift=(0, 387, -110),
+                     part=0, tint=(1.5, 1.45, 1.27), partial=PARKED),
 }
 
 
@@ -236,6 +277,65 @@ def turns(upright):
     return out + [turn(.8) @ R for R in out]
 
 
+def same(cache, one, other, parts):
+    """Rotation and shift from one original to the copy of it inside another: the same faces with the same pictures."""
+    key = lambda uv, t: (t, tuple(np.round(np.ravel(uv), 4).tolist()))
+    faces = {}
+    for q, uv, _, t in cache.model(one)[1]:
+        faces.setdefault(key(uv, t), []).append(q)
+    pairs = [(np.array(faces[key(uv, t)], float), np.array(q, float)) for q, uv, p, t in cache.model(other)[1]
+             if p in parts and key(uv, t) in faces]
+    if len(pairs) < 3:
+        raise ValueError(f'{other} holds no copy of {one}: {len(pairs)} faces')
+
+    def rigid(x, y):
+        u, _, v = np.linalg.svd((x - x.mean(0)).T @ (y - y.mean(0)))
+        R = v.T @ np.diag([1, 1, np.sign(np.linalg.det(v.T @ u.T))]) @ u.T
+        return R, y.mean(0) - R @ x.mean(0)
+
+    def matched(R, t):  # a picture can be used twice, as on both sides of a card: take the closer face
+        a, b = [], []
+        for options, q in pairs:
+            a.append(options[np.linalg.norm(options @ R.T + t - q, axis=2).sum(1).argmin()])
+            b.append(q)
+        a, b = np.concatenate(a), np.concatenate(b)
+        return a, b, np.linalg.norm(a @ R.T + t - b, axis=1)
+
+    best = min((rigid(x, y) for options, y in sorted(pairs, key=lambda k: -np.ptp(k[1], axis=0).sum())[:8] for x in options),
+               key=lambda m: np.median(matched(*m)[2]))
+    for _ in range(4):
+        a, b, far = matched(*best)
+        keep = far <= max(np.median(far) * 3, 4)
+        best = rigid(a[keep], b[keep])
+    (R, t), far = best, matched(*best)[2]
+    return R, t, np.median(far)
+
+
+def torn(V, N, UV, P, F, T, height, rough):
+    """Burst open: small triangles, those above a ragged line are gone, and the inside shows."""
+    tri = [(V[f], N[f], UV[f], P[f], t) for f, t in zip(np.array(F), T)]
+    for _ in range(4):
+        more = []
+        for v, n, u, p, t in tri:
+            half = [np.concatenate([x, (x + x[[1, 2, 0]]) / 2]) for x in (v, n, u, p)]
+            more += [tuple(x[list(k)] for x in half) + (t,) for k in ((0, 3, 5), (3, 1, 4), (5, 4, 2), (3, 4, 5))]
+        tri = more
+    g = lambda a: height + rough * (np.sin(3 * a) * .4 + np.sin(7 * a + 1) * .5 + np.sin(17 * a + 2) * .45 + np.sin(31 * a) * .3)
+    out = []
+    for v, n, u, p, t in tri:
+        top = g(np.arctan2(v[:, 0], v[:, 2]))
+        if abs(n[:, 1]).mean() > .8 and v[:, 1].mean() > 0 or (v[:, 1] >= top).all():
+            continue
+        v = v.copy()
+        v[:, 1] = np.minimum(v[:, 1], top)
+        out.append((v, n, u, p, t))
+    tri = out
+    inside = [(v[::-1] * (.985, 1, .985), -n[::-1], u[::-1], p[::-1], t) for v, n, u, p, t in tri]
+    tri += inside
+    V, N, UV, P = (np.concatenate([x[i] for x in tri]) for i in range(4))
+    return V, N, UV, P, np.arange(len(V)).reshape(-1, 3), [x[4] for x in tri]
+
+
 def build(name, cache, disc, picture, pack):
     m = MACHINES[name]
     joints, faces = cache.model(m['assets'][0])
@@ -251,12 +351,21 @@ def build(name, cache, disc, picture, pack):
     tris = lambda parts: np.array([t for q, _, p, _ in faces if parts is None or p in parts for t in ((q[0], q[1], q[2]), (q[0], q[2], q[3]))])
     out = [[], [], [], [], [], []]
     images, note, files = {}, [], {}
-    for i, (group, ident) in enumerate(m['pieces']):
+    for i, (group, ident, *own) in enumerate(m['pieces']):
+        whole, m = m, {**m, **(own[0] if own else {})}
         files = files if group in files else {group: disc.group(group)}
         model = tts_model.Model(files[group][ident])
         for t, v in tts_model.textures(files[group][0x13000000 | model.archive]).items():
             images.setdefault(t, v)
         V, N, UV, B, F, T = gather(model, m.get('drop'), m.get('without', ()))
+        if 'inside' in m:  # without the outer skin: everything that faces away from the long axis, far from it
+            (x, y), far = m['inside']
+            t = V[F]
+            n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+            d = t.mean(1)[:, :2] - (x, y)
+            size = np.linalg.norm(d, axis=1)
+            skin = ((n[:, :2] * d).sum(1) > .2 * np.linalg.norm(n, axis=1) * size) & (size > far)
+            F, T = F[~skin], [a for a, k in zip(T, skin) if not k]
         P = np.zeros((len(V), len(joints)))
         part = np.array([m.get('parts', {}).get(b[0], m.get('part', -1)) for b in B])
         if m.get('reverse'):
@@ -322,12 +431,33 @@ def build(name, cache, disc, picture, pack):
             P[np.arange(len(V)), np.maximum(part, 0)] = 1
             F_ok = [k for k, f in enumerate(F) if (part[f] >= 0).all()]
             F, T = F[F_ok], [T[k] for k in F_ok]
+        if 'like' in m:  # laid out like another original, of which this one holds a copy
+            R, t, far = same(cache, *m['like'][:1], m['assets'][0], m['like'][1])
+            V, N = V @ R.T + t, N @ R.T
+            P[:] = 0
+            P[:, m['like'][1][0]] = 1
+            note.append(f'copy {far:.0f}')
+        if 'lay' in m:  # Twin Snakes hangs it down from the knot, the original lays it backwards
+            top = V[:, 1].max()
+            V = np.stack([V[:, 1] - top, -80 + V[:, 0] - V[:, 0].mean(), m['lay'] + V[:, 2] - V[:, 2].mean()], 1)
+            N = np.stack([N[:, 1], N[:, 0], N[:, 2]], 1)
+            F = [f[::-1] for f in F]
+        if 'strand' in m:  # a ribbon along x: every corner between the two nearest joints of its half
+            P[:] = 0
+            along = joints[list(m['strand'])][:, 0]
+            for k, x in enumerate(V[:, 0]):
+                w = np.maximum(1 - np.abs(along - x) / 90, 0)
+                w = w / w.sum() if w.sum() > 0 else np.eye(len(along))[np.abs(along - x).argmin()]
+                P[k, list(m['strand'])] = w
+        if 'torn' in m:
+            V, N, UV, P, F, T = torn(V, N, UV, P, F, T, *m['torn'])
         N = N / np.maximum(np.linalg.norm(N, axis=1), 1e-6)[:, None]
         first = sum(len(x) for x in out[0])
         for o, x in zip(out[:4], (V, N, UV, P)):
             o.append(x)
         out[4] += [[first + k for k in f] for f in F]
         out[5] += T
+        m = whole
     V, N, UV, P = (np.concatenate(x) for x in out[:4])
     F, T = out[4], out[5]
     ids = sorted(set(T))
@@ -341,10 +471,10 @@ def build(name, cache, disc, picture, pack):
             if t != TYRE:
                 a[..., :3] = np.clip(a[..., :3] * np.array(m['tint']), 0, 255)
     T = [ids.index(t) for t in T]
-    if m.get('keep'):
+    if m.get('keep') or m.get('keep_pictures'):
         slots, more = {}, [[], [], [], []]
         for q, uv, p, t in faces:
-            if p not in m['keep']:
+            if p not in m.get('keep', ()) and t not in m.get('keep_pictures', ()):
                 continue
             if t not in slots:
                 slots[t] = len(pictures)
@@ -360,6 +490,6 @@ def build(name, cache, disc, picture, pack):
     used[np.array(F)] = True
     where = np.cumsum(used) - 1
     V, N, UV, P, F = V[used], N[used], UV[used], P[used], [[int(where[i]) for i in f] for f in F]
-    chunk = pack(m['assets'][0], joints, V, N, UV, P, F, T, pictures, m.get('first', False))
+    chunk = pack(m['assets'][0], joints, V, N, UV, P, F, T, pictures, m.get('first', False), 'inside' in m)
     print(f'{name:20} {m["assets"]}: {len(F)} triangles, {m["way"]} ' + ' '.join(note), flush=True)
     return chunk, (V[np.array(F)], UV[np.array(F)], N[np.array(F)], [pictures[t] for t in T], faces, m['assets'][0])

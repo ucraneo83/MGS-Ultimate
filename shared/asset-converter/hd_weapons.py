@@ -60,7 +60,7 @@ WEAPONS = {
 def worn_head(chunk, part=6):
     """The triangles which the game hides when Snake puts gear on: every one with a corner that follows the head."""
     count = struct.unpack_from('<I', chunk)[0]
-    b = chunk[4 * (count + 2):]
+    b = chunk[4 * (count + 4):]
     _, _, parts, nv, nt, nx, _ = struct.unpack_from('<8s6I', b)
     at = 32
     joints = np.frombuffer(b, '<f4', parts * 3, at).reshape(-1, 3)

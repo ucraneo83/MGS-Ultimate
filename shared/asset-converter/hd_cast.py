@@ -4,10 +4,11 @@
 
 Needs numpy (and Pillow for previews); run it in WSL. The output holds game data: keep it on the owner's machines.
 
-File (little-endian): 'MGSHD003', u32 bodies, then per body: u32 n, u32[n] original assets, u32 length, and a body:
+File (little-endian): 'MGSHD004', u32 bodies, then per body: u32 n, u32[n] original assets, u64 the original's parts which
+it replaces (0: all; the others stay), u32 length, and a body:
 'MGSHD001', u32 first asset, parts, vertices, triangles, textures, byte length; parts x f32[3] rest joint; vertices x
 (i16[3] position x steps, i16 steps per unit (0: 16), f32[2] uv, i8[4] inward normal, u8[4] parts, u8[4] weights adding up to 255); triangles x
-(u32[3] vertex, u32 texture); textures x (u32 width, height, byte offset, flags: 1 cut-out, 2 draw the body first); RGBA8 pixels.
+(u32[3] vertex, u32 texture); textures x (u32 width, height, byte offset, flags: 1 cut-out, 2 draw the body first, 4 one-sided); RGBA8 pixels.
 """
 import json
 import os
@@ -20,6 +21,7 @@ os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')  # several bodies are made at
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hd_limbs
 import hd_machines
 import hd_pose
 import hd_weapons
@@ -409,7 +411,7 @@ def picture(name, images):
     return a
 
 
-def pack(asset, joints, V, N, UV, P, F, T, pictures, first=False):
+def pack(asset, joints, V, N, UV, P, F, T, pictures, first=False, one_sided=False):
     """V in the original's rest pose, N outward, P weights per part, T picture index per triangle."""
     P = np.pad(P, ((0, 0), (0, max(0, 4 - P.shape[1]))))
     order = np.argsort(-P, 1)[:, :4]
@@ -425,7 +427,7 @@ def pack(asset, joints, V, N, UV, P, F, T, pictures, first=False):
     body += b''.join(struct.pack('<4I', *f, t) for f, t in zip(F, T))
     pixels = b''
     for a in pictures:
-        body += struct.pack('<4I', a.shape[1], a.shape[0], len(pixels), int(a[..., 3].min() < 100) + 2 * first)
+        body += struct.pack('<4I', a.shape[1], a.shape[0], len(pixels), int(a[..., 3].min() < 100) + 2 * first + 4 * one_sided)
         pixels += a.tobytes()
     body += pixels
     return struct.pack('<8s6I', b'MGSHD001', asset, len(joints), len(V), len(F), len(pictures), len(body)) + body
@@ -593,7 +595,7 @@ def build(name, cache, disc, groups):
     err = ' '.join(f'{n} {fit.before[n]:.0f}>{after[n]:.0f}' for n in GROUPS)
     print(f'{name:20} {assets}: {len(F)} triangles, scale {fit.scale:.2f}, distance {err}', flush=True)
     shown = (V[np.array(F)], UV[np.array(F)], N[np.array(F)], [pictures[t] for t in T], faces, assets[0])
-    return struct.pack(f'<{len(assets) + 2}I', len(assets), *assets, len(chunk)) + chunk, shown
+    return labelled(assets, chunk), shown
 
 
 def preview(name, shown, cache, folder):
@@ -624,8 +626,10 @@ def preview(name, shown, cache, folder):
     sheet.save(Path(folder) / f'{name.replace(" ", "_")}.png')
 
 
-def labelled(assets, chunk):
-    return struct.pack(f'<{len(assets) + 2}I', len(assets), *assets, len(chunk)) + chunk
+def labelled(assets, chunk, partial=()):
+    """partial: the parts of the original which this replaces; the others stay. None: everything."""
+    mask = sum(1 << p for p in partial)
+    return struct.pack(f'<{len(assets) + 4}I', len(assets), *assets, mask & 0xFFFFFFFF, mask >> 32, len(chunk)) + chunk
 
 
 def job(name):
@@ -636,13 +640,16 @@ def job(name):
         cache, disc = Cache(sys.argv[1], sys.argv[2]), tts_extract.Discs(*sys.argv[3].split('|'))
         if name in hd_machines.MACHINES:
             chunk, shown = hd_machines.build(name, cache, disc, picture, pack)
-            chunk = labelled(hd_machines.MACHINES[name]['assets'], chunk)
+            chunk = labelled(hd_machines.MACHINES[name]['assets'], chunk, hd_machines.MACHINES[name].get('partial', ()))
         elif name in hd_weapons.WEAPONS:
             chunk, shown = hd_weapons.build(name, cache, disc, picture, pack, lambda wearer: build(wearer, cache, disc, {})[0])
             chunk = labelled(hd_weapons.WEAPONS[name]['assets'], chunk)
         elif name in hd_pose.POSED:
             chunk, shown = hd_pose.build(name, cache, disc, sys.modules[__name__])
             chunk = labelled(hd_pose.POSED[name]['assets'], chunk)
+        elif name in hd_limbs.LIMBS:
+            chunk, shown = hd_limbs.build(name, cache, disc, sys.modules[__name__])
+            chunk = labelled(hd_limbs.LIMBS[name]['assets'], chunk)
         else:
             chunk, shown = build(name, cache, disc, {})
         if len(sys.argv) > 5:
@@ -651,7 +658,7 @@ def job(name):
     return chunk, log.getvalue()
 
 
-ALL = list(CAST) + list(hd_machines.MACHINES) + list(hd_weapons.WEAPONS) + list(hd_pose.POSED)
+ALL = list(CAST) + list(hd_machines.MACHINES) + list(hd_weapons.WEAPONS) + list(hd_pose.POSED) + list(hd_limbs.LIMBS)
 
 
 def main():
@@ -676,7 +683,7 @@ def main():
     missing = [n for n in ALL if not (parts / f'{n}.bin').exists()]
     if failed or missing:
         raise SystemExit(f'not written; failed: {failed}, missing: {missing}')
-    out = struct.pack('<8sI', b'MGSHD003', len(ALL)) + b''.join((parts / f'{n}.bin').read_bytes() for n in ALL)
+    out = struct.pack('<8sI', b'MGSHD004', len(ALL)) + b''.join((parts / f'{n}.bin').read_bytes() for n in ALL)
     Path(sys.argv[4]).write_bytes(out)
     print(f'{len(ALL)} bodies, {len(out) / 1e6:.1f} MB')
 

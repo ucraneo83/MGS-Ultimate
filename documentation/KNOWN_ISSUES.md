@@ -38,9 +38,14 @@
 - **Animals and machines seen in the game:** wolves, raven, tank (film, hangar), helicopter (film), REX (fight start),
   submarine and pod, Raven's gun, Johnny, Baker sitting. Not seen in the game: mouse, gun camera, the dead DARPA chief,
   the helicopter fight itself, damage states of machines.
-- Still original because neither Twin Snakes disc has a match: the helicopter's pilot and canopy, the pod while it opens,
-  first-person arms and hands with cards, the empty uniform, Liquid's reaching hand after the chase, burst drums, the
-  overturned jeep after the chase (it is part of the room).
+- Still original: the helicopter's glass and the snowmobile's windshield (HD bodies cannot be see-through), the submarine's
+  bow in the launch shot, flashing lights, the white raven (a see-through effect), vase, optical disc, small box in `s03b`.
+- **Found through the films, seen in the game:** inside of the pod, dock lift, overturned jeep, Liquid's reaching hand,
+  Meryl's bandana, helicopter with its pilot (from afar). Only drawn beside the original: parked jeep, hands with cards, cards,
+  empty uniform, burst drums, tracks, open cockpit, dome, mask, suit on the floor, ration, handkerchief, stealth device.
+- Twin Snakes has no burst drum: it is the HD drum, torn open by us. The pilot is Twin Snakes' armoured soldier, seated.
+- Test states saved without graphics in the middle of the first helicopter film show a white picture when loaded; played
+  through from the radio call the film is right. Not tried with a player's own save state made there.
 - **From disc 2, seen in the game** (jumps to `s19b` and `ending`): jeep, wheels, machine gun, drums, snowmobile, both deer.
   Only drawn beside the original: the snowmobile of Otacon's ending, crane and hook, barrels of Raven's gun, Liquid at the controls.
 - The HD jeep has no radio boxes at the back; its shadow is a solid dark shape, as HD bodies cannot be see-through.

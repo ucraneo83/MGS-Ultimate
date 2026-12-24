@@ -24,11 +24,12 @@ Reader: `shared/asset-converter/tts_model.py`. A descendant of KMD: one mesh per
 | Offset | Content |
 |---|---|
 | 0x04, 0x08 | number of bones, number of meshes |
+| 0x3E | u16 number of meshes in the table below; use this one (rooms have more meshes than nodes) |
 | 0x0C | id of the texture archive |
 | 0x40 | u16 counts: ?, positions, normals, texture coordinates |
 | 0x4C, 0x5C | offsets of bone blends, positions, normals, coordinates; and the base they are relative to |
 | 0x60 | bones, 0x40 bytes each: 0, parent, joint relative to parent, joint in the model, bounding box |
-| base+0x14 | meshes, 0x48 bytes each: draw groups at +0x38, bone at +0x3A, group table at +0x44 |
+| base + u32 at base+0x10 | (0x14, more in rooms, where a list of nodes comes first) meshes, 0x48 bytes each: draw groups at +0x38, bone at +0x3A, group table at +0x44 |
 
 - Group (0x24 bytes): flags; texture ids for **relief, colour, gloss**; strip count; node table; strip table.
 - Strip (0x20 bytes): lists of positions, nodes, normals, two tangents, bone-blend palette, palette index per corner.
@@ -58,4 +59,9 @@ owner's machines and is never committed or uploaded.
 Twin Snakes machines often have no bone list: each mesh then names its parent mesh, and vertices are already in place.
 
 ## Not decoded
-Twin Snakes motion (`MAR`) and cutscene (`demo.dat`) formats.
+Twin Snakes motion (`MAR`) and the movement records of its films.
+
+## Twin Snakes: films (`demo.dat`)
+Reader: `shared/asset-converter/film_cast.py`. Each film starts on a 0x800 border with a record of 16 bytes. Records are u32
+kind, u32 size. A record of kind 2 can hold a zlib stream (after u32 length and packed size): the setup, a list of entries (u32
+kind, u32 size). Entry 0x80000004 puts a model on stage; its id is the word at 0x1C. Both discs start with the same 31 films.

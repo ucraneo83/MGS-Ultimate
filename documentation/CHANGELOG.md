@@ -1,5 +1,25 @@
 # CHANGELOG
 
+## 2026-12-24 - The models I had called missing, found through the films (Windows candidate 10, Steam Deck candidate 9)
+- 36 more HD models (184 in all). The note of this morning that neither disc had a match for most of them was **wrong**: the search
+  went by shape. The new `film_cast.py` reads which models every film in `demo.dat` puts on stage.
+- New: the inside of the pod in the opening and its lids; the helicopter's pilot and wheels; the wrecked jeeps after the
+  chase and the parked one before it; Liquid's reaching hand (four stages); the hands of the DARPA chief and of Meryl with
+  their cards, and the cards; the empty uniform (two rooms); burst drums; the dock lift; the tank's tracks; REX's open
+  cockpit and its dome (whole, shot off); the peeled mask; Snake's suit on the floor; ration, handkerchief and drum;
+  Meryl's bandana and Otacon's stealth device in the endings.
+- New `hd_limbs.py`: bends hands finger by finger (the film bodies have 17 finger bones each) and lays out empty clothes.
+- Program (`0009`): an HD body can replace only some parts of an original (the jeeps are part of the room), and can be
+  one-sided (the film camera looks through the pod's near wall). File mark `MGSHD004`: **older programs refuse this file
+  and show the original models, so replace both together.**
+- The reader for Twin Snakes models now also reads rooms: 54 models could not be read before and were skipped silently.
+  Checked: all models of both discs load, and those which read before are unchanged (four half-read room pieces are now whole).
+- Taken out again: the submarine's bow; the launch shot is built around the original's torpedo tubes.
+- A graphics device which cannot hold the textures in one piece (fewer than 141 MB; seen only with the software driver of our
+  Linux check) now starts with the original models instead of not starting. Checked with the full file; HD itself ran there with fewer models.
+- Three new unit tests; all 1,401 pass. Speed is unchanged: 100% at the dock, in the pod and at the jeep, against the previous file.
+  SHA-256 of `characters.mgshd` b54f1037...; 148.8 MB.
+
 ## 2026-12-24 - Models from Twin Snakes disc 2, and wrong textures repaired (new `characters.mgshd`, same programs)
 - 13 more HD models (148 in all): the jeep, its wheels and machine gun, the fuel drums, the ending's snowmobile (three
   versions), stag and young deer, the crane and its hook in the blast furnace, the barrels of Raven's gun, and Liquid at REX's controls.

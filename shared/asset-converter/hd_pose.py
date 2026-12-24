@@ -11,6 +11,7 @@ import hd_machines
 BONES = (2, 11, 12, 4, 5, 6, 8, 9, 10, 13, 14, 15, 17, 18, 19)  # joints which may turn, parents first
 UP = {2: 0, 11: 2, 12: 11, 4: 2, 5: 4, 6: 5, 8: 2, 9: 8, 10: 9, 13: 0, 14: 13, 15: 14, 17: 0, 18: 17, 19: 18}
 MERGE = {0: 0, 1: 0, 2: 2, 3: 2, 7: 2, 16: 15, 20: 19}  # small bones follow a neighbour
+RIG = dict(bones=BONES, up=UP, merge=MERGE, root=0, far=90, limit=55)
 
 
 def turned(v):
@@ -22,24 +23,29 @@ def turned(v):
     return np.eye(3) + np.sin(a) * K + (1 - np.cos(a)) * K @ K
 
 
-def placed(J, root, at, turns, scale):
+def placed(J, root, at, turns, scale, rig=RIG):
     """Rotation and shift of every joint group."""
-    R, t = {0: root}, {0: at}
-    for b in BONES:
-        p = UP[b]
+    R, t = {rig['root']: root}, {rig['root']: at}
+    for b in rig['bones']:
+        p = rig['up'][b]
         t[b] = t[p] + R[p] @ (J[b] - J[p]) * scale
         R[b] = R[p] @ turns[b]
     return R, t
 
 
-def solve(V, W, F, bones, target, scale, start, root, at=None, rounds=70, stiff=.35):
+def solve(V, W, F, bones, target, scale, start, root, at=None, rounds=70, rig=RIG, joints=None):
     """V: corners standing; W: weight per body bone; target: triangles of the original. Gives the posed corners and rotations."""
-    J = np.array([b['world'] for b in bones[:21]], float)
-    J = J - J[0]
-    groups = (0,) + BONES
+    if joints is None:
+        J = np.array([b['world'] for b in bones[:21]], float)
+        J = J - J[0]
+    else:
+        J = joints
+    BONES, UP = rig['bones'], rig['up']
+    groups = (rig['root'],) + BONES
     G = np.zeros((len(V), len(groups)))
-    for b in range(21):
-        G[:, groups.index(MERGE.get(b, b))] += W[:, b]
+    for b in range(W.shape[1]):
+        if W[:, b].any():
+            G[:, groups.index(rig['merge'].get(b, b))] += W[:, b]
     rng = np.random.default_rng(3)
     tri = V[F]
     area = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1)
@@ -53,7 +59,7 @@ def solve(V, W, F, bones, target, scale, start, root, at=None, rounds=70, stiff=
     first = dict(turns)
 
     def pose(points, w, root, at, turns):
-        R, t = placed(J, root, at, turns, scale)
+        R, t = placed(J, root, at, turns, scale, rig)
         out = np.zeros_like(points)
         for i, g in enumerate(groups):
             out += w[:, i:i + 1] * ((points - J[g]) * scale @ R[g].T + t[g])
@@ -62,7 +68,7 @@ def solve(V, W, F, bones, target, scale, start, root, at=None, rounds=70, stiff=
     if at is None:
         at = np.zeros(3)
         at = T.mean(0) - pose(S, SG, root, at, turns)[0].mean(0)
-    below = {g: [i for i, h in enumerate(groups) if h == g or any(x == g for x in chain(h))] for g in groups}
+    below = {g: [i for i, h in enumerate(groups) if h == g or any(x == g for x in chain(h, UP))] for g in groups}
     best = None
     for k in range(rounds):
         P, R, t = pose(S, SG, root, at, turns)
@@ -76,7 +82,7 @@ def solve(V, W, F, bones, target, scale, start, root, at=None, rounds=70, stiff=
         w = np.concatenate([SG, SG[i2]])
         r = B - A
         d = np.linalg.norm(r, axis=1)
-        q = 1 / (1 + (d / 90) ** 2)  # far points count less: loose clothes, missing parts
+        q = 1 / (1 + (d / rig['far']) ** 2)  # far points count less: loose clothes, missing parts
         n = 3 + 3 * len(groups)
         H, g = np.zeros((n, n)), np.zeros(n)
         cols = [np.tile(np.eye(3)[:, None], (1, len(A), 1)).transpose(1, 2, 0)]
@@ -100,19 +106,39 @@ def solve(V, W, F, bones, target, scale, start, root, at=None, rounds=70, stiff=
             turns[b] = Rp.T @ turned(v) @ Rp @ turns[b]
             away = first[b].T @ turns[b]  # a light spring back to the start pose
             c = np.clip((np.trace(away) - 1) / 2, -1, 1)
-            if np.arccos(c) > np.radians(55):
+            if np.arccos(c) > np.radians(rig['limit']):
                 axis = np.array([away[2, 1] - away[1, 2], away[0, 2] - away[2, 0], away[1, 0] - away[0, 1]])
                 axis /= max(np.linalg.norm(axis), 1e-9)
-                turns[b] = first[b] @ turned(axis * np.radians(55))
+                turns[b] = first[b] @ turned(axis * np.radians(rig['limit']))
     score, root, at, turns = best
     out, R, _ = pose(V, G, root, at, turns)
     return out, sum(G[:, i][:, None, None] * R[g][None] for i, g in enumerate(groups)), score / 2
 
 
-def chain(g):
-    while g in UP:
-        g = UP[g]
+def chain(g, up=UP):
+    while g in up:
+        g = up[g]
         yield g
+
+
+def original_faces(cache, asset, parts, V, N, UV, F, T, pictures, only=None):
+    """Add the original faces of these parts."""
+    slots, more = {}, [[], [], []]
+    for q, uv, p, t in cache.model(asset)[1]:
+        if p not in parts or only and t not in only:
+            continue
+        if t not in slots:
+            slots[t] = len(pictures)
+            pictures.append(cache.image(asset, t).copy())
+        first = len(V) + len(more[0])
+        n = np.cross(np.subtract(q[2], q[0]), np.subtract(q[1], q[0]))
+        for c, u in zip(q, uv):
+            more[0].append(c); more[1].append(n); more[2].append(u)
+        F += [[first, first + 2, first + 1], [first, first + 3, first + 2]]
+        T += [slots[t]] * 2
+    if more[0]:
+        V, N, UV = (np.concatenate([a, np.array(b, float)]) for a, b in zip((V, N, UV), more))
+    return V, N, UV, F, T
 
 
 def rot(*steps):
@@ -130,6 +156,7 @@ SPREAD = {4: (0, 0, -45), 8: (0, 0, 45)}
 # `like`: the body of hd_cast.CAST; `skirt`: textures of the original coat which stay, instead of the HD legs;
 # `thing`: a Twin Snakes model laid onto the original faces with these textures
 POSED = {
+    'helicopter pilot': dict(assets=(712,), like='armoured soldier', start={**SEATED, 4: (-65, 0, 0), 8: (-65, 0, 0), 5: (-15, 0, 0), 9: (-15, 0, 0)}, root=rot(), target=(0,), keep=(1,)),
     'liquid in the helicopter': dict(assets=(711,), like='liquid coat', start=SEATED, root=rot(),
                                      skirt=(13871, 13874, 13876, 13877, 13519, 13520, 13521)),
     'wolf lying': dict(assets=(11292,), like='wolf dying', start=ON_THE_BACK, root=rot(('x', -90), ('y', 90)),
@@ -161,7 +188,7 @@ def build(name, cache, disc, cast):
         parts.add(model, p, B)
     V, N, UV, W, F = parts.arrays()
     skip = set(m.get('skirt', ())) | set(m['thing'][3] if 'thing' in m else ())
-    split = lambda some: np.array([t for q, _, _, x in faces if (x in skip) == some for t in ((q[0], q[2], q[1]), (q[0], q[3], q[2]))], float)
+    split = lambda some: np.array([t for q, _, part, x in faces if (x in skip) == some and part in m.get('target', (part,)) for t in ((q[0], q[2], q[1]), (q[0], q[3], q[2]))], float)
     V, R, distance = solve(V, W, F, bones, split(False), .93, m['start'], m['root'])
     N = np.einsum('ijk,ik->ij', R, N)
     ids = sorted(set(parts.T))
@@ -206,6 +233,7 @@ def build(name, cache, disc, cast):
         T += [len(pictures) + ids.index(x) for x in t]
         pictures += [cast.picture(x, look) for x in ids]
         V, N, UV = np.concatenate([V, s * v @ Q.T + at]), np.concatenate([N, n @ Q.T]), np.concatenate([UV, uv])
+    V, N, UV, F, T = original_faces(cache, asset, m.get('keep', ()), V, N, UV, F, T, pictures)
     used = np.zeros(len(V), bool)
     used[np.array(F)] = True
     where = np.cumsum(used) - 1
