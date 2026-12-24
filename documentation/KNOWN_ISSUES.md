@@ -35,9 +35,9 @@
 - Not checked: every weapon in HD hands, first-person view, ladders, ropes, a complete playthrough.
 - Colours and faces are those of Twin Snakes: the Ninja is greyer, the gas suits lighter.
 - When the Ninja fades in from stealth, the original body shows until the effect ends, then the HD body replaces it.
-- **Animals and machines seen in the game:** wolves, raven, tank (film, hangar), helicopter (film), REX (fight start),
+- **Animals and machines seen in the game:** wolves, raven, tank (film, hangar), helicopter (films, fight, crash), REX (fight start),
   submarine and pod, Raven's gun, Johnny, Baker sitting. Not seen in the game: mouse, gun camera, the dead DARPA chief,
-  the helicopter fight itself, damage states of machines.
+  damage states of the tank and REX.
 - Still original: the submarine's
   bow in the launch shot, flashing lights, the white raven (a see-through effect), vase, optical disc, small box in `s03b`.
 - **Glass seen in the game:** canopy, snowmobile, broken jeep windscreen, diving goggles. Drawn there but not seen up close: visors of
@@ -79,8 +79,12 @@
   Eyes and brows do not move yet. Seen in the game: Meryl and Snake in the ending and under the jeep, Raven before his fight.
 - **Flat layer in 4:3:** radar, life bar and item windows now stand further in from the edges. Not seen yet: pause menu, scope, camera,
   disc change, results, a video clip inside a film.
-- 24 more original models are packed several to a file (`s11a`, `s11c`: helicopter fight; `s14e`) and still have no HD body: they were overlooked
-  before. The program recognises them now.
+- The 24 original models packed several to a file in `s11a`, `s11c` and `s14e` are rooms, not parts of the helicopter as noted here before: 18 floors
+  of the communication tower's stairwell and 6 versions of the big lift platform. They stay original on purpose, like all rooms.
+- Helicopter fight: now and then one single frame is drawn as on the console, in coarse pixels, while the helicopter fires (1 or 2 in 700 vertical
+  blanks, seen in a run without HD models too). One surface has no exact position there. Not fixed.
+- HD pictures are shared by many small parts, so very thin parts can take on neighbouring colours from afar. Fixed for the rotor blades; no other
+  case is known.
 - See-through effects inside his own depth range (breath, smoke touching him) can be hidden behind the HD body.
 - Our copy of Twin Snakes disc 2 has a gap of 14,657,162 zero bytes from byte 864,303,432 (exactly two thirds of the file).
   It hits two music banks and the sound streams 0001, 0003 and 0004, not the models. Branch C needs a complete copy.

@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 2026-12-24 - Helicopter fight (new `characters.mgshd`, same programs)
+- The rotor blades no longer flash white in the distance. They are a strip 4 pixels wide in a picture shared with white parts, and the
+  smaller copies used from afar mixed both. They have a plain picture of their own now.
+- In the fight the cockpit was an empty hole: there the original has its glass painted on the hull. The HD hull now has dark panes in the
+  shape of Twin Snakes' glass. In the films the real glass with Liquid and the pilot behind it is unchanged.
+- Seen for the first time, next to the original at the same moments: the film before the fight, the flying helicopter with its gun, the missile attack,
+  the last hit and the crash. These were test starts (story value 185; the last hit was set in memory), not a played fight.
+- Corrected: the 24 packed originals noted as helicopter parts without HD body are rooms of the tower and the lift. All parts of the helicopter
+  had their HD bodies already.
+- SHA-256 d277a328...; still `MGSHD006`, works with Windows candidate 12 and Steam Deck candidate 11.
+
 ## 2026-12-24 - Talking faces, true proportions, cleaner opening (Windows candidate 12, Steam Deck candidate 11, patch 0011)
 **From the owner's play test of the opening:**
 - Logo, title and texts are no longer pulled wide. Menus, subtitles, radar and life bar keep their 4:3 shape on a wide screen.

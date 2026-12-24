@@ -56,6 +56,7 @@ for first, joint in ((7, 16), (11, 12)):  # hind legs
 # The frame around the helicopter's glass and its wipers: only the film model has them apart from the seats.
 CANOPY_FRAME = ('demo02a', 0x0A74882E, dict(drop=lambda m: m not in (25, 37, 38, 39, 40), parts={},
                                             only=lambda c: (np.abs(c[:, 0]) < 700) & (c[:, 2] > 3700)))
+CANOPY_GLASS = ('demo02a', 0x0A74882E, dict(drop=lambda m: m != 42, parts={}))
 
 
 def jeep_post(V):
@@ -91,9 +92,10 @@ MACHINES = {
     'parked tank': M((3041,), [('area08a', 0x0A3750D1)], 'move', scale=(.918, .918, .865), shift=(0, -1549, -5385), part=1,
                      drop=lambda m: m < 4),  # the hull belongs to the room
     'helicopter': M((710,), [('area19a', 0x0A747828, dict(drop=lambda m: m in (16, 29))), CANOPY_FRAME], 'move', scale=1, shift=(0, -250, 0),
-        parts=HIND, part=0, first=True),
-    'helicopter fight': M((10640,), [('area19a', 0x0A747828, dict(drop=lambda m: m in (16, 29))), CANOPY_FRAME], 'move', scale=1, shift=(0, -250, 0),
-        parts=HIND, part=0, first=True),
+        parts=HIND, part=0, first=True, blades=(1, 2)),
+    # In the fight nobody sits inside and the glass is painted on the hull: dark panes which hide the empty cockpit.
+    'helicopter fight': M((10640,), [('area19a', 0x0A747828, dict(drop=lambda m: m in (16, 29))), CANOPY_FRAME, CANOPY_GLASS], 'move', scale=1, shift=(0, -250, 0),
+        parts=HIND, part=0, first=True, blades=(1, 2), dark_glass=(27, 29, 33)),
     'rex': M((14488,), [('area25a', 0x0AA155F8)], 'boxes',
              parts={12: 0, 1: 1, 2: 2, 4: 3, 5: 4, 6: 5, 7: 5, 8: 6, 9: 7, 10: 7, 11: 8, 13: 9, 14: 9}),
     'rex left leg': M((14489,), [('area25a', 0x0AA155F8)], 'boxes', parts=LEG),
@@ -524,6 +526,12 @@ def build(name, cache, disc, picture, pack):
     F, T = out[4], out[5]
     ids = sorted(set(T))
     pictures = [picture(t, images) for t in ids]
+    if 'dark_glass' in m:
+        for i, a in enumerate(pictures):
+            if isinstance(a, hd_weapons.KINDS[8]):
+                clear = 1 - a[..., 3:].astype(float) / 255
+                rgb = a[..., :3].mean(-1, keepdims=True) * (1 - clear) + clear * np.array(m['dark_glass'])
+                pictures[i] = np.dstack([rgb, np.full(a.shape[:2], 255)]).astype(np.uint8).view(np.ndarray)
     if 'gain' in m:  # Twin Snakes has it dark blue, the original is steel grey
         for a in pictures:
             rgb = a[..., :3].astype(float)
@@ -533,6 +541,17 @@ def build(name, cache, disc, picture, pack):
             if t != TYRE:
                 a[..., :3] = np.clip(a[..., :3] * np.array(m['tint']), 0, 255)
     T = [ids.index(t) for t in T]
+    if 'blades' in m:
+        # A rotor blade is a strip 4 pixels wide in a picture with white next to it. From afar the smaller copies of
+        # that picture mix both and the blades flash white, so they get a plain picture of their own colour.
+        own = P.argmax(1)
+        long = [k for k, f in enumerate(F) if own[f[0]] in m['blades'] and np.ptp(V[f], 0).max() > 1000]
+        at = [(pictures[T[k]], UV[F[k]].mean(0) % 1) for k in long]
+        tone = np.median([a[int(v * len(a)), int(u * a.shape[1])] for a, (u, v) in at], 0).astype(np.uint8)
+        for k in long:
+            T[k] = len(pictures)
+        pictures.append(np.tile(tone, (4, 4, 1)))
+        note.append(f'{len(long)} blade triangles in {tone[:3].tolist()}')
     if m.get('keep') or m.get('keep_pictures'):
         slots, more = {}, [[], [], [], []]
         for q, uv, p, t in faces:

@@ -31,7 +31,7 @@ Next, each step useful alone: (2) blinking and small eye movements (the film hea
 (4) smooth in-between pictures in films (the switch exists, off by default); (5) breathing, finger poses, moving hair and coats on top of
 the original movement; (6) gestures from Twin Snakes' own motion data (`MAR`, not decoded yet).
 
-Also open: HD bodies for the 24 packed models of the helicopter fight and `s14e`.
+Also open: the single coarse frames during the helicopter fight (see KNOWN_ISSUES).
 
 ## Milestone C3/C4 — Restoration via existing hooks (before cinematics)
 - Classic/Modern gameplay modes via mgs-snakes codes/file mods (no progression blockers).
