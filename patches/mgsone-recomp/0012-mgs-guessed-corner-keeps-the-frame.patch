@@ -1,0 +1,68 @@
+diff --git a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
+index 7c63b68..b2f2091 100644
+--- a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
++++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
+@@ -1619,9 +1619,23 @@ bool bindRecoveredSceneDraw(gpu::replay::DrawPacket &packet,
+ void adaptMeshReplayPacket(gpu::replay::DrawPacket &packet) {
+   if (!enabled || !active())
+     return;
+-  if (replaceMeshReplayPacket(packet) ||
+-      packet.fallbackReason == gpu::replay::PacketFallbackReason::None)
++  if (replaceMeshReplayPacket(packet))
+     return;
++  if (packet.fallbackReason == gpu::replay::PacketFallbackReason::None) {
++    // A valid depth does not make the position exact: right before the camera
++    // it can be reconciled with the console's. The renderer refuses such a
++    // surface and with it the whole frame, which then shows in coarse pixels.
++    bool exact = true;
++    if (packet.route == gpu::replay::PacketRoute::Projected3D)
++      for (unsigned i = 0; i < packet.vertexCount; ++i) {
++        const auto &v = packet.vertices[i];
++        exact &= v.preciseXY && v.preciseX && v.preciseY && !v.reconciledX &&
++                 !v.reconciledY;
++      }
++    if (exact)
++      return;
++    metrics::count("mgs.mesh.inexact_projection_packets");
++  }
+   // Keep unresolved packets explicit and wholly native in screen space. No
+   // partial PGXP coordinates or invented depth can certify an original mesh.
+   packet.validMask = 0;
+diff --git a/engine/ps1Test/runtime/test_mgs_asset_cache.cpp b/engine/ps1Test/runtime/test_mgs_asset_cache.cpp
+index ad2e3b4..aa45967 100644
+--- a/engine/ps1Test/runtime/test_mgs_asset_cache.cpp
++++ b/engine/ps1Test/runtime/test_mgs_asset_cache.cpp
+@@ -769,6 +769,33 @@ TEST(MgsAssetCacheTest,
+             packet.vertices[0].provenance.dmaNodeSource);
+   EXPECT_FALSE(fallback.vertices[0].provenance.has(
+       gpu::replay::ReplayVertexProjectionEventExact));
++  // One guessed corner: the surface alone goes back to native coordinates. The
++  // renderer refuses it otherwise, and the whole frame with it.
++  auto exact = packet;
++  exact.opcode = 0x20;
++  exact.route = gpu::replay::PacketRoute::Projected3D;
++  exact.validMask = 15;
++  exact.fallbackReason = gpu::replay::PacketFallbackReason::None;
++  for (auto &v : exact.vertices) {
++    v.x = v.nativeX + 0.25;
++    v.w = v.rawDepth = 100;
++    v.preciseXY = v.preciseX = v.preciseY = v.rawDepthValid = true;
++  }
++  auto guessed = exact;
++  guessed.vertices[2].reconciledX = true;
++  guessed.vertices[2].preciseX = guessed.vertices[2].preciseXY = false;
++  const auto exactBefore = exact;
++  adaptMeshReplayPacket(exact);
++  EXPECT_EQ(exact, exactBefore);
++  adaptMeshReplayPacket(guessed);
++  EXPECT_EQ(guessed.validMask, 0);
++  EXPECT_EQ(guessed.fallbackReason,
++            gpu::replay::PacketFallbackReason::MissingPrecisionPacketAtomic);
++  for (const auto &v : guessed.vertices) {
++    EXPECT_DOUBLE_EQ(v.x, v.nativeX);
++    EXPECT_FALSE(v.preciseXY || v.reconciledX);
++    EXPECT_DOUBLE_EQ(v.w, gpu::replay::CRASH_REPLAY_FALLBACK_W);
++  }
+   ASSERT_TRUE(replaceMeshReplayPacket(packet));
+   EXPECT_EQ(packet.vertices[0].provenance.projectionId, 0u);
+   EXPECT_TRUE(packet.vertices[0].provenance.has(
