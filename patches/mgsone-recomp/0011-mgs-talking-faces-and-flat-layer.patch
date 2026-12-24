@@ -1,0 +1,1054 @@
+diff --git a/engine/ps1Runtime/CMakeLists.txt b/engine/ps1Runtime/CMakeLists.txt
+index 8b9eadd..a4d1f07 100644
+--- a/engine/ps1Runtime/CMakeLists.txt
++++ b/engine/ps1Runtime/CMakeLists.txt
+@@ -134,6 +134,9 @@ foreach(shader_source IN LISTS PS1RECOMP_VULKAN_SHADER_SOURCES)
+     if(shader_name MATCHES "ssao")
+         list(APPEND shader_dependencies "${PS1RECOMP_VULKAN_SHADER_SOURCE_DIR}/mgs_ssao_common.glsl")
+     endif()
++    if(shader_name MATCHES "^present_")
++        list(APPEND shader_dependencies "${PS1RECOMP_VULKAN_SHADER_SOURCE_DIR}/present_picture.glsl")
++    endif()
+     # Both direct and GPU-pulled shaders share the fragment projective-depth
+     # contract. Header-only iterations must rebuild every consuming module.
+     list(APPEND shader_dependencies
+diff --git a/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h b/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
+index cacb0be..0f3d7ba 100644
+--- a/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
++++ b/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
+@@ -15,6 +15,10 @@ namespace ps1::games::mgs {
+ // and the originals show, rather than the game not starting.
+ void loadHdModel(AssetCache &cache, uint64_t limit = ~uint64_t(0));
+ bool hasHdModel(uint32_t asset);
++// How far the mouth of a speaker is open, wide and round at this moment of a
++// film, each 0 to 1. Worked out beforehand from the voices; nothing moves in
++// films, or with files, which have no such data.
++std::array<float, 3> mouthOf(uint32_t speaker, const FilmMoment &film);
+ // The original parts which the body replaces. A room keeps all but the wrecked
+ // jeeps in it; everything else replaces the whole original.
+ uint64_t hdModelParts(uint32_t asset);
+diff --git a/engine/ps1Runtime/include/runtime/games/mgs_profile.h b/engine/ps1Runtime/include/runtime/games/mgs_profile.h
+index 6e219ef..745424f 100644
+--- a/engine/ps1Runtime/include/runtime/games/mgs_profile.h
++++ b/engine/ps1Runtime/include/runtime/games/mgs_profile.h
+@@ -1,5 +1,7 @@
+ #pragma once
+ #include <cstdint>
++#include <span>
++#include <cstdint>
+ #include <string_view>
+ struct recomp_context;
+ namespace ps1 { class Memory; }
+@@ -9,6 +11,14 @@ inline constexpr std::string_view PROFILE_NAME = "mgs_usa_v1_0";
+ void configure(bool enabled, bool widescreen) noexcept;
+ bool active() noexcept;
+ bool widescreen16x9() noexcept;
++// Title, difficulty, options, briefing and other screens made of pictures: they
++// are drawn and shown in 4:3 as a whole.
++bool pictureStage() noexcept;
++// Title and difficulty: a pattern from border to border, which can go on.
++bool patternStage() noexcept;
++void observeStage(std::span<const uint8_t> ram) noexcept;
++// The world is drawn for a wide screen at this moment.
++bool wideNow() noexcept;
+ // Cooperatively service one audio interrupt at a time through the retail MTS
+ // receiver. Pending sample credit stays in the SPU until SdInt can accept it.
+ bool audioClockReady(const Memory &memory, uint32_t irqCallback) noexcept;
+diff --git a/engine/ps1Runtime/include/runtime/games/mgs_scene.h b/engine/ps1Runtime/include/runtime/games/mgs_scene.h
+index 6732f1d..bc745f7 100644
+--- a/engine/ps1Runtime/include/runtime/games/mgs_scene.h
++++ b/engine/ps1Runtime/include/runtime/games/mgs_scene.h
+@@ -35,7 +35,13 @@ struct SceneInstance {
+   ScenePoseResult pose;
+   std::vector<SceneModel> models;
+ };
++// The streamed film which is playing, read from the actor that runs it. Its
++// length, its cast and the size of its subtitles tell the films apart.
++struct FilmMoment {
++  uint32_t frames = 0, cast = 0, captions = 0, frame = 0;
++};
+ struct SceneSnapshot {
++  FilmMoment film;
+   uint64_t epoch = 0;
+   uint64_t sequence = 0;
+   uint32_t vblank = 0, channel = 0, bufferIndex = 0, currentGroup = 0;
+diff --git a/engine/ps1Runtime/include/runtime/games/mgs_surface_effects.h b/engine/ps1Runtime/include/runtime/games/mgs_surface_effects.h
+index dca7115..7e1dbd1 100644
+--- a/engine/ps1Runtime/include/runtime/games/mgs_surface_effects.h
++++ b/engine/ps1Runtime/include/runtime/games/mgs_surface_effects.h
+@@ -6,7 +6,9 @@ namespace ps1::games::mgs {
+ // Read-only snapshot of validated retail actor ownership and original data.
+ void captureSurfaceEffects(std::span<const uint8_t> ram);
+ void bindSurfaceEffect(gpu::replay::DrawPacket &packet, uint32_t commandAddress);
+-void bindInterfaceGeometry(gpu::replay::DrawPacket &packet, uint32_t commandAddress);
++void bindInterfaceGeometry(gpu::replay::DrawPacket &packet, uint32_t commandAddress, bool overPicture=false);
++// True if the piece belongs to the flat layer and now has 4:3 proportions.
++bool keepFlatProportions(gpu::replay::DrawPacket &packet);
+ bool hasSourceSurfaceGeometry(uint32_t commandAddress);
+ gpu::replay::MgsSurfaceEffect surfaceEffectForObject(uint32_t objects);
+ // Producer-only event: take once when sealing the exact shutter frame.
+diff --git a/engine/ps1Runtime/include/runtime/gpu/gpu.h b/engine/ps1Runtime/include/runtime/gpu/gpu.h
+index cc540f0..95fb3ff 100644
+--- a/engine/ps1Runtime/include/runtime/gpu/gpu.h
++++ b/engine/ps1Runtime/include/runtime/gpu/gpu.h
+@@ -181,6 +181,7 @@ ModernUVDomain prepareModernUVDomain(const ModernUVInput *inputs,
+  * rasterisation into VRAM, drawing-area and texture-window registers, and
+  * the per-frame display-region snapshot consumed by the Vulkan renderer.
+  */
++struct DisplayAperture;
+ class GPU {
+ public:
+   struct GuestState {
+@@ -235,6 +236,9 @@ public:
+     // latchFrame may advance while this stays constant, allowing consumers to
+     // update temporal state without copying or uploading an identical image.
+     uint64_t contentRevision = 0;
++    // A finished 4:3 picture on a wide screen, by its sides: 1 black, 2 mirrored,
++    // 3 the colour of its border, 4 its border fading out.
++    uint32_t picture = 0;
+   };
+ 
+   enum class DisplayCopyStatus : uint8_t {
+@@ -465,6 +469,11 @@ private:
+   // the live GP1 state after copying the latched pixels can pair frame N's
+   // VRAM with frame N+1's display origin during a double-buffer flip.
+   DisplayState displaySnapshot_;
++  std::array<uint32_t, 2> pictureShare_{}; // copied pixels per screen buffer
++  void uploadedToScreen(uint32_t x, uint32_t y, uint32_t w, uint32_t h);
++  bool isPicture(int32_t x) const;
++  void trackPicture(const replay::DrawPacket &packet);
++  void latchPicture(const DisplayAperture &aperture);
+   // Published while holding displayMutex_ after the native pixels and display
+   // registers above have been latched. This pointer is an identity token, not
+   // a value-derived lookup key: empty VBlanks can share every revision.
+diff --git a/engine/ps1Runtime/include/runtime/gpu/modern_replay.h b/engine/ps1Runtime/include/runtime/gpu/modern_replay.h
+index 59604b7..696033b 100644
+--- a/engine/ps1Runtime/include/runtime/gpu/modern_replay.h
++++ b/engine/ps1Runtime/include/runtime/gpu/modern_replay.h
+@@ -608,6 +608,7 @@ struct DrawPacket {
+   // Live wt_view.c actor identity/phase. Retained across the producer queue;
+   // the modern presenter combines its strips into a continuous water pass.
+   std::array<uint32_t, 2> waterEffect{};
++  bool flatLayer = false; // menus and texts with 4:3 proportions: see keepFlatProportions
+   bool furnaceHeat = false; // authenticated furnace owner of wt_view
+   MgsScreenEffect screenEffect{};
+   MgsSurfaceEffect surfaceEffect{};
+diff --git a/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl b/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
+index 6414ba6..d2135bc 100644
+--- a/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
++++ b/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
+@@ -235,6 +235,9 @@ vec3 mgs_screen_effect(float scale) {
+     float amount = uint(parameters.x) == 3u ? 0.25 : 0.5;
+     return clamp(mix(current, shutter/total, amount), vec3(0.0), vec3(1.0));
+   }
++  // Films mix in the picture before this one. A soft trail at 320 pixels, but a
++  // second submarine beside the first one when both are sharp.
++  if (kind == 5u && parameters.y != 0.0) return current;
+   if (kind == 5u) {
+     float previousX = 320.0 - x;
+     vec2 previousP = p + vec2(previousX - x, 0.0);
+@@ -304,6 +307,9 @@ vec3 mgs_water_color(vec2 p, float scale, out vec2 refracted) {
+   float b = dot(warped,vec2(-5.2,10.0))-time*0.83;
+   float c = dot(warped,vec2(16.0,-8.2))+time*0.49;
+   float edge = smoothstep(6.0,18.0,p.y)*(1.0-smoothstep(206.0,218.0,p.y));
++  // Only the ripples calm down towards the sides. The colour of the water has
++  // to reach the border, or a lighter stripe is left there.
++  float grade = edge;
+   edge *= smoothstep(0.0,9.0,p.x-x)*(1.0-smoothstep(311.0,320.0,p.x-x));
+   // At most 0.70 native pixel of displacement (~7 UHD pixels), with a
+   // slow two-dimensional flow. Preserve silhouettes instead of bending them.
+@@ -319,8 +325,8 @@ vec3 mgs_water_color(vec2 p, float scale, out vec2 refracted) {
+   // Deep-water absorption and shadow contrast, with no additive veil or
+   // screen-space caustics lifting the authored blacks. The original intro
+   // has a very dark seabed; retain continuous RGB8 gradients in those shadows.
+-  color=pow(max(color,vec3(0)),vec3(mix(1.0,1.22,edge)));
+-  color *= mix(vec3(1),vec3(0.80,0.82,0.88),edge);
++  color=pow(max(color,vec3(0)),vec3(mix(1.0,1.22,grade)));
++  color *= mix(vec3(1),vec3(0.80,0.82,0.88),grade);
+   // Beer-Lambert extinction in camera-space scene units. The underwater
+   // medium is dark blue: distant detail fades without a milky global veil.
+   // HUD/unpositioned pixels have no physical depth and remain unaffected.
+@@ -329,7 +335,7 @@ vec3 mgs_water_color(vec2 p, float scale, out vec2 refracted) {
+     float distance=max(0.0,depth-2500.0);
+     vec3 transmission=exp(-distance*vec3(0.000060,0.000045,0.000033));
+     vec3 fogged=color*transmission+vec3(0.004,0.012,0.020)*(vec3(1)-transmission);
+-    color=mix(color,fogged,edge);
++    color=mix(color,fogged,grade);
+   }
+   return clamp(color,vec3(0),vec3(1));
+ }
+diff --git a/engine/ps1Runtime/shaders/present_native.frag b/engine/ps1Runtime/shaders/present_native.frag
+index 8036d41..0802306 100644
+--- a/engine/ps1Runtime/shaders/present_native.frag
++++ b/engine/ps1Runtime/shaders/present_native.frag
+@@ -1,4 +1,6 @@
+ #version 450
++#extension GL_GOOGLE_include_directive : require
++#include "present_picture.glsl"
+ 
+ layout(set = 0, binding = 0) uniform usampler2D u_native_vram;
+ 
+@@ -41,7 +43,9 @@ void main() {
+     return;
+   }
+ 
+-  const uvec2 local = min(uvec2(v_uv * vec2(pc.extentFormat.xy)),
++  float shade;
++  const vec2 uv = picture_uv(v_uv, pc.extentFormat.w, shade);
++  const uvec2 local = min(uvec2(uv * vec2(pc.extentFormat.xy)),
+                           pc.extentFormat.xy - uvec2(1u));
+   const uint y = sourceRow(local.y);
+ 
+@@ -53,7 +57,7 @@ void main() {
+     const uint packed = ((high << 16u) | low) >> ((byteX & 1u) * 8u);
+     const uvec3 rgb8 =
+         uvec3(packed, packed >> 8u, packed >> 16u) & uvec3(255u);
+-    o_color = vec4(vec3(rgb8) / 255.0, 1.0);
++    o_color = vec4(vec3(rgb8) / 255.0 * shade, 1.0);
+     return;
+   }
+ 
+@@ -69,5 +73,5 @@ void main() {
+       uvec3(packed, packed >> 5u, packed >> 10u) & uvec3(31u);
+   const uvec3 rgb8 = uvec3(expand5To8(rgb5.r), expand5To8(rgb5.g),
+                            expand5To8(rgb5.b));
+-  o_color = vec4(vec3(rgb8) / 255.0, 1.0);
++  o_color = vec4(vec3(rgb8) / 255.0 * shade, 1.0);
+ }
+diff --git a/engine/ps1Runtime/shaders/present_picture.glsl b/engine/ps1Runtime/shaders/present_picture.glsl
+new file mode 100644
+index 0000000..b2a211b
+--- /dev/null
++++ b/engine/ps1Runtime/shaders/present_picture.glsl
+@@ -0,0 +1,18 @@
++// A finished 4:3 picture in the middle of a wide output. What is beside it: 1 black,
++// 2 its own pattern, mirrored at the border and getting darker, 3 the border's colour,
++// 4 the border fading out.
++vec2 picture_uv(vec2 uv, uint field, out float shade) {
++  shade = 1.0;
++  uint picture = field >> 8u;
++  if (picture == 0u) return uv;
++  uv.x = (uv.x - 0.5) * 4.0 / 3.0 + 0.5;
++  float beside = max(-uv.x, uv.x - 1.0);
++  if (beside > 0.0) {
++    const float turn = 38.0 / 320.0; // the title's lettering starts just after
++    const float inside = picture == 2u ? turn - abs(mod(beside, 2.0 * turn) - turn) : 0.5 / 320.0;
++    uv.x = uv.x < 0.0 ? inside : 1.0 - inside;
++    shade = picture == 1u ? 0.0 : picture == 2u ? mix(1.0, 0.45, beside * 6.0)
++        : picture == 4u ? 1.0 - smoothstep(0.0, 0.10, beside) : 1.0;
++  }
++  return uv;
++}
+diff --git a/engine/ps1Runtime/shaders/present_replay.frag b/engine/ps1Runtime/shaders/present_replay.frag
+index 891ef0b..163f9cc 100644
+--- a/engine/ps1Runtime/shaders/present_replay.frag
++++ b/engine/ps1Runtime/shaders/present_replay.frag
+@@ -1,4 +1,6 @@
+ #version 450
++#extension GL_GOOGLE_include_directive : require
++#include "present_picture.glsl"
+ 
+ // Resolve an RGB555 scanout from the persistent full-VRAM CrashReplay atlas.
+ // Native source coordinates are scaled here so wrapped rows and columns retain
+@@ -31,7 +33,9 @@ void main() {
+   }
+ 
+   const uvec2 scaledExtent = pc.extentFormat.xy * scale;
+-  const uvec2 local = min(uvec2(v_uv * vec2(scaledExtent)),
++  float shade;
++  const vec2 uv = picture_uv(v_uv, pc.extentFormat.w, shade);
++  const uvec2 local = min(uvec2(uv * vec2(scaledExtent)),
+                           scaledExtent - uvec2(1u));
+   const uvec2 nativeLocal = local / scale;
+   const uvec2 subpixel = local % scale;
+@@ -42,5 +46,5 @@ void main() {
+   const uvec2 source =
+       uvec2(sourceWordX * scale + subpixel.x,
+             sourceY * scale + subpixel.y);
+-  o_color = texelFetch(u_replay_color, ivec2(source), 0);
++  o_color = vec4(texelFetch(u_replay_color, ivec2(source), 0).rgb * shade, 1.0);
+ }
+diff --git a/engine/ps1Runtime/src/games/mgs_hd_model.cpp b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
+index 1f5355e..c7cd995 100644
+--- a/engine/ps1Runtime/src/games/mgs_hd_model.cpp
++++ b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
+@@ -1,4 +1,5 @@
+ #include "runtime/games/mgs_hd_model.h"
++#include "runtime/metrics.h"
+ #include <algorithm>
+ #include <cmath>
+ #include <cstdio>
+@@ -29,8 +30,14 @@ struct FileTexture {
+   uint32_t width, height, offset, flags; // 1: cut-out, 2: body drawn first, 4: one-sided, 8: glass, 16: hair,
+                                            // 32: does not repeat
+ };
++struct FileMove { // a point which goes with the mouth
++  uint32_t vertex;
++  int16_t way[3][3], none; // open, wide, round; 16 steps per unit
++};
+ #pragma pack(pop)
+ struct Model {
++  uint32_t speaker = 0;
++  std::vector<FileMove> mouth;
+   std::vector<uint32_t> assets; // originals which this body replaces
+   std::vector<std::array<float, 3>> joints;
+   std::vector<FileVertex> vertices;
+@@ -42,6 +49,15 @@ struct Model {
+   uint64_t replaces = ~uint64_t(0); // parts of the original
+ };
+ std::vector<Model> models;
++struct Speech { // one speaker's mouth for some frames of a film
++  uint32_t speaker = 0, first = 0;
++  std::vector<std::array<uint8_t, 3>> frames;
++};
++struct Film {
++  uint32_t frames = 0, cast = 0, captions = 0;
++  std::vector<Speech> speech;
++};
++std::vector<Film> films;
+ size_t textureBytes = 0;
+ // Outfits of one character repeat many textures; each is stored once.
+ using Stored = std::map<std::string, std::array<uint32_t, 4>>;
+@@ -154,6 +170,40 @@ bool parseBody(const std::vector<uint8_t> &file, uint32_t assetCount,
+ // MGSHD003 only tells older builds that a body may use its own steps per unit;
+ // MGSHD004 adds which parts of the original each body replaces; MGSHD005 tells
+ // that some textures are glass.
++// MGSHD006 adds who a body is and how its mouth moves, and after the bodies the
++// speech of the films ('SPEECH01'), or nothing.
++bool parseSpeech(const std::vector<uint8_t> &file, size_t at, std::vector<Film> &out) {
++  if (at == file.size())
++    return true;
++  uint32_t head[4];
++  const auto words = [&](unsigned count) {
++    if (file.size() - at < count * 4u)
++      return false;
++    std::memcpy(head, file.data() + at, count * 4u);
++    at += count * 4u;
++    return true;
++  };
++  if (file.size() - at < 12 || std::memcmp(file.data() + at, "SPEECH01", 8) != 0)
++    return false;
++  at += 8;
++  if (!words(1) || head[0] > 1024)
++    return false;
++  out.resize(head[0]);
++  for (auto &film : out) {
++    if (!words(4) || head[3] > 65536)
++      return false;
++    film = {head[0], head[1], head[2], std::vector<Speech>(head[3])};
++    for (auto &run : film.speech) {
++      if (!words(3) || head[2] > (file.size() - at) / 3)
++        return false;
++      run.speaker = head[0], run.first = head[1];
++      if (!take(run.frames, head[2], file, at))
++        return false;
++      at = std::min(file.size(), at + (4 - head[2] * 3 % 4) % 4);
++    }
++  }
++  return at == file.size();
++}
+ // One body, or a set: several outfits in one file, each with the originals it
+ // stands for. Nothing is kept unless every body is sound.
+ bool parse(const std::vector<uint8_t> &file, AssetCache &cache, uint64_t limit) {
+@@ -161,6 +211,7 @@ bool parse(const std::vector<uint8_t> &file, AssetCache &cache, uint64_t limit)
+   std::vector<uint8_t> pixels;
+   Stored stored;
+   std::vector<Model> loaded;
++  std::vector<Film> speech;
+   const auto word = [&](size_t at) {
+     uint32_t value = 0;
+     std::memcpy(&value, file.data() + at, 4);
+@@ -169,8 +220,9 @@ bool parse(const std::vector<uint8_t> &file, AssetCache &cache, uint64_t limit)
+   if (file.size() >= 12 && (std::memcmp(file.data(), "MGSHD002", 8) == 0 ||
+                             std::memcmp(file.data(), "MGSHD003", 8) == 0 ||
+                             std::memcmp(file.data(), "MGSHD004", 8) == 0 ||
+-                            std::memcmp(file.data(), "MGSHD005", 8) == 0)) {
+-    const bool partial = file[7] >= '4';
++                            std::memcmp(file.data(), "MGSHD005", 8) == 0 ||
++                            std::memcmp(file.data(), "MGSHD006", 8) == 0)) {
++    const bool partial = file[7] >= '4', talks = file[7] >= '6';
+     const uint32_t bodies = word(8);
+     size_t at = 12;
+     if (bodies == 0 || bodies > 256)
+@@ -204,9 +256,20 @@ bool parse(const std::vector<uint8_t> &file, AssetCache &cache, uint64_t limit)
+       at += size;
+       if (!parseBody(body, assetCount, pixels, stored, next))
+         return false;
++      if (talks) {
++        if (file.size() - at < 8)
++          return false;
++        next.speaker = word(at);
++        const uint32_t points = word(at + 4);
++        at += 8;
++        if (!take(next.mouth, points, file, at) ||
++            std::any_of(next.mouth.begin(), next.mouth.end(),
++                        [&](const FileMove &m) { return m.vertex >= next.vertices.size(); }))
++          return false;
++      }
+       loaded.push_back(std::move(next));
+     }
+-    if (at != file.size())
++    if (talks ? !parseSpeech(file, at, speech) : at != file.size())
+       return false;
+   } else {
+     Model next;
+@@ -225,12 +288,14 @@ bool parse(const std::vector<uint8_t> &file, AssetCache &cache, uint64_t limit)
+     for (auto &t : model.textures)
+       t[0] += base;
+   models = std::move(loaded);
++  films = std::move(speech);
+   return true;
+ }
+ } // namespace
+ 
+ void loadHdModel(AssetCache &cache, uint64_t limit) {
+   models.clear();
++  films.clear();
+   const char *path = std::getenv("PS1_MGS_HD_SNAKE");
+   if (!path || !*path)
+     return;
+@@ -238,11 +303,28 @@ void loadHdModel(AssetCache &cache, uint64_t limit) {
+   const std::vector<uint8_t> file{std::istreambuf_iterator<char>(f), {}};
+   const bool good = f && parse(file, cache, limit);
+   if (good)
+-    std::printf("[MGS HD] %zu bodies loaded, %.1f MB of textures: %s\n",
+-                models.size(), textureBytes / 1e6, path);
++    std::printf("[MGS HD] %zu bodies loaded, %.1f MB of textures, speech of %zu films: %s\n",
++                models.size(), textureBytes / 1e6, films.size(), path);
+   else
+     std::printf("[MGS HD] NOT loaded, the original is used: %s\n", path);
+ }
++std::array<float, 3> mouthOf(uint32_t speaker, const FilmMoment &now) {
++  if (!speaker || !now.frames)
++    return {};
++  const Film *found = nullptr;
++  for (const auto &film : films)
++    if (film.frames == now.frames && film.cast == now.cast &&
++        (!found || film.captions == now.captions))
++      found = &film;
++  if (found)
++    for (const auto &run : found->speech)
++      if (run.speaker == speaker && now.frame >= run.first &&
++          now.frame - run.first < run.frames.size()) {
++        const auto &m = run.frames[now.frame - run.first];
++        return {m[0] / 255.f, m[1] / 255.f, m[2] / 255.f};
++      }
++  return {};
++}
+ bool hasHdModel(uint32_t asset) {
+   return asset != ~0u && find(asset);
+ }
+@@ -295,11 +377,21 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+     }
+   }
+   std::vector<std::array<float, 8>> posed(model.vertices.size());
++  std::vector<std::array<float, 3>> mouth; // where the speech carries each point
++  if (const auto shape = mouthOf(model.speaker, scene.film); shape[0] + shape[1] + shape[2] > 0) {
++    mouth.resize(posed.size());
++    for (const auto &m : model.mouth)
++      for (unsigned axis = 0; axis < 3; ++axis)
++        mouth[m.vertex][axis] = (shape[0] * m.way[0][axis] + shape[1] * m.way[1][axis] +
++                                 shape[2] * m.way[2][axis]) / 16.f;
++    metrics::count("mgs.hd.speaking");
++  }
+   for (size_t i = 0; i < posed.size(); ++i) {
+     const auto &v = model.vertices[i];
+     const float unit = 1.f / (v.steps > 0 ? v.steps : 16);
+-    const float x = v.position[0] * unit, y = v.position[1] * unit,
+-                z = v.position[2] * unit;
++    float x = v.position[0] * unit, y = v.position[1] * unit, z = v.position[2] * unit;
++    if (!mouth.empty())
++      x += mouth[i][0], y += mouth[i][1], z += mouth[i][2];
+     float eye[3]{}, normal[3]{};
+     for (unsigned k = 0; k < 4 && v.weight[k]; ++k) {
+       const auto &part = parts[v.part[k]];
+diff --git a/engine/ps1Runtime/src/games/mgs_profile.cpp b/engine/ps1Runtime/src/games/mgs_profile.cpp
+index 6e25bb6..aa56c8b 100644
+--- a/engine/ps1Runtime/src/games/mgs_profile.cpp
++++ b/engine/ps1Runtime/src/games/mgs_profile.cpp
+@@ -5,7 +5,9 @@
+ #include "runtime/metrics.h"
+ #include "runtime/bios/bios.h"
+ #include "runtime/cdrom/cdrom_controller.h"
++#include <atomic>
+ #include <cstdint>
++#include <cstring>
+ 
+ extern void recomp_dispatch(uint8_t *, recomp_context *, uint32_t);
+ 
+@@ -27,6 +29,22 @@ void configure(bool enabled, bool widescreen) noexcept {
+ }
+ bool active() noexcept { return enabledProfile; }
+ bool widescreen16x9() noexcept { return wide; }
++namespace {
++std::atomic<bool> flatStage{false}, pattern{false};
++}
++bool pictureStage() noexcept { return wide && flatStage.load(std::memory_order_relaxed); }
++bool patternStage() noexcept { return pattern.load(std::memory_order_relaxed); }
++bool wideNow() noexcept { return wide && !flatStage.load(std::memory_order_relaxed); }
++void observeStage(std::span<const uint8_t> ram) noexcept {
++  if (!active() || ram.size() < 0xadb40)
++    return;
++  const char *name = reinterpret_cast<const char *>(ram.data() + 0xadb34);
++  bool flat = std::strncmp(name, "select", 6) == 0 || std::strncmp(name, "title", 8) == 0;
++  pattern.store(flat, std::memory_order_relaxed);
++  for (const char *s : {"option", "preope", "brf", "demosel", "camera", "sound", "abst", "rank", "change"})
++    flat |= std::strncmp(name, s, 8) == 0;
++  flatStage.store(flat, std::memory_order_relaxed);
++}
+ void configureFastLoading(bool enabled, cdrom::CdromController *drive) noexcept {
+   fastLoading = enabledProfile && enabled;
+   dataDrive = drive;
+@@ -105,7 +123,7 @@ bool mgsTryFastStageSync(recomp_context *ctx) {
+ }
+ 
+ void mgsAdjustProjection(recomp_context *ctx) {
+-  if (!ps1::games::mgs::widescreen16x9())
++  if (!ps1::games::mgs::wideNow())
+     return;
+   // DG_AdjustOverscan receives a freshly composed render matrix. Compress
+   // its entire horizontal row AND translation, preserving the vertical FOV
+diff --git a/engine/ps1Runtime/src/games/mgs_scene.cpp b/engine/ps1Runtime/src/games/mgs_scene.cpp
+index 155fb81..c96073c 100644
+--- a/engine/ps1Runtime/src/games/mgs_scene.cpp
++++ b/engine/ps1Runtime/src/games/mgs_scene.cpp
+@@ -7,6 +7,7 @@
+ #include "runtime/metrics.h"
+ #include "runtime/psyq/psyq_state.h"
+ #include <algorithm>
++#include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
+ #include <mutex>
+@@ -204,6 +205,12 @@ bool match(const AssetCache &cache, uint32_t asset, const Memory &m,
+           const uint8_t expected = a[corner] | (u16(bytes.data() + positions + a[corner]*8 + 6) != 0xffff ? 128u : 0u);
+           if (b[corner] != expected) return false;
+         }
++      } else if (stream == 3) {
++        // Models packed several to a file get their seam mark (the top bit) from
++        // the loader; single ones have it on the disc.
++        for (uint64_t corner = 0; corner < sizes[stream]; ++corner)
++          if (b[corner] != a[corner] && b[corner] != (a[corner] | 128u))
++            return false;
+       } else if (!(geometry && stream == 5) && std::memcmp(a, b, sizes[stream]))
+         return false;
+     }
+@@ -334,6 +341,31 @@ void resetSceneCapture() {
+   resetMeshReplay();
+   captureSurfaceEffects({});
+ }
++FilmMoment currentFilm(const Memory &m) {
++  // USA actor level 5: first actor behind its sentinel at 800baa18. The film
++  // actor's function is 8007c024; +44 frame, +48 the film's first record.
++  FilmMoment film;
++  uint32_t actor = u32(ram(m, 0x800baa1c));
++  for (unsigned guard = 0; guard < 64 && ramRange(actor, 52) && actor != 0x800baa58; ++guard) {
++    if (u32(ram(m, actor + 8)) == 0x8007c024) {
++      const uint32_t record = u32(ram(m, actor + 48));
++      if (!ramRange(record, 32) || (record & 3))
++        return {};
++      const uint32_t count = u32(ram(m, record + 16)), models = u32(ram(m, record + 24));
++      if (count > 256 || !ramRange(models, count * 20))
++        return {};
++      film.frames = u32(ram(m, record + 8));
++      film.frame = u32(ram(m, actor + 44));
++      film.captions = u32(ram(m, 0x800baab4));
++      film.cast = 2166136261u;
++      for (uint32_t i = 0; i < count; ++i)
++        film.cast = (film.cast ^ (u32(ram(m, models + i * 20 + 8)) & 0xffff)) * 16777619u;
++      return film;
++    }
++    actor = u32(ram(m, actor + 4));
++  }
++  return {};
++}
+ std::shared_ptr<const SceneSnapshot> latestSceneSnapshot() {
+   std::lock_guard lock(snapshotMutex); return latest;
+ }
+@@ -370,8 +402,9 @@ void captureSceneBeforeBounds(recomp_context *ctx) {
+       {"b", int64_t(snap->ambient[2])}, {"gte_r", int32_t(ctx->cop2c[13])},
+       {"gte_g", int32_t(ctx->cop2c[14])}, {"gte_b", int32_t(ctx->cop2c[15])}});
+   snap->projection = int16_t(u16(c + 80));
+-  snap->widescreen = widescreen16x9();
++  snap->widescreen = wideNow();
+   snap->currentGroup = u32(ram(m, 0x800AE0E0));
++  snap->film = currentFilm(m);
+   for (size_t i = 0; i < 4; ++i) snap->clip[i] = int16_t(u16(c + 92 + i*2));
+   std::unordered_map<uint32_t, std::pair<uint32_t, bool>> definitions;
+   uint32_t matched = 0, visible = 0, modelCount = 0;
+@@ -454,6 +487,17 @@ void captureSceneBeforeBounds(recomp_context *ctx) {
+                                   {"translation_error_milli", int64_t(pose.maxTranslationError * 1000)}});
+     }
+   }
++  if (static const char *path = std::getenv("PS1_MGS_POSE_DUMP"); path) {
++    if (std::FILE *f = snap->sequence % 30 == 0 ? std::fopen(path, "ab") : nullptr) {
++      for (const auto &instance : snap->instances)
++        for (size_t i = 0; i < instance.models.size(); ++i) {
++          std::fprintf(f, "%u %u %d %zu", snap->vblank, instance.asset, instance.visible, i);
++          for (const float v : instance.models[i].presentationWorld) std::fprintf(f, " %.5g", v);
++          std::fprintf(f, "\n");
++        }
++      std::fclose(f);
++    }
++  }
+   metrics::count("mgs.scene.captures");
+   metrics::setState("mgs.scene.instances", count);
+   metrics::setState("mgs.scene.visible_instances", visible);
+diff --git a/engine/ps1Runtime/src/games/mgs_screen_effects.cpp b/engine/ps1Runtime/src/games/mgs_screen_effects.cpp
+index a60df0c..8f20d74 100644
+--- a/engine/ps1Runtime/src/games/mgs_screen_effects.cpp
++++ b/engine/ps1Runtime/src/games/mgs_screen_effects.cpp
+@@ -28,6 +28,7 @@ std::vector<EffectRange> effectRanges;
+ } // namespace
+ 
+ void captureScreenEffects(std::span<const uint8_t> ram) {
++  observeStage(ram);
+   captureSurfaceEffects(ram);
+   captureWaterEffects(ram);
+   effectRanges.clear();
+@@ -213,6 +214,8 @@ void captureScreenEffects(std::span<const uint8_t> ram) {
+           r::MgsScreenEffect e;
+           e.kind = Kind::TemporalBlur;
+           e.parts = 2;
++          static const bool filmBlur = std::getenv("PS1_MGS_FILM_BLUR") != nullptr;
++          e.parameters[0][1] = cinematic && !filmBlur ? 1.f : 0.f; // left out
+           for (uint32_t b = 0; b < 2; ++b) {
+             add(p + 116 + b * 20, 20, 1, 1, e);
+             add(p + 156 + b * 20, 20, 1, 0, e);
+diff --git a/engine/ps1Runtime/src/games/mgs_surface_effects.cpp b/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
+index ecf406f..2c1a0fc 100644
+--- a/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
++++ b/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
+@@ -771,8 +771,62 @@ void captureSurfaceEffects(std::span<const uint8_t> bytes) {
+ uint64_t consumePhotoCaptureEvent() {
+   const auto event=pendingPhoto;pendingPhoto=0;return event;
+ }
+-void bindInterfaceGeometry(r::DrawPacket &packet,uint32_t commandAddress) {
+-  if(!active() || packet.route!=r::PacketRoute::Screen2D || commandAddress==UINT32_MAX) return;
++// The game lays its menus, texts, life bars and radar out for a 4:3 screen. On
++// a wide one they are drawn three quarters as wide around the middle, so that
++// letters and pictures keep their shape. World things are left alone: their
++// projection is widened by mgsAdjustProjection. The two are told apart by the
++// origin of their coordinates: the world's is the middle of the screen buffer
++// (160,112), everything flat counts from a corner, the radar from its own middle.
++bool keepFlatProportions(r::DrawPacket &packet) {
++  if(packet.originalMesh || packet.waterEffect[0] || packet.vertexCount==0 ||
++     packet.screenEffect.kind!=r::MgsScreenEffectKind::None) return false;
++  auto &area=packet.state.drawArea;
++  const auto &origin=packet.state.drawOffset;
++  // Both buffers lie side by side at the top left of video memory.
++  if(area.left<0 || area.right>=640 || area.bottom>=256 || area.left/320!=area.right/320) return false;
++  const int buffer=area.left/320*320;
++  if(origin.x-buffer==160 && origin.y==112) return false;
++  double left=1e9,right=-1e9;
++  for(unsigned k=0;k<packet.vertexCount;++k) {
++    left=std::min(left,packet.vertices[k].x);right=std::max(right,packet.vertices[k].x);
++  }
++  // Fades, bars and the cleared background go from border to border.
++  if(left<=buffer && right>=buffer+319) return false;
++  // Pieces of the screen itself: copied onto the same place they stay as they
++  // are, from elsewhere (the Codec's glowing digits) both ends are moved.
++  if(packet.textured && packet.state.texturePage.depth==r::TextureDepth::Direct15 &&
++     packet.state.texturePage.baseX<640 && packet.state.texturePage.baseY==0) {
++    const int base=int(packet.state.texturePage.baseX);
++    const auto &v=packet.vertices[0];
++    if(std::fmod(std::abs(base+v.u-v.x),320.0)<2 || std::fmod(std::abs(base+v.u-v.x),320.0)>318) return false;
++    auto &domain=packet.state.textureUvDomain;
++    const auto moved=[&](double u) {
++      const double x=base+u,from=std::floor(x/320)*320+160;
++      return from+(x-from)*0.75-base;
++    };
++    for(unsigned k=0;k<packet.vertexCount;++k) packet.vertices[k].u=moved(packet.vertices[k].u);
++    domain.minU=std::floor(moved(domain.minU));
++    domain.maxU=std::ceil(moved(domain.maxU));
++  }
++  const double middle=buffer+160;
++  for(unsigned k=0;k<packet.vertexCount;++k) {
++    auto &v=packet.vertices[k];
++    v.x=middle+(v.x-middle)*0.75;
++  }
++  if(area.right-area.left<300) { // the radar's window
++    area.left=int(std::floor(middle+(area.left-middle)*0.75));
++    area.right=int(std::ceil(middle+(area.right+1-middle)*0.75))-1;
++  }
++  packet.flatLayer=true;
++  metrics::count("mgs.presentation.flat_draws");
++  return true;
++}
++void bindInterfaceGeometry(r::DrawPacket &packet,uint32_t commandAddress,bool overPicture) {
++  if(!active()) return;
++  const auto shape=commandAddress==UINT32_MAX ? interfaceShapes.end() : interfaceShapes.find(commandAddress&0x1fffffffu);
++  if(packet.route!=r::PacketRoute::Screen2D || shape==interfaceShapes.end() || shape->second.opcode!=packet.opcode)
++    if(wideNow() && !overPicture) keepFlatProportions(packet);
++  if(packet.route!=r::PacketRoute::Screen2D || commandAddress==UINT32_MAX) return;
+   const auto found=interfaceShapes.find(commandAddress&0x1fffffffu);
+   if(found==interfaceShapes.end() || found->second.opcode!=packet.opcode) return;
+   if(packet.surfaceEffect.kind==SurfaceKind::None) {
+@@ -780,7 +834,7 @@ void bindInterfaceGeometry(r::DrawPacket &packet,uint32_t commandAddress) {
+     packet.surfaceEffect.actor=found->second.actor&0x1fffffffu;
+     packet.surfaceEffect.parameters[0][0]=float(SurfaceKind::Authored);
+   }
+-  if(widescreen16x9()) {
++  if(wideNow()) {
+     const double pivot=packet.state.drawOffset.x+found->second.xOffset;
+     bool black=!packet.textured;
+     for(unsigned k=0;k<packet.vertexCount;++k) {
+diff --git a/engine/ps1Runtime/src/gpu/gpu.cpp b/engine/ps1Runtime/src/gpu/gpu.cpp
+index ac4f7d2..878ad03 100644
+--- a/engine/ps1Runtime/src/gpu/gpu.cpp
++++ b/engine/ps1Runtime/src/gpu/gpu.cpp
+@@ -585,6 +585,63 @@ void GPU::loadGuestState(const GuestState &state) {
+   texWindowOffsetY_ = state.texWindowOffsetY;
+ }
+ 
++// Logos and video clips are not drawn: the game copies them to the screen as
++// finished 4:3 pictures. Anything drawn over the whole buffer ends that.
++void GPU::uploadedToScreen(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
++  if (!games::mgs::active() || y >= 240 || w * h < 1024)
++    return;
++  for (uint32_t b = 0; b < 2; ++b) {
++    const uint32_t left = std::max(x, b * 320u), right = std::min(x + w, b * 320u + 320u);
++    if (left < right)
++      pictureShare_[b] = std::min(320u * 240u, pictureShare_[b] + (right - left) * (std::min(y + h, 240u) - y));
++  }
++}
++bool GPU::isPicture(int32_t x) const {
++  if (games::mgs::pictureStage())
++    return true;
++  return x >= 0 && x < 640 && pictureShare_[x / 320] >= 320u * 240u / 2;
++}
++void GPU::trackPicture(const replay::DrawPacket &packet) {
++  const auto &area = packet.state.drawArea;
++  if (area.left < 0 || area.left >= 640 || area.top >= 240)
++    return;
++  bool whole = packet.originalMesh.has_value() || packet.validMask != 0;
++  if (!whole && !packet.textured && !packet.state.blend.enabled && packet.vertexCount == 4) {
++    double w = 0, h = 0;
++    for (unsigned k = 1; k < 4; ++k) {
++      w = std::max(w, std::abs(packet.vertices[k].x - packet.vertices[0].x));
++      h = std::max(h, std::abs(packet.vertices[k].y - packet.vertices[0].y));
++    }
++    whole = w >= 319 && h >= 200;
++  }
++  if (whole)
++    pictureShare_[area.left / 320] = 0;
++}
++void GPU::latchPicture(const DisplayAperture &aperture) {
++  displaySnapshot_.picture = 0;
++  if (!games::mgs::active() || !aperture.enabled || aperture.width == 0 || aperture.height == 0)
++    return;
++  const bool stage = games::mgs::pictureStage();
++  if (!stage && !isPicture(int32_t(aperture.x)))
++    return;
++  // A video keeps black sides, the title's pattern goes on to them mirrored,
++  // other menus fade out.
++  displaySnapshot_.picture = !stage ? 1 : games::mgs::patternStage() ? 2 : 4;
++  if (gpuStat_ & (1u << 21))
++    return; // 24-bit colour
++  // Where the border is one even colour, that colour goes on.
++  for (const uint32_t x : {aperture.x, aperture.x + aperture.width - 1}) {
++    const uint16_t first = displayVram_[aperture.y * VRAM_WIDTH + x % VRAM_WIDTH].raw;
++    for (uint32_t y = 1; y < aperture.height; ++y) {
++      const uint16_t raw = displayVram_[(aperture.y + y) % VRAM_HEIGHT * VRAM_WIDTH + x % VRAM_WIDTH].raw;
++      for (unsigned shift = 0; shift < 15; shift += 5)
++        if (std::abs(int(first >> shift & 31) - int(raw >> shift & 31)) > 1)
++          return;
++    }
++  }
++  displaySnapshot_.picture = 3;
++}
++
+ void GPU::snapshotDisplayBuffer(uint64_t latchFrame) {
+   const ScopedGpuMetricTimer snapshotTimer("host.gpu.snapshot_display_us");
+   const uint64_t lockAsked = timeline::on() ? timeline::now() : 0;
+@@ -630,6 +687,7 @@ void GPU::snapshotDisplayBuffer(uint64_t latchFrame) {
+       displaySnapshot_, useProgrammedDisplayRange_
+                             ? DisplayAreaPolicy::Programmed
+                             : DisplayAreaPolicy::Nominal);
++  latchPicture(aperture);
+   if (enhancedSurface_.enabled() && !reusedSnapshot) {
+     enhancedSurface_.copyNativeRegion(aperture.x, aperture.y, aperture.width,
+                                       aperture.height, displayRgba8_);
+@@ -3588,7 +3646,9 @@ bool GPU::capturePolygonPacket(const Vertex *vertices,
+                                            : commandSourceQueue_.front());
+   if(collected) collected->push_back(std::move(packet));
+   else {
+-    games::mgs::bindInterfaceGeometry(packet,commandSourceQueue_.empty() ? UINT32_MAX : commandSourceQueue_.front());
++    trackPicture(packet);
++    games::mgs::bindInterfaceGeometry(packet,commandSourceQueue_.empty() ? UINT32_MAX : commandSourceQueue_.front(),
++                                      isPicture(packet.state.drawArea.left));
+     replayRecorder_.recordDraw(std::move(packet), replayNativeVram());
+   }
+   return true;
+@@ -5075,7 +5135,8 @@ void GPU::executeLine() {
+         v.x+= (xy[k][0]-corners[k].x)*scale;
+         v.y=xy[k][1];
+       }
+-      games::mgs::bindInterfaceGeometry(packet,commandSourceQueue_.empty() ? UINT32_MAX : commandSourceQueue_.front());
++      games::mgs::bindInterfaceGeometry(packet,commandSourceQueue_.empty() ? UINT32_MAX : commandSourceQueue_.front(),
++                                        isPicture(packet.state.drawArea.left));
+     }
+     if(!ribbons.empty()) {
+       metrics::count("mgs.presentation.vector_line_segments",ribbons.size());
+@@ -5555,6 +5616,7 @@ void GPU::executeCPUToVRAM() {
+   vramTransfer_.currX = vramTransfer_.destX;
+   vramTransfer_.currY = vramTransfer_.destY;
+ 
++  uploadedToScreen(vramTransfer_.destX, vramTransfer_.destY, w, h);
+   uint32_t pixels = w * h;
+   vramTransfer_.transferWordsRemaining = (pixels + 1) / 2;
+   vramTransfer_.transferPixelsRemaining = pixels;
+diff --git a/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp b/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp
+index 1212595..8ab0a14 100644
+--- a/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp
++++ b/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp
+@@ -1023,7 +1023,7 @@ VulkanReplayBakeReason validateDraw(const ReplayExecutionOperation &item,
+ 
+   // Owned SGT/panorama transforms and analytic line ribbons have genuine
+   // affine subpixel XY. They do not claim a GTE projection or invented depth.
+-  const bool sourceScreenXY=packet.route==PacketRoute::Screen2D &&
++  const bool sourceScreenXY=packet.flatLayer || packet.route==PacketRoute::Screen2D &&
+       ((packet.opcode&0xe0u)==0x40u ||
+        (packet.surfaceEffect.actor>=0x10000u && packet.surfaceEffect.actor<0x200000u &&
+         (packet.surfaceEffect.kind==MgsSurfaceKind::Authored ||
+@@ -1044,7 +1044,7 @@ VulkanReplayBakeReason validateDraw(const ReplayExecutionOperation &item,
+       return VulkanReplayBakeReason::NonFiniteVertexAttribute;
+     }
+     if (nativeFallback) {
+-      if (vertex.x != vertex.nativeX || vertex.y != vertex.nativeY ||
++      if ((!packet.flatLayer && vertex.x != vertex.nativeX) || vertex.y != vertex.nativeY ||
+           vertex.w != CRASH_REPLAY_FALLBACK_W || vertex.preciseXY ||
+           vertex.preciseX || vertex.preciseY)
+         return VulkanReplayBakeReason::IncompletePrecisionProvenance;
+diff --git a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+index 5c62693..2f3265c 100644
+--- a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
++++ b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+@@ -26904,6 +26904,7 @@ struct RendererVulkan::Impl {
+            !replayGeometryResources.feedbackLayoutsInitialized;
+   }
+ 
++  uint32_t picture = 0; // see GPU::DisplayState
+   VkRect2D scanoutActiveRect(const DisplayScanoutPlan &scanout) const {
+     const auto viewport = mapVulkanScanoutViewport(scanout, scanoutExtent.width,
+                                                    scanoutExtent.height);
+@@ -27130,7 +27131,7 @@ struct RendererVulkan::Impl {
+       MgsSsaoPush push;
+       push.scanout = makeVulkanScanoutPushConstants(scanout, scale);
+       const auto &p = it->projection;
+-      push.camera = {p[0] * (games::mgs::widescreen16x9() ? 0.75f : 1.0f), p[0],
++      push.camera = {p[0] * (games::mgs::wideNow() ? 0.75f : 1.0f), p[0],
+                      p[1], p[2]};
+       return push;
+     }
+@@ -27205,8 +27206,8 @@ struct RendererVulkan::Impl {
+     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                             nativeSnapshotPipelineLayout, 0, 1,
+                             &nativeSnapshotDescriptor, 0, nullptr);
+-    const VulkanScanoutPushConstants push =
+-        makeVulkanScanoutPushConstants(scanout, 1u);
++    VulkanScanoutPushConstants push = makeVulkanScanoutPushConstants(scanout, 1u);
++    push.active[3] |= picture << 8;
+     if (!isVulkanScanoutPushConstantsValid(push))
+       throw std::runtime_error("invalid Vulkan native scanout push constants");
+     vkCmdPushConstants(commandBuffer, nativeSnapshotPipelineLayout,
+@@ -27405,8 +27406,9 @@ struct RendererVulkan::Impl {
+                            VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push),
+                            &push);
+       } else {
+-        const VulkanScanoutPushConstants push = makeVulkanScanoutPushConstants(
++        VulkanScanoutPushConstants push = makeVulkanScanoutPushConstants(
+             scanout, replayResources.internalScale);
++        push.active[3] |= picture << 8;
+         if (!isVulkanScanoutPushConstantsValid(push))
+           throw std::runtime_error(
+               "invalid Vulkan precision scanout push constants");
+@@ -28198,7 +28200,7 @@ struct RendererVulkan::Impl {
+     if (options.ambientOcclusion && games::mgs::active() && presentReplayAtlas &&
+         displayScanoutHasActiveImage(scanout)) {
+       if (replayBatch && preparedReplayGeometry) rememberMgsSsaoCameras(*replayBatch);
+-      aoPush=mgsSsaoPush(scanout);
++      if (!picture) aoPush=mgsSsaoPush(scanout);
+       if (aoPush) ensureMgsSsao(scanout);
+       else ps1::metrics::count("mgs.ssao.no_camera");
+     }
+@@ -29424,6 +29426,7 @@ void RendererVulkan::renderFrame() {
+     }
+     ps1::metrics::setState("host.renderer.scanout.interlace_deferred",
+                            deferredInterlace ? 1 : 0);
++    impl_->picture = options_.presentationAspectWidth == 16 ? displayState.picture : 0;
+     if (!impl_->render(window_, nativeSnapshotUploadBuffer_, upload, scanout,
+                        options_, replaySnapshot ? &*replaySnapshot : nullptr,
+                        presentationView_)) {
+diff --git a/engine/ps1Test/runtime/test_mgs_hd_model.cpp b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
+index 157fb7e..4a6a1ac 100644
+--- a/engine/ps1Test/runtime/test_mgs_hd_model.cpp
++++ b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
+@@ -323,3 +323,63 @@ TEST(MgsHdModel, RefusesDamagedFilesWithoutTouchingTheCache) {
+   EXPECT_FALSE(load({}, cache));
+   EXPECT_EQ(cache.bytes().size(), before);
+ }
++
++TEST(MgsHdModel, OnlyTheSpeakerOfTheFilmMovesTheMouth) {
++  auto cache = realCache();
++  if (cache.bytes().empty())
++    GTEST_SKIP() << "needs the local asset cache";
++  const auto talking = [&](uint32_t lastVertex) {
++    Bytes file;
++    for (char c : std::string("MGSHD006"))
++      file << c;
++    file << 1u << 1u << 0u << 0u << 0u;
++    const auto one = body(0);
++    file << uint32_t(one.size());
++    file.insert(file.end(), one.begin(), one.end());
++    file << 2u << 1u << lastVertex; // speaker 2, one point: 8 down, 4 wide, 2 forward
++    for (int16_t v : {0, -128, 0, 64, 0, 0, 0, 0, 32, 0})
++      file << v;
++    for (char c : std::string("SPEECH01"))
++      file << c;
++    file << 2u;
++    file << 100u << 7u << 50u << 1u << 2u << 10u << 2u; // from frame 10, two frames
++    for (uint8_t v : {255, 0, 0, 0, 255, 51, 0, 0})
++      file << v;
++    file << 100u << 7u << 60u << 1u << 2u << 10u << 1u; // the same length and cast
++    for (uint8_t v : {0, 0, 255, 0})
++      file << v;
++    return file;
++  };
++  ASSERT_TRUE(load(talking(1), cache));
++  using Mouth = std::array<float, 3>;
++  EXPECT_EQ(mgs::mouthOf(2, {100, 7, 50, 10}), (Mouth{1, 0, 0}));
++  EXPECT_EQ(mgs::mouthOf(2, {100, 7, 50, 11}), (Mouth{0, 1, .2f}));
++  EXPECT_EQ(mgs::mouthOf(2, {100, 7, 60, 10}), (Mouth{0, 0, 1})); // told apart by the subtitles
++  EXPECT_EQ(mgs::mouthOf(1, {100, 7, 50, 10}), Mouth{}); // somebody else
++  EXPECT_EQ(mgs::mouthOf(2, {100, 8, 50, 10}), Mouth{}); // another cast
++  EXPECT_EQ(mgs::mouthOf(2, {100, 7, 50, 9}), Mouth{});
++  EXPECT_EQ(mgs::mouthOf(2, {100, 7, 50, 12}), Mouth{});
++  EXPECT_EQ(mgs::mouthOf(2, {}), Mouth{}); // no film
++  mgs::SceneSnapshot scene;
++  scene.view = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
++  mgs::SceneInstance instance;
++  instance.asset = 0;
++  for (unsigned i = 0; i < 2; ++i) {
++    mgs::SceneModel joint;
++    joint.presentationWorld = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, float(i * 10), 100, 1};
++    instance.models.push_back(joint);
++  }
++  const auto shut = mgs::poseHdModel(scene, instance);
++  scene.film = {100, 7, 50, 10};
++  const auto open = mgs::poseHdModel(scene, instance);
++  ASSERT_EQ(shut.size(), 1u);
++  ASSERT_EQ(open.size(), 1u);
++  const auto &a = shut[0].batch->vertices, &b = open[0].batch->vertices;
++  EXPECT_EQ(a[0], b[0]);
++  EXPECT_NEAR(b[1][1] - a[1][1], -8 * 58.0 / 64, 1e-4);
++  EXPECT_EQ(a[2], b[2]);
++  EXPECT_FALSE(load(talking(3), cache)); // a point which the body does not have
++  auto cut = talking(1);
++  cut.resize(cut.size() - 4);
++  EXPECT_FALSE(load(cut, cache));
++}
+diff --git a/engine/ps1Test/runtime/test_mgs_profile.cpp b/engine/ps1Test/runtime/test_mgs_profile.cpp
+index e7bf25e..0a595a4 100644
+--- a/engine/ps1Test/runtime/test_mgs_profile.cpp
++++ b/engine/ps1Test/runtime/test_mgs_profile.cpp
+@@ -5,6 +5,8 @@
+ #include "runtime/cdrom/cdrom_controller.h"
+ #include "runtime/psyq/psyq_state.h"
+ #include <array>
++#include <cstring>
++#include <vector>
+ #include <gtest/gtest.h>
+ #include <limits>
+ 
+@@ -185,3 +187,32 @@ TEST(MgsProjection, DisabledProfileIsIdentityAndTranslationDoesNotOverflow) {
+   EXPECT_EQ(int32_t(memory.read32(0x1014)), -1610612736);
+   ps1::games::mgs::configure(false, false);
+ }
++
++TEST(MgsPictureStage, MenusMadeOfPicturesAreDrawnAndShownInFourToThree) {
++  std::vector<uint8_t> ram(0x200000);
++  const auto enter = [&](const char *name) {
++    std::memset(ram.data() + 0xadb34, 0, 12);
++    std::memcpy(ram.data() + 0xadb34, name, std::strlen(name));
++    ps1::games::mgs::observeStage(ram);
++  };
++  ps1::games::mgs::configure(true, true);
++  enter("title");
++  EXPECT_TRUE(ps1::games::mgs::pictureStage());
++  EXPECT_TRUE(ps1::games::mgs::patternStage());
++  EXPECT_FALSE(ps1::games::mgs::wideNow());
++  enter("select1");
++  EXPECT_TRUE(ps1::games::mgs::patternStage());
++  enter("option");
++  EXPECT_TRUE(ps1::games::mgs::pictureStage());
++  EXPECT_FALSE(ps1::games::mgs::patternStage());
++  enter("s01a");
++  EXPECT_FALSE(ps1::games::mgs::pictureStage());
++  EXPECT_TRUE(ps1::games::mgs::wideNow());
++  EXPECT_TRUE(ps1::games::mgs::widescreen16x9());
++  ps1::games::mgs::configure(true, false); // a 4:3 screen shows everything as it is
++  enter("title");
++  EXPECT_FALSE(ps1::games::mgs::pictureStage());
++  EXPECT_FALSE(ps1::games::mgs::wideNow());
++  enter("s01a");
++  ps1::games::mgs::configure(false, false);
++}
+diff --git a/engine/ps1Test/runtime/test_mgs_surface_effects.cpp b/engine/ps1Test/runtime/test_mgs_surface_effects.cpp
+index aaa0ab5..2d513a7 100644
+--- a/engine/ps1Test/runtime/test_mgs_surface_effects.cpp
++++ b/engine/ps1Test/runtime/test_mgs_surface_effects.cpp
+@@ -456,3 +456,53 @@ TEST(MgsSurfaceEffectsSnapshotTest, OptInRetailRamProvesAnimationLayout) {
+   EXPECT_GT(metrics::get("mgs.effects.animation.identified"),0u);
+   EXPECT_EQ(metrics::get("mgs.effects.animation.unknown"),0u);
+ }
++
++TEST_F(MgsSurfaceEffectsTest, FlatThingsKeepTheirShapeOnAWideScreen) {
++  configure(true, true);
++  const auto flat = [&](double left, double right, int offsetX, int offsetY) {
++    auto p = packet();
++    p.route = PacketRoute::Screen2D;
++    p.validMask = 0;
++    p.vertexCount = 4;
++    p.originalMesh.reset();
++    p.surfaceEffect = {};
++    p.state.drawArea = {0, 0, 319, 223};
++    p.state.drawOffset = {offsetX, offsetY};
++    p.state.texturePage.depth = TextureDepth::Indexed4;
++    for (unsigned k = 0; k < 4; ++k)
++      p.vertices[k].x = k & 1 ? right : left;
++    return p;
++  };
++  auto text = flat(60, 260, 0, 0);
++  EXPECT_TRUE(keepFlatProportions(text));
++  EXPECT_TRUE(text.flatLayer);
++  EXPECT_DOUBLE_EQ(text.vertices[0].x, 85);
++  EXPECT_DOUBLE_EQ(text.vertices[1].x, 235);
++  auto fade = flat(0, 320, 0, 0); // from border to border
++  EXPECT_FALSE(keepFlatProportions(fade));
++  auto world = flat(60, 260, 160, 112); // counted from the middle of the screen
++  EXPECT_FALSE(keepFlatProportions(world));
++  EXPECT_DOUBLE_EQ(world.vertices[0].x, 60);
++  auto radar = flat(240, 300, 269, 42);
++  radar.state.drawArea = {235, 16, 304, 68};
++  EXPECT_TRUE(keepFlatProportions(radar));
++  EXPECT_EQ(radar.state.drawArea.left, 216);
++  EXPECT_EQ(radar.state.drawArea.right, 268);
++  auto hidden = flat(700, 720, 0, 0); // drawn beside the screen, into a texture
++  hidden.state.drawArea = {640, 0, 959, 223};
++  EXPECT_FALSE(keepFlatProportions(hidden));
++  // The Codec draws its digits in a corner and copies them to their place.
++  auto copy = flat(90, 230, 0, 0);
++  copy.textured = true;
++  copy.state.texturePage.depth = TextureDepth::Direct15;
++  copy.state.texturePage.baseX = copy.state.texturePage.baseY = 0;
++  for (unsigned k = 0; k < 4; ++k)
++    copy.vertices[k].u = k & 1 ? 140 : 0;
++  auto same = copy;
++  for (unsigned k = 0; k < 4; ++k)
++    same.vertices[k].u = same.vertices[k].x;
++  EXPECT_TRUE(keepFlatProportions(copy));
++  EXPECT_DOUBLE_EQ(copy.vertices[0].u, 40);
++  EXPECT_DOUBLE_EQ(copy.vertices[1].u, 145);
++  EXPECT_FALSE(keepFlatProportions(same));
++}

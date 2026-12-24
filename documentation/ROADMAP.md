@@ -24,18 +24,14 @@
   16 parts → HD mesh override in the recomp's renderer. (Disc repacking is not possible: RESEARCH.md.)
 - Original animations + ≥1 cinematic intact; no gameplay/collision regressions; perf vs. baseline.
 
-## Idea - Talking faces and livelier films  *(looked into 2026-12-24, nothing built)*
-Known:
-- Twin Snakes' film models have 32 face bones: jaw (42, hinge at 0,572,15), lips, eyelids, brows, cheeks. Disc 1 has such a
-  model of Snake, Meryl, Otacon, Liquid, Ocelot, Mantis, Raven, Wolf, Baker, the DARPA chief, Johnny and the Ninja.
-- The original's film sound is one stream with its own exact clock; the runtime makes every sample itself.
+## Talking faces and livelier films  *(step 1 done 2026-12-24)*
+Done: mouths follow the voices in 94 films (CHANGELOG).
 
-Open: how well a voice can be told from music and effects in that stream; who speaks (head movement, subtitles, or a
-table per film); how the original head pose and a moving jaw look together.
+Next, each step useful alone: (2) blinking and small eye movements (the film heads have the bones); (3) mouths for remarks in the game (`VOX.DAT`);
+(4) smooth in-between pictures in films (the switch exists, off by default); (5) breathing, finger poses, moving hair and coats on top of
+the original movement; (6) gestures from Twin Snakes' own motion data (`MAR`, not decoded yet).
 
-Order, each step useful alone: (1) jaw and lips from loudness, one film first; (2) blinking and small eye movements; (3) smooth
-in-between pictures in films (the switch exists, off by default); (4) breathing, finger poses, moving hair and coats on
-top of the original movement; (5) gestures from Twin Snakes' own motion data (`MAR`, not decoded yet).
+Also open: HD bodies for the 24 packed models of the helicopter fight and `s14e`.
 
 ## Milestone C3/C4 — Restoration via existing hooks (before cinematics)
 - Classic/Modern gameplay modes via mgs-snakes codes/file mods (no progression blockers).

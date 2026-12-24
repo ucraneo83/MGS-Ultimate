@@ -18,6 +18,22 @@ His outfits, all with the same 16 joints (within 6 units):
 
 Not replaced: 9671 and 18023 (stages `s10a`, `s10ar`), 18649 (tuxedo).
 
+## MGS1: films and voices (`DEMO.DAT`, `VOX.DAT`)
+Reader: `shared/cinematic-tools/mgs_stream.py`. A stream starts on a sector and is a run of chunks: type (1 byte), size with these four
+bytes (3 bytes), data. `10` announces a kind, `02` sound header (rate 0x0C00 = 33,075 Hz, 1 or 2 channels), `01` PS1 ADPCM (stereo: first
+half of each chunk left, second half right), `03`/`04` subtitles, `05` one film frame (30 a second), `F0` end.
+- Subtitles count quarters of the sound clock, 24.61 a second. Entry: u32 step to the next, start, length, 0, text.
+- First frame record: u32 0, frames, maps, models, offset of the maps, offset of the models; per model 20 bytes, file id at 8.
+- In memory (USA): film actor function `8007c024`, frame at +44, first record at +48; current subtitle block at `800baaa8`.
+
+## MGS1: several models in one file (`KMDa`)
+u32 magic, count, offset of the shared data - 16, its size; then per model u32 file id and a KMD header with its parts. The loader sets the
+top bit of normal indices at seams, which single models have on the disc.
+
+## Twin Snakes: face bones
+Film models have 53 bones: 21 head, 22-25 lower lip, 34-35 upper lip, 36-37 corners, 42 jaw, 26-27 and 45-52 lids and lashes, 28-33 brows. The game's
+own models have 21 bones and the same head in the same place; a film model's id is often the game's + 0x109.
+
 ## Twin Snakes: model (`k`, id 0x0A......)
 Reader: `shared/asset-converter/tts_model.py`. A descendant of KMD: one mesh per bone, same rest pose, same axes.
 

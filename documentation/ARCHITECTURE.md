@@ -12,6 +12,14 @@ The original game runs unchanged. Its models are only replaced in the picture.
 4. `mgs_mesh_replay.cpp` hides the original faces and inserts one draw per texture. They enter the drawing
    order at the body's nearest distance, so the ground shadow stays below it.
 5. The game's own lights are applied per pixel.
+6. Speech: `mgs_speech.py` turns the films' sound into three numbers per picture (open, wide, round) for each speaker; `speakers.py` names
+   the speaker of every line. Both are in the model file. While a film runs, the program reads its length, cast and frame from
+   the film's own actor in memory and moves the mouth points of the body whose speaker talks (`mouthOf`).
+
+### Flat things on a wide screen
+The world counts its coordinates from the middle of the screen, menus and texts from a corner. What counts from a corner is drawn three
+quarters as wide around the middle (`keepFlatProportions`), except pieces from border to border. Screens made only of pictures (title,
+difficulty, options, briefing...) are drawn as on a 4:3 screen and placed by the last shader (`present_picture.glsl`), which also makes the sides.
 
 It falls back to the original body, for that picture, when the game gives it a special look: stealth camouflage,
 thermal goggles, see-through states, or a face the game changed itself. Guest memory, collision and saves never see it.

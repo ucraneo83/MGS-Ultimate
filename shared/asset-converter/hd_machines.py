@@ -72,6 +72,14 @@ def M(assets, pieces, way, **how):
     return dict(assets=assets, pieces=pieces, way=way, **how)
 
 
+# Twin Snakes' capsule has more room than the original's, and Snake is as big in both. Fittings which would stand in his
+# chest and arms go outwards, just as far as he needs in the film, or away: middle of the piece, then its way or None.
+POD_ROOM = [((-184, -191, 1270), (-90, -94)), ((187, -191, 1270), (91, -93)), ((210, -142, 1449), (58, -39)), ((-219, -142, 1449), (-42, -27)),
+            ((-216, -122, 467), (-9, -5)), ((-256, -130, 1110), (-71, -36)), ((-223, -220, 303), (-78, -77)), ((227, -211, 303), (88, -82)),
+            ((212, 92, 849), (37, 16)), ((30, -213, 750), (12, -89)), ((-210, -166, 1271), (-102, -81)), ((264, -143, 995), (70, -38)),
+            ((213, -166, 1271), (102, -80)), ((-145, -101, 291), (-107, -74)), ((-252, -43, 836), (-69, -12)), ((262, -35, 701), (79, -11)),
+            ((175, -115, 1290), None), ((-188, -148, 1282), None), ((-199, -119, 1282), None), ((189, -148, 1282), None),
+            ((201, -119, 1282), None), ((0, -1, 1292), None)]
 MACHINES = {
     'wolf dog': M((9380, 9384), [('area14a', 0x0A913BA4)], 'bones', bones=WOLF, scale=1.32),
     'raven bird': M((7304,), [('demo08a', 0x0A2137BA)], 'bones', bones=RAVEN, scale=1.1, stretch={5: 1.56, 7: 1.56, 8: 1.56, 10: 1.56},
@@ -177,9 +185,9 @@ MACHINES = {
     'bandana': M((19336,), [('r_sna', 0x0A265239, dict(strand=(0, 1, 2, 3), lay=33)), ('r_sna', 0x0A26523A, dict(strand=(0, 4, 5, 6), lay=-31))],
                  'move', scale=.98, shift=(0, 0, 0), part=0, keep=(0,)),
     'pod open': M((19144,), [('demo50a', 0x0A98ACE3)], 'move', scale=(.527, .527, .635), shift=(1932.8, -565.7, 2116), part=7, gain=1.9, inside=((-3667.5, 1073.5), 480),
-                  drop=lambda m: m == 3),
+                  drop=lambda m: m == 3, room=POD_ROOM),
     'pod opening': M((19145,), [('demo50a', 0x0A98ACE3)], 'move', scale=(.527, .527, .635), shift=(1932.8, -565.7, 2116), part=6, gain=1.9, inside=((-3667.5, 1073.5), 480),
-                  drop=lambda m: m == 3),
+                  drop=lambda m: m == 3, room=POD_ROOM),
     'pod lid': M((19164,), [('demo50a', 0x0ADD9672)], 'move', scale=(.527, .527, .635), shift=(1932.8, -565.7, 2116), part=0, gain=1.9),
     'pod lid far': M((19165,), [('demo50a', 0x0ADD9672)], 'move', scale=(.527, .527, .635), shift=(1932.8, -565.7, 2116), part=0, gain=1.9),
     # The jeeps after the chase are part of the room, which keeps the rest of its own.
@@ -202,6 +210,38 @@ def gather(model, drop, without=()):
         F += [[first + i for i in t] for t in g['triangles']]
         T += [(g['textures'][1], bool(g['flags'] & 0x1000))] * len(g['triangles'])
     return np.array(V, float), np.array(N, float), np.array(UV, float), B, np.array(F), T
+
+
+def make_room(V, F, T, room):
+    """Moves or drops whole pieces, each found by the middle of its box."""
+    ids = {}
+    place = [ids.setdefault(tuple(p), len(ids)) for p in np.round(V * 4).astype(int).tolist()]
+    up = list(range(len(ids)))
+
+    def root(a):
+        while up[a] != a:
+            up[a] = up[up[a]]
+            a = up[a]
+        return a
+    for f in F:
+        for k in f[1:]:
+            up[root(place[k])] = root(place[f[0]])
+    of = np.array([root(place[f[0]]) for f in F])
+    stay, found = np.ones(len(F), bool), 0
+    for piece in set(of):
+        mine = of == piece
+        corners = np.unique(np.array(F)[mine])
+        middle = (V[corners].min(0) + V[corners].max(0)) / 2
+        for where, way in room:
+            if np.abs(middle - where).max() < 2.5:
+                found += 1
+                if way is None:
+                    stay &= ~mine
+                else:
+                    V[corners, :2] += way
+                break
+    print(f'  room: {found} of {len(room)} pieces')
+    return np.array(F)[stay], [t for t, k in zip(T, stay) if k]
 
 
 def samples(tri, step):
@@ -385,6 +425,8 @@ def build(name, cache, disc, picture, pack):
             V, N = V * s + m['shift'], N / s
             if 'floor' in m:  # its lower box would show below REX's head
                 V[:, 1] = np.maximum(V[:, 1], m['floor'])
+            if 'room' in m:
+                F, T = make_room(V, F, T, m['room'])
             if 'touch' in m:
                 m['touch'](V)
             if 'head' in m:  # it turns: everything above the neck, whatever mesh it is in

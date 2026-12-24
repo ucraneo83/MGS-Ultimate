@@ -1,5 +1,26 @@
 # CHANGELOG
 
+## 2026-12-24 - Talking faces, true proportions, cleaner opening (Windows candidate 12, Steam Deck candidate 11, patch 0011)
+**From the owner's play test of the opening:**
+- Logo, title and texts are no longer pulled wide. Menus, subtitles, radar and life bar keep their 4:3 shape on a wide screen.
+  Title and difficulty screens are shown whole in 4:3 and their pattern goes on to both sides, mirrored; the white of the Konami
+  logo goes on to the edges; options and other menus fade out at the sides; video clips have black sides.
+- The lighter blue stripes at both sides of every underwater shot are gone: the colour of the water faded out there together
+  with its ripples.
+- No more double pictures of the submarine and in the capsule: films of the original mix in the picture before, a soft trail at
+  320 pixels but a ghost at 1080p. Left out in films; `PS1_MGS_FILM_BLUR=1` brings it back. The zoom blur of some fights stays.
+- Snake fits into his capsule: 16 fittings moved outwards, just as far as he needs in the film, 6 small ones left out.
+
+**Talking faces:**
+- In the films the mouths move with the voices: open, wide and round, worked out beforehand from the sound on the owner's discs
+  for 94 films (77 minutes of speech). Each line has its speaker, so only the one who talks moves his lips.
+- Snake, Meryl, Otacon, Liquid, Ocelot, Wolf, Raven, Baker, the DARPA chief, unmasked Mantis and the unmasked Ninja have the heads of
+  Twin Snakes' films, with teeth and tongue. Masks, guards and voices over the Codec do not move.
+- Raven has his HD body in his fight and his last scene too (wounded there). The drum on his back is the original's. The program had not
+  recognised him: models packed several to a file get a mark from the loader.
+- File mark `MGSHD006`, 189 bodies, SHA-256 7b4ad11e...: **older programs refuse this file, copy both together.**
+- 1,380 unit tests pass (3 new); 31 are skipped, they need special hardware or data. Speed: 100% at the dock, before Raven's fight and in the ending (15.08 s for 15.05 s), two runs each, old and new; the first start after the update takes a few seconds longer.
+
 ## 2026-12-24 - Snake's hair cleaned up (new `characters.mgshd`, same programs)
 - The small black specks in Snake's hair are gone. They were a dark blob in the scalp's picture, repeated round the head and seen through the
   gaps between hard-cut strands. The strands now have soft edges and a solid middle.

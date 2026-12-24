@@ -4,8 +4,10 @@
 
 Needs numpy (and Pillow for previews); run it in WSL. The output holds game data: keep it on the owner's machines.
 
-File (little-endian): 'MGSHD005', u32 bodies, then per body: u32 n, u32[n] original assets, u64 the original's parts which
-it replaces (0: all; the others stay), u32 length, and a body:
+File (little-endian): 'MGSHD006', u32 bodies, then per body: u32 n, u32[n] original assets, u64 the original's parts which
+it replaces (0: all; the others stay), u32 length, a body, u32 who it is (hd_face.SPEAKERS, 0: nobody who talks), u32 points
+which move with the mouth, each: u32 vertex, i16[3][3] its way in steps for open, wide and round, i16 0. After the bodies the
+speech of the films (shared/cinematic-tools/mgs_speech.py), or nothing. A body:
 'MGSHD001', u32 first asset, parts, vertices, triangles, textures, byte length; parts x f32[3] rest joint; vertices x
 (i16[3] position x steps, i16 steps per unit (0: 16), f32[2] uv, i8[4] inward normal, u8[4] parts, u8[4] weights adding up to 255); triangles x
 (u32[3] vertex, u32 texture); textures x (u32 width, height, byte offset, flags: 1 cut-out, 2 draw the body first, 4 one-sided, 8 glass, 16 hair, 32 does not repeat); RGBA8 pixels.
@@ -21,6 +23,7 @@ os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')  # several bodies are made at
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import hd_face
 import hd_limbs
 import hd_machines
 import hd_pose
@@ -111,6 +114,10 @@ CAST = {
     'baker': ((6623, 6947), [P('demo06b', 0x0ABCF8F7)], {'held': CANE}),
     'baker no cane': ((6624, 6949), [P('demo06b', 0x0ABCF8F7)], {}),
     'raven': ((963,), [P('area08a', 0x0AF13B76)], {}),
+    # The boss carries his gun's drum on the back: the original's own is kept.
+    'raven armed': ((12421,), [P('area08a', 0x0AF13B76)], {'like': 963, 'keep': 'pack'}),
+    'raven last stand': ((12423,), [P('2:demo23a', 0x0AC85014)], {'like': 963, 'keep': 'pack'}),
+    'raven dying': ((12422,), [P('2:demo23b', 0x0AF882E5)], {'like': 963, 'keep': 'pack'}),
     'otacon': ((1178,), [P('area11a', 0x0A6139B4), P('area11a', 0x0A29275E, at=11), GLASSES], {}),
     'liquid coat': ((366, 4926), [P('r_dmo01', 0x0AF38A4A), LIQUID_HAIR], {'keep': 'skirt'}),
     'liquid': ((1542,), [P('area26a', 0x0AF39FE5), LIQUID_HAIR], {}),
@@ -143,8 +150,8 @@ CAST = {
 class Cache:
     def __init__(self, scripts, folder):
         sys.path.insert(0, scripts)
-        from mgs_assets import kmd
-        self.kmd, self.data = kmd, (Path(folder) / 'assets.mgsc').read_bytes()
+        from mgs_assets import kmd, zmd
+        self.kmd, self.zmd, self.data = kmd, zmd, (Path(folder) / 'assets.mgsc').read_bytes()
         self.sec = {}
         for i in range(9):
             tag, off, _, _ = struct.unpack_from('<4sIII', self.data, 16 + i * 16)
@@ -159,7 +166,11 @@ class Cache:
     def model(self, asset):
         """Joints, and per face: corner positions, texture coordinates, part, texture id."""
         rec = struct.unpack_from('<8I', self.data, self.sec['ASST'] + asset * 64 + 32)
-        models = self.kmd(self.data[self.sec['SRCE'] + rec[4]:self.sec['SRCE'] + rec[4] + rec[5]], True)['models']
+        source = self.data[self.sec['SRCE'] + rec[4]:self.sec['SRCE'] + rec[4] + rec[5]]
+        if source[:4] == b'KMDa':  # several models in one file, told apart by their name
+            models = next(m for m in self.zmd(source, True)['models'] if int(m['id'], 16) == rec[7])['parsed']['models']
+        else:
+            models = self.kmd(source, True)['models']
         joints, faces = [], []
         self.parents = tuple(m['parent'] for m in models)
         for m in models:
@@ -220,11 +231,12 @@ def stray_lock(g, triangle):
 class Pieces:
     """Corners and triangles gathered from several models that share the 21 body bones."""
     def __init__(self):
-        self.V, self.N, self.UV, self.W, self.F, self.T, self.far, self.wig = [], [], [], [], [], [], [], []
+        self.V, self.N, self.UV, self.W, self.F, self.T, self.far, self.wig, self.M = [], [], [], [], [], [], [], [], []
 
     def add(self, model, piece, joints):
+        mouth = hd_face.shapes(model) if hd_face.talks(model) else None
         for g in model.groups:
-            if piece['pick'] and not piece['pick'](g):
+            if piece['pick'] and not piece['pick'](g) or piece.get('face') and not hd_face.of_head(model, g):
                 continue
             first = len(self.V)
             for c in g['corners']:
@@ -241,6 +253,7 @@ class Pieces:
                 else:
                     for b, x in c['w']:
                         w[fold(model, b, g['bone'], piece.get('fingers'))] += x
+                self.M.append([hd_face.moved(x, p, c['w']) for x in mouth] if mouth else np.zeros((3, 3)))
                 if piece.get('decal'):
                     p += 1.5 * np.array(c['n'])
                 self.V.append(p); self.N.append(c['n']); self.UV.append(c['uv']); self.W.append(w)
@@ -526,6 +539,11 @@ def kept(kind, cache, assets, joints, faces, hd_colour):
         tip = {p: max(c[2] for q, _, o, _ in boots if o == p for c in q) for p in (12, 15)}
         fins = {t for q, _, p, t in faces if p in tip and max(c[2] for c in q) > tip[p] + 20}
         return FINNED, [([c - fjoints[p] + joints[p] for c in q], uv, p, t) for q, uv, p, t in faces if p in tip and t in fins], None
+    if kind == 'pack':  # what Raven has on his back and over the shoulder: pictures which he does not have without it
+        bare = {t for _, _, _, t in cache.model(963)[1]}
+        armed = [t not in bare for _, _, _, t in cache.model(12421)[1]]
+        cache.model(assets[0])
+        return assets[0], [f for f, own in zip(faces, armed) if own], None
     # Liquid's coat below the belt, without the trousers and boots
     return assets[0], [f for f in faces if f[2] in (0, 10, 11, 13, 14) and f[3] not in (0xE38A, 0xBE70)], hd_colour
 
@@ -558,8 +576,25 @@ def mean_colour(uv, tris, tex, images):
     return c[np.argsort(c.sum(1))[len(c) // 2]]
 
 
+def with_film_heads(pieces):
+    """The same pieces, but every head from the model which plays in the films: that one can move its mouth."""
+    out = []
+    for p in pieces:
+        film = hd_face.FILM_HEADS.get((p['group'], p['id']))
+        old = p['pick']
+        if not film or p.keys() & {'to', 'at', 'shift'}:
+            out.append(p)
+            continue
+        if old is not is_head:
+            out.append({**p, 'pick': (lambda g, old=old: not is_head(g) and (not old or old(g)))})
+        if old not in (NOT_HEAD, BANDAGED):
+            out.append(P(*film, face=True))
+    return out
+
+
 def build(name, cache, disc, groups):
     assets, pieces, extra = CAST[name]
+    pieces = with_film_heads(pieces)
     skeletons = []
     for a in assets:
         j, _ = cache.model(a)
@@ -602,7 +637,7 @@ def build(name, cache, disc, groups):
             use = {tuple(t) for t, d, c in zip(f, far, centre) if d > p['away'] and c[1] < p['below']}
             first = len(parts.V)
             tri = [i for i, t in enumerate(f) if tuple(t) in use]
-            for k in ('V', 'N', 'UV', 'W', 'far', 'wig'):
+            for k in ('V', 'N', 'UV', 'W', 'far', 'wig', 'M'):
                 getattr(parts, k).extend(getattr(tail, k))
             parts.F += [[first + x for x in tail.F[i]] for i in tri]
             parts.T += [tail.T[i] for i in tri]
@@ -614,6 +649,8 @@ def build(name, cache, disc, groups):
     after = fit.error()
     raw, N, UV, W, F = parts.arrays()
     V = fit.place(raw, W)
+    ways = np.array(parts.M)  # raw ways of the mouth, then as they are on the fitted body
+    ways = np.stack([fit.place(raw + ways[:, i], W) - V for i in range(3)], 1)
     if 'held' in extra:
         thing = held(extra['held'], disc, groups, raw, V, W, B, joints[shape[ROLE[extra['held']['bone']]]])
     if 'fold' in extra:  # his bandaged arm is held in front of the chest, and belongs to it
@@ -657,6 +694,19 @@ def build(name, cache, disc, groups):
         chest = [i for i, t in enumerate(F) if W[t, 2].mean() > .5]
         coat = mean_colour(UV, [F[i] for i in chest], [T[i] for i in chest], pictures) if extra['keep'] == 'skirt' else None
         source, stay, tint = kept(extra['keep'], cache, assets, joints, faces, coat)
+        if extra['keep'] == 'pack':  # the belt lies on his skin; the drum hangs free
+            skin, which = surface(V[np.array(F)], 10)
+            out = N[np.array(F)].mean(1)[which]
+            out /= np.maximum(np.linalg.norm(out, axis=1), 1e-6)[:, None]
+            moved = []
+            for q, uv, p, t in stay:
+                q = np.array(q, float)
+                near = np.linalg.norm(skin[None] - q[:, None], axis=2)
+                k = near.argmin(1)
+                if p in (0, 1) and near.min(1).max() < 130 and q[:, 2].min() > -60:
+                    q += out[k] * np.maximum(9 - ((q - skin[k]) * out[k]).sum(1), 0)[:, None]
+                moved.append((list(q), uv, p, t))
+            stay = moved
         slots, more = {}, [[], [], [], []]
         if tint is not None:
             shade = np.mean([cache.image(source, t)[..., :3].mean((0, 1)) for _, _, _, t in stay], 0)
@@ -680,7 +730,7 @@ def build(name, cache, disc, groups):
     err = ' '.join(f'{n} {fit.before[n]:.0f}>{after[n]:.0f}' for n in GROUPS)
     print(f'{name:20} {assets}: {len(F)} triangles, scale {fit.scale:.2f}, distance {err}', flush=True)
     shown = (V[np.array(F)], UV[np.array(F)], N[np.array(F)], [pictures[t] for t in T], faces, assets[0])
-    return labelled(assets, chunk), shown
+    return labelled(assets, chunk, (), hd_face.speaker(name), ways), shown
 
 
 def preview(name, shown, cache, folder):
@@ -711,10 +761,16 @@ def preview(name, shown, cache, folder):
     sheet.save(Path(folder) / f'{name.replace(" ", "_")}.png')
 
 
-def labelled(assets, chunk, partial=()):
-    """partial: the parts of the original which this replaces; the others stay. None: everything."""
+def labelled(assets, chunk, partial=(), speaker=0, ways=None):
+    """partial: the parts of the original which this replaces; the others stay. None: everything.
+    ways: for each of the first vertices, how far open, wide and round carry it."""
     mask = sum(1 << p for p in partial)
-    return struct.pack(f'<{len(assets) + 4}I', len(assets), *assets, mask & 0xFFFFFFFF, mask >> 32, len(chunk)) + chunk
+    move = np.zeros((0, 3, 3)) if ways is None or not speaker else np.round(ways * 16).astype(int)
+    use = np.nonzero(np.abs(move).max((1, 2)) > 0)[0] if len(move) else []
+    if len(use) == 0:
+        speaker = 0
+    tail = struct.pack('<2I', speaker, len(use)) + b''.join(struct.pack('<I10h', i, *move[i].ravel(), 0) for i in use)
+    return struct.pack(f'<{len(assets) + 4}I', len(assets), *assets, mask & 0xFFFFFFFF, mask >> 32, len(chunk)) + chunk + tail
 
 
 def job(name):
@@ -768,7 +824,9 @@ def main():
     missing = [n for n in ALL if not (parts / f'{n}.bin').exists()]
     if failed or missing:
         raise SystemExit(f'not written; failed: {failed}, missing: {missing}')
-    out = struct.pack('<8sI', b'MGSHD005', len(ALL)) + b''.join((parts / f'{n}.bin').read_bytes() for n in ALL)
+    speech = parts.parent / 'speech.bin'
+    out = struct.pack('<8sI', b'MGSHD006', len(ALL)) + b''.join((parts / f'{n}.bin').read_bytes() for n in ALL)
+    out += speech.read_bytes() if speech.exists() else b''
     Path(sys.argv[4]).write_bytes(out)
     print(f'{len(ALL)} bodies, {len(out) / 1e6:.1f} MB')
 

@@ -32,8 +32,8 @@ settings (it shows only when the model file is there) and press **Save settings*
   and Otacon's rooms.
 - Stealth camouflage and thermal goggles show the original bodies.
 - This PC already has the file. On the Deck, put `builds\steam-deck\characters.mgshd` in the same folder as the
-  AppImage and keep its name; the old `snake.mgshd` can be deleted. **Always copy both files together:** the model file of 2026-12-24, afternoon,
-  needs Deck candidate 10; an older one shows the original models. It is game data from your own disc: do not share it.
+  AppImage and keep its name; the old `snake.mgshd` can be deleted. **Always copy both files together:** the model file of 2026-12-24, evening,
+  needs Deck candidate 11; an older one shows the original models. It is game data from your own disc: do not share it.
 
 ## Steam Deck
 1. In Desktop Mode, copy `builds\steam-deck\MGS-Recomp-x86_64.AppImage` and the two folders
@@ -54,6 +54,8 @@ Upstream has never tested on a real Deck, so each answer is new information.
 - [ ] Snake moves with the D-pad and the stick, and the camera follows.
 - [ ] HD Snake: hood and goggles at the dock, he changes in the lift, and his arms, hands and gun look right.
 - [ ] HD guards at the heliport, then every new person you meet: body, hands and weapon look right, no missing parts.
+- [ ] New on 2026-12-24, evening: logo, title and subtitles in their true shape, no blue stripes or ghosts in the opening, Snake
+  free in his capsule, mouths that move with the voices (does anyone move his lips at another one's line?).
 - [ ] New on 2026-12-24: the inside of the pod in the opening, the dock lift, the helicopter film, the jeep wrecks in the ending,
   Snake's eyes behind his goggles, the glass of the helicopter, soft hair and lashes, Meryl's face.
 - [ ] Speed feels right outdoors at the heliport. Note the FPS from the Steam overlay.

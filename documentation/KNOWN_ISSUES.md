@@ -29,7 +29,7 @@
   (`tests/stage_jump.py`), not by playing there: Snake (five outfits), bare-chested Snake, Meryl, disguised Meryl, Meryl in
   the jeep, Otacon, Liquid (coat, wounded), Mantis (coat, fight, dying), Ocelot (coat, revolver), Baker, DARPA chief,
   Ninja, snow, hangar, gas and jeep-chase soldiers, both men of the opening.
-- **Only checked as still pictures beside the original, not in the game:** Raven, Wolf (all three), tank gunner, tower
+- **Only checked as still pictures beside the original, not in the game:** Wolf (all three), tank gunner, tower
   soldiers, bandaged Ocelot, unmasked Mantis, Liquid unwounded, Ninja with gun arm, unmasked or red, Snake in the
   tuxedo, wounded Snake, Meryl's bandages, and Meryl without her trousers (cell area and `s07c`).
 - Not checked: every weapon in HD hands, first-person view, ladders, ropes, a complete playthrough.
@@ -73,7 +73,14 @@
 - That film still draws about 25-30 pictures a second with a few 40-48 ms gaps: the game's own work, not the graphics card.
 - **Fixed by us (patch 0008): a rare error while the Windows version closes** (0xC0000005 or 0xC000041D). NVIDIA's driver
   left a message hook behind and was unloaded before the last windows closed.
-- HD faces do not move. The original heads are also one rigid piece, so there is no motion to follow.
+- **Talking faces:** only in the films streamed from the disc. In-game remarks, the briefing and the Codec's portraits are as before. The
+  mouth follows the sound, not the letters; under loud music or noise it can open a little wrongly. Speakers were assigned from the script
+  and checked against the voices (90% agreement by voice alone; the rest judged by the text), so a single line may have the wrong mouth.
+  Eyes and brows do not move yet. Seen in the game: Meryl and Snake in the ending and under the jeep, Raven before his fight.
+- **Flat layer in 4:3:** radar, life bar and item windows now stand further in from the edges. Not seen yet: pause menu, scope, camera,
+  disc change, results, a video clip inside a film.
+- 24 more original models are packed several to a file (`s11a`, `s11c`: helicopter fight; `s14e`) and still have no HD body: they were overlooked
+  before. The program recognises them now.
 - See-through effects inside his own depth range (breath, smoke touching him) can be hidden behind the HD body.
 - Our copy of Twin Snakes disc 2 has a gap of 14,657,162 zero bytes from byte 864,303,432 (exactly two thirds of the file).
   It hits two music banks and the sound streams 0001, 0003 and 0004, not the models. Branch C needs a complete copy.

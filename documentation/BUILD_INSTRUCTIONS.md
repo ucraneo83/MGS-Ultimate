@@ -26,6 +26,12 @@ OPENBLAS_NUM_THREADS=1 python3 shared/asset-converter/hd_cast.py ~/mgs/mgsone-re
   assets-local/derived/mgs1-cache "<Twin Snakes disc 1 image>|<disc 2 image>" assets-local/derived/hd/characters.mgshd \
   assets-local/derived/hd/preview [names, to make only those again]
 ```
+The speech of the films comes first (2 minutes); its result is taken into the model file:
+```
+python3 shared/cinematic-tools/mgs_speech.py <DEMO.DAT of disc 1> <DEMO.DAT of disc 2> assets-local/derived/hd/speech.bin
+```
+`mgs_disc.py <disc.bin> /MGS/DEMO.DAT <output>` takes DEMO.DAT from a disc image.
+
 Each preview picture shows original, HD front and back, both sides, and both laid over each other.
 Copy the file to `userdata/hd/` (Windows package) or next to the AppImage.
 
