@@ -11,7 +11,7 @@ Environment and the seven candidate projects have been **independently verified*
 `documentation/RESEARCH.md`). The project tree exists. **Branch A (PSX) is dropped** at the owner's
 direction; work is focused on **Branch B (Native HD)** and **Branch C (Twin Snakes Faithful)**.
 Lawful sources are confirmed: Master Collection (reference), Twin Snakes GameCube disc 1,
-and MGS1 **US SLUS** + Integral PSX discs. MGS1 discs and Twin Snakes disc 1 are verified; disc 2 is missing. See `documentation/ASSET_PROVENANCE.md`.
+and MGS1 **US SLUS** + Integral PSX discs. MGS1 discs and Twin Snakes disc 1 are verified; disc 2 is here for its models, but its sound is incomplete. See `documentation/ASSET_PROVENANCE.md`.
 
 ## The three independent branches
 

@@ -62,6 +62,16 @@ class Disc:
         return out
 
 
+class Discs:
+    """Both discs of the game: `2:` before the name of a group reads it from the second one."""
+    def __init__(self, *images):
+        self.discs = [Disc(i) for i in images]
+
+    def group(self, name):
+        number, _, rest = name.rpartition(':')
+        return self.discs[int(number or 1) - 1].group(rest)
+
+
 def main():
     disc, group, out = Disc(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
     if group not in disc.table:

@@ -633,7 +633,7 @@ def job(name):
     from contextlib import redirect_stdout
     log = io.StringIO()
     with redirect_stdout(log):
-        cache, disc = Cache(sys.argv[1], sys.argv[2]), tts_extract.Disc(sys.argv[3])
+        cache, disc = Cache(sys.argv[1], sys.argv[2]), tts_extract.Discs(*sys.argv[3].split('|'))
         if name in hd_machines.MACHINES:
             chunk, shown = hd_machines.build(name, cache, disc, picture, pack)
             chunk = labelled(hd_machines.MACHINES[name]['assets'], chunk)

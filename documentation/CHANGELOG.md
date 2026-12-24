@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 2026-12-24 - Models from Twin Snakes disc 2, and wrong textures repaired (new `characters.mgshd`, same programs)
+- 13 more HD models (148 in all): the jeep, its wheels and machine gun, the fuel drums, the ending's snowmobile (three
+  versions), stag and young deer, the crane and its hook in the blast furnace, the barrels of Raven's gun, and Liquid at REX's controls.
+- **Fixed, wrong since the first HD model:** Twin Snakes leaves out a list of texture coordinates when it equals the list
+  of positions; we read it as "all the same point". 1,271 of 258,904 triangles on 106 of the 135 older models had one flat
+  colour (trophy, missiles, camera arms, soles, small spots on people). Missing normals follow the same rule. No shape moved.
+- The screens of the monitors in Otacon's laboratory were blank because of it: they show the main menu of the GameCube.
+- Liquid's face now turns together with his hair in REX's cockpit.
+- New `rvz_to_iso.py` unpacks Dolphin's RVZ images. `launch_check.py --disc2` starts with the second disc, which the last films need.
+- Speed is unchanged: 100% in three places (dock, jeep chase, ending), two runs each, against the previous file.
+- Two full builds gave the same file (one model was finished after them). SHA-256 905522ef...; 125.6 MB. Works with Steam Deck candidates 6-8 and Windows candidates 7-9.
+
 ## 2026-12-24 - The remaining people, machines and objects in HD (new `characters.mgshd`, same programs)
 - 38 more HD models (135 in all): Meryl and Wolf lying wounded, Liquid in the helicopter and in REX's cockpit, the body
   and Johnny in the cells, the Ninja's cut-off arm, the parked tanks' hulls, helicopter missiles, REX's missile and cockpit,

@@ -59,6 +59,7 @@ def main():
     p.add_argument('--env', action='append', default=[], metavar='NAME=VALUE', help='extra variable for the game')
     p.add_argument('--save-at', type=int, help='write a state at this VBlank and exit (runs without graphics)')
     p.add_argument('--load', type=Path, help='output folder of an earlier --save-at run, to start from its state')
+    p.add_argument('--disc2', action='store_true', help='start with the second disc in the drive: films after the lift to REX')
     a = p.parse_args()
     root, out = a.package.resolve(), a.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
@@ -73,6 +74,8 @@ def main():
     for key, name in (('memory_cards', 'cards'), ('savestates', 'states')):
         (out / name).mkdir()
         text = text.replace((paths.data / key).as_posix(), (out / name).as_posix())
+    if a.disc2:
+        text = text.replace('disc1.cue', 'disc?.cue').replace('disc2.cue', 'disc1.cue').replace('disc?.cue', 'disc2.cue')
     if a.vsync:
         text = re.sub(r'(?m)^vsync = \w+', f"vsync = {'true' if a.vsync == 'on' else 'false'}", text)
     (out / 'runtime.toml').write_text(text, encoding='utf-8')

@@ -46,7 +46,8 @@ Count at 0x10, offset of a standard GameCube **TPL** file at 0x18, then records 
 image number at +0x1C). Formats seen: C8, C4, RGBA8, CMPR.
 
 Mesh group flag 0x1000 means "drawn with the alpha of its texture" (hair, lashes, lenses, badges). Without it, alpha
-holds something else and must be ignored. Face strips may have no normals (offset 0). Bone numbers past the end of the
+holds something else and must be ignored. A strip without a list of nodes or normals (offset 0)
+uses its list of positions for them. Bone numbers past the end of the
 bone list are small helper bones; they follow the body part of their mesh. Exception: film models with 53 bones number 17
 finger bones per hand from there: 53-69 right, 70-86 left (`nja_dmo`, 21 bones: 21-37 and 38-54).
 

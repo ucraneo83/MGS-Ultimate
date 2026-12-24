@@ -38,15 +38,19 @@
 - **Animals and machines seen in the game:** wolves, raven, tank (film, hangar), helicopter (film), REX (fight start),
   submarine and pod, Raven's gun, Johnny, Baker sitting. Not seen in the game: mouse, gun camera, the dead DARPA chief,
   the helicopter fight itself, damage states of machines.
-- Still original because Twin Snakes disc 1 does not have them: the jeep and its machine gun, the snowmobile, the animals of
-  the ending, the helicopter's pilot, the pod while it opens, first-person arms and hands with cards, the empty uniform.
+- Still original because neither Twin Snakes disc has a match: the helicopter's pilot and canopy, the pod while it opens,
+  first-person arms and hands with cards, the empty uniform, Liquid's reaching hand after the chase, burst drums, the
+  overturned jeep after the chase (it is part of the room).
+- **From disc 2, seen in the game** (jumps to `s19b` and `ending`): jeep, wheels, machine gun, drums, snowmobile, both deer.
+  Only drawn beside the original: the snowmobile of Otacon's ending, crane and hook, barrels of Raven's gun, Liquid at the controls.
+- The HD jeep has no radio boxes at the back; its shadow is a solid dark shape, as HD bodies cannot be see-through.
 - Still original on purpose: rooms, doors, beams, containers; item boxes and cardboard boxes (their colours and labels
   tell what is inside); identity cards and pictures (flat); REX standing in the hangar (it is part of the room).
 - **Objects seen in the game:** Meryl lying, bomb, parked tanks, bust, chairs. Loaded without trouble but not seen up close:
   Wolf lying, Liquid in the helicopter, cameras, torture machine, red crate, monitors, trophy, book, missiles. Only
   drawn beside the original: REX's cockpit, its missile, the bodies in the cells, cut-off arm, mask, ketchup,
   handset, floating pistols, diving gear, the pod in the distance.
-- The HD monitors have a blank screen; the original showed text.
+- The HD monitors show the GameCube's main menu, as in Twin Snakes; the original showed text.
 - The game has one model for chaff and stun grenades: both show Twin Snakes' chaff grenade. Night vision and thermal
   goggles also share one model.
 - **Weapons seen in the game:** all of Snake's ten in his hand, planted, thrown or fired; silencer, cigarette, gas mask, a
@@ -61,5 +65,6 @@
   left a message hook behind and was unloaded before the last windows closed.
 - HD faces do not move. The original heads are also one rigid piece, so there is no motion to follow.
 - See-through effects inside his own depth range (breath, smoke touching him) can be hidden behind the HD body.
-- Twin Snakes disc 2 is missing.
+- Our copy of Twin Snakes disc 2 has a gap of 14,657,162 zero bytes from byte 864,303,432 (exactly two thirds of the file).
+  It hits two music banks and the sound streams 0001, 0003 and 0004, not the models. Branch C needs a complete copy.
 - Licenses absent on `kmy2obj` and `mgs_compilation_tools`; treat as read‑only reference until clarified.

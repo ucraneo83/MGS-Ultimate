@@ -44,7 +44,9 @@ class Model:
                     r = at(first + s * 0x20, '7I2H')
                     n, size = r[7], r[8]
                     row = lambda k, c=n: at(base + r[k], f'{c}H')
-                    pi, ti, ni = row(0), row(1) if r[1] else (0,) * n, row(2) if r[2] else None
+                    pi = row(0)  # a missing list is the same as that of the positions
+                    ti = row(1) if r[1] else pi
+                    ni = row(2) if r[2] else pi if max(pi) < nnrm else None
                     palette, which = row(5, size), row(6)
                     ids = []
                     for k in range(n):

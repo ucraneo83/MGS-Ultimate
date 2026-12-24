@@ -36,6 +36,28 @@ RAVEN = {0: (0, 0, None, 0, None), 1: (6, 1, None, 6, None), 2: (1, 2, None, 1, 
 ARM = {8: (0, 8, 9, 0, 1), 9: (1, 9, 10, 1, 2), 10: (2, 10, None, 2, None)}
 FIN_L, FIN_R, VEST = ('demo01a', 0x0A4EC423), ('demo01a', 0x0AAEC423), ('demo02a', 0x0AA52C5C)
 
+SNOWMOBILE = dict(scale=.94, shift=(0, 0, 324), drop=lambda m: m == 13)  # its windshield is a see-through model of its own
+# Deer: the trunk runs from the first neck joint to the hips; the hooves (their own lengths in `stretch`) meet the ground.
+TRUNK = lambda part: (part, 0, 3, 6, 0)
+TYRE = 0xB7C1CC
+HANGING = {4: -70}  # degrees: they walk with the tail down
+DEER = {0: TRUNK(1), 1: TRUNK(1), 2: TRUNK(0), 3: TRUNK(0), **{b: (20, 4, None, 20, None) for b in (4, 5, 6)},
+        15: (6, 15, 16, 6, 7), 16: (7, 16, None, 7, None), 17: (7, 16, None, 7, None)}
+for first, joint in ((18, 8), (23, 2)):  # front legs
+    DEER[first] = TRUNK(1)
+    DEER.update({first + 1 + i: (joint + i, first + 1 + i, first + 2 + i if i < 3 else None, joint + i, joint + i + 1 if i < 3 else None)
+                 for i in range(4)})
+for first, joint in ((7, 16), (11, 12)):  # hind legs
+    DEER.update({first + i: (joint + i, first + i, first + 1 + i if i < 3 else None, joint + i, joint + i + 1 if i < 3 else None)
+                 for i in range(4)})
+
+
+def jeep_post(V):
+    """The post of the machine gun stands a little further forward in the original, and the gun with it."""
+    k = (np.abs(V[:, 0]) < 60) & (V[:, 1] > 580) & (V[:, 2] > -1080) & (V[:, 2] < -920)
+    V[k, 2] += 97
+    V[k & (V[:, 1] > 1300), 1] += 72  # and higher: up to the mount
+
 
 def M(assets, pieces, way, **how):
     return dict(assets=assets, pieces=pieces, way=way, **how)
@@ -95,21 +117,36 @@ MACHINES = {
     'broken monitor': M((9036,), [('area12b', 0x0AE849FD)], 'yaw', scale=1.02),
     'parked tank hull': M((3042,), [('area08a', 0x0A3750D1)], 'boxes', parts={1: 2, 2: 2, 3: 2}, reverse=True),  # the gun points over the engine
     'rex cockpit': M((14498,), [('demo24c', 0x0A2CB6E6)], 'move', scale=1, shift=(0, -700, 581), floor=-950, part=0, gain=1.6),
-    'rex cockpit with liquid': M((14491,), [('area25a', 0x0AB98D6F)], 'move', scale=1, shift=(0, -700, 581), floor=-950, parts={1: 1, 2: 1}, part=0),
+    'rex cockpit with liquid': M((14491,), [('area25a', 0x0AB98D6F)], 'move', scale=1, shift=(0, -700, 581), floor=-950, part=0, head=1),
     'rex missile': M((14510,), [('area25a', 0x0AB15EE4)], 'boxes', part=0, limit=2.2),
     'bomb': M((1968,), [('area26a', 0x0A517843)], 'yaw', scale=1.2),
     'cut off arm': M((14493,), [('nj2_dmo', 0x0AA530FF)], 'bones', bones=ARM, scale=.95),
     'cut off arm red': M((18350,), [('nR2_dmo', 0x0AA530FF)], 'bones', bones=ARM, scale=.95),
     'pod in the distance': M((19159,), [('demo50a', 0x0A18ACE3)], 'boxes', part=0),
     'meryl lying': M((1949,), [('mrl_lie', 0x0AA7AF24)], 'yaw', onto=((1, 2, 3, 4),), scale=1, keep=(0,)),
+    # From the second disc.
+    'jeep': M((15112,), [('2:area27a', 0x0A844D1C)], 'move', scale=.83, shift=(0, 387, -110), part=0, touch=jeep_post, tint=(1.5, 1.45, 1.27)),
+    'jeep wheels': M((15115,), [('2:area27a', 0x0A844D2E)], 'boxes', parts={1: 2, 5: 2, 2: 1, 6: 1, 3: 4, 7: 4, 4: 3, 8: 3}),
+    'jeep gun': M((15116,), [('2:area27a', 0x0A34951F)], 'move', scale=.83, shift=(0, 160, 14), part=0),
+    'drum': M((15121,), [('2:area27b', 0x0A0765DB)], 'move', scale=(1.95, 2.5, 1.95), shift=(0, 0, 0), part=0),
+    'stag': M((19331,), [('2:demo51b', 0x0A23D137)], 'bones', bones=DEER, scale=.96, tilt=HANGING, lift=50, stretch={22: .66, 27: .66, 10: .78, 14: .78}),
+    'deer': M((19332,), [('2:demo51b', 0x0A063237)], 'bones', bones=DEER, scale=.95, tilt=HANGING, lift=70, stretch={22: .62, 27: .62, 10: .66, 14: .66}),
+    'snowmobile': M((19334,), [('2:demo51b', 0x0A513AA6)], 'move', parts={3: 3, 10: 3, 4: 6, 11: 6, 6: 7, 12: 7}, part=0, **SNOWMOBILE),
+    'snowmobile standing': M((19333,), [('2:demo51b', 0x0A513AA6)], 'move', part=1, **SNOWMOBILE),
+    'snowmobile far': M((19335,), [('2:demo51b', 0x0A513AA6)], 'move', part=1, **SNOWMOBILE),
+    'crane hook': M((12004,), [('2:area21a', 0x0ACD5A89)], 'move', scale=1, shift=(-12, 0, 0), part=3),
+    'crane': M((12006,), [('2:area21a', 0x0AC47DC9)], 'move', scale=1, shift=(0, 0, 0), part=0),
+    'raven gun barrels': M((12427,), [('2:demo23a', 0x0A96E520)], 'move', scale=1.14, shift=(0, -790, -145), part=1),
+    'liquid at the controls': M((14492,), [('area25a', 0x0AB98D6F)], 'move', scale=1, shift=(0, -700, 581), floor=-950, part=0,
+                                without=(0x6A6E03,), head=1),
     'baker sitting': M((6948,), [('area06c', 0x0ACB21D1)], 'yaw', scale=1.02, turn=45, still=True),
 }
 
 
-def gather(model, drop):
+def gather(model, drop, without=()):
     V, N, UV, B, F, T = [], [], [], [], [], []
     for g in model.groups:
-        if drop and drop(g['mesh']):
+        if drop and drop(g['mesh']) or g['textures'][1] in without:
             continue
         first = len(V)
         for c in g['corners']:
@@ -219,7 +256,7 @@ def build(name, cache, disc, picture, pack):
         model = tts_model.Model(files[group][ident])
         for t, v in tts_model.textures(files[group][0x13000000 | model.archive]).items():
             images.setdefault(t, v)
-        V, N, UV, B, F, T = gather(model, m.get('drop'))
+        V, N, UV, B, F, T = gather(model, m.get('drop'), m.get('without', ()))
         P = np.zeros((len(V), len(joints)))
         part = np.array([m.get('parts', {}).get(b[0], m.get('part', -1)) for b in B])
         if m.get('reverse'):
@@ -229,6 +266,10 @@ def build(name, cache, disc, picture, pack):
             V, N = V * s + m['shift'], N / s
             if 'floor' in m:  # its lower box would show below REX's head
                 V[:, 1] = np.maximum(V[:, 1], m['floor'])
+            if 'touch' in m:
+                m['touch'](V)
+            if 'head' in m:  # it turns: everything above the neck, whatever mesh it is in
+                part[(V[:, 1] > -335) & (np.abs(V[:, 0]) < 145) & (V[:, 2] < 2345)] = m['head']
         elif m['way'] == 'boxes':
             for p in sorted(set(part) - {-1}):
                 k = part == p
@@ -245,11 +286,12 @@ def build(name, cache, disc, picture, pack):
             carry = {}
             for b, (p, a0, a1, o0, o1) in m['bones'].items():
                 s = m.get('stretch', {}).get(a0, m['scale'])
-                A = np.eye(3) * s
+                g = np.radians(m.get('tilt', {}).get(a0, 0))
+                A = s * np.array([[1, 0, 0], [0, np.cos(g), -np.sin(g)], [0, np.sin(g), np.cos(g)]])
                 if a1 is not None:
                     d, e = J[a1] - J[a0], joints[o1] - joints[o0]
                     A += np.outer(e - s * d, d) / (d @ d)
-                carry[b] = (p, A, joints[o0] - A @ J[a0], np.linalg.inv(A).T)
+                carry[b] = (p, A, joints[o0] - A @ J[a0] + (0, m.get('lift', 0) if (a0, a1) == (0, 3) else 0, 0), np.linalg.inv(A).T)
             for i_v, (_, own, w) in enumerate(B):
                 for b, x in w:
                     if b not in carry:  # finger bones of the left hand; helper bones follow their mesh
@@ -294,6 +336,10 @@ def build(name, cache, disc, picture, pack):
         for a in pictures:
             rgb = a[..., :3].astype(float)
             a[..., :3] = np.clip((rgb * .4 + rgb.mean(-1, keepdims=True) * .6) * m['gain'], 0, 255)
+    if 'tint' in m:
+        for (t, _), a in zip(ids, pictures):
+            if t != TYRE:
+                a[..., :3] = np.clip(a[..., :3] * np.array(m['tint']), 0, 255)
     T = [ids.index(t) for t in T]
     if m.get('keep'):
         slots, more = {}, [[], [], [], []]

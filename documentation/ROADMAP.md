@@ -7,7 +7,7 @@
 - [x] Confirm owner's lawful source files: Master Collection (ref), Twin Snakes GC (dumping),
       MGS1 **US SLUS** + Integral PSX discs.
 - [x] MGS1 US discs 1 + 2 verified by SHA-256; Twin Snakes disc 1 verified (USA, revision 0).
-- [ ] Twin Snakes disc 2.
+- [ ] Twin Snakes disc 2: a copy with a gap in its sound is here (enough for the models); a complete one is needed for Branch C.
 - [ ] Install build deps (pending owner OK on WSL apt + Blender).
 
 ## Milestone B1 — MGS1 runs natively from the owner's discs
