@@ -10,6 +10,7 @@ A feature is not done because the game boots, and a test must fail on a faulty b
 | `compare_pictures.py` | Captures of two runs, pixel by pixel |
 | `desktop_refresh.py` | Whether the screen is awake, before timing a visible window |
 | `stage_jump.py` | Makes a state that starts any stage at a chosen point of the story, to look at later characters |
+| `close_check.py` | Opens and closes the game many times, eight copies at once; compares programs in turns |
 | `sound_check.py` | Loudness, clipping and dropouts of a recording |
 | `routes/` | `to-dock` (title to gameplay), `dock-walk`, `dock-codec` |
 

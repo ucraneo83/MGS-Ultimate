@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 2026-12-23 - No more rare error while closing on Windows (Windows candidate 9, Steam Deck candidate 8)
+- Fixed (`0008`): now and then the Windows version ended with an error after "Quit". Nothing was lost: it happened after
+  everything had been saved and closed.
+- Cause: NVIDIA's driver sometimes leaves its message hook on the game's thread. The driver was unloaded, and the next
+  window which closed called code that was gone. The drivers' files now stay in memory until the program has ended.
+- Proof, the same program with the fix on and off, in turns, 8 copies at once: 0 errors in 356 closings with it, 21 in 355
+  without it. The packaged version against the previous one: 0 in 271 and 18 in 271. On a quiet PC the error is much rarer.
+- New `tests/close_check.py` opens and closes the game many times and can compare two programs.
+- The Steam Deck version behaves as before (the change is for Windows only); it was rebuilt to keep both alike.
+- `characters.mgshd` has not changed.
+- AppImage SHA-256 8912965c...ec00d8; Windows runtime f4deac2e...eccaf6.
+
 ## 2026-12-23 - HD weapons and gear, hands repaired (new `characters.mgshd`, same programs)
 - 20 new HD models: SOCOM (with and without silencer), FAMAS, PSG1, Nikita, Stinger, both missiles, grenades, claymore, C4
   (hand and floor), Meryl's pistol, the Ninja's sword, Baker's cane, Ocelot's cut-off hand, the cigarette, and Snake's

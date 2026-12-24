@@ -51,8 +51,8 @@
   light beams read the scene behind them; the whole screen was copied for each group of them. Now only the parts they
   read are copied. `PS1_MGS_SMALL_SNAPSHOTS=0` brings the old way back.
 - That film still draws about 25-30 pictures a second with a few 40-48 ms gaps: the game's own work, not the graphics card.
-- Rare, cause unknown: three test runs so far ended with an error while closing, after they had finished (0xC000041D twice,
-  0xC0000005 once). 36 and 6 repeats closed cleanly.
+- **Fixed by us (patch 0008): a rare error while the Windows version closes** (0xC0000005 or 0xC000041D). NVIDIA's driver
+  left a message hook behind and was unloaded before the last windows closed.
 - HD faces do not move. The original heads are also one rigid piece, so there is no motion to follow.
 - See-through effects inside his own depth range (breath, smoke touching him) can be hidden behind the HD body.
 - Twin Snakes disc 2 is missing.

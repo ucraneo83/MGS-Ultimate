@@ -1,0 +1,59 @@
+diff --git a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+index 359856f..0c68df5 100644
+--- a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
++++ b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+@@ -28,6 +28,14 @@
+ #include "runtime/mips_construction_lineage.h"
+ #include <SDL2/SDL.h>
+ #include <SDL2/SDL_vulkan.h>
++#if defined(_WIN32)
++#define WIN32_LEAN_AND_MEAN
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <psapi.h>
++#endif
+ #include <vulkan/vulkan.h>
+ 
+ #include <algorithm>
+@@ -68,6 +76,27 @@
+ namespace ps1::gpu {
+ namespace {
+ 
++// Destroying the last Vulkan instance unloads the graphics driver. NVIDIA's
++// now and then leaves its message hook on this thread, and the next window
++// which closes would then call code that is gone. The drivers still shut down
++// as usual, but their files stay in memory until the program ends.
++void keepModulesLoaded() noexcept {
++#if defined(_WIN32)
++  std::array<HMODULE, 1024> modules{};
++  DWORD bytes = 0;
++  if (!K32EnumProcessModules(GetCurrentProcess(), modules.data(),
++                             DWORD(sizeof modules), &bytes))
++    return;
++  const size_t count = std::min(modules.size(), size_t(bytes) / sizeof(HMODULE));
++  for (size_t i = 0; i < count; ++i) {
++    HMODULE pinned = nullptr;
++    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN |
++                           GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
++                       reinterpret_cast<LPCWSTR>(modules[i]), &pinned);
++  }
++#endif
++}
++
+ class ScopedMetricTimer {
+ public:
+   explicit ScopedMetricTimer(std::string_view metric) noexcept
+@@ -29182,8 +29211,10 @@ struct RendererVulkan::Impl {
+     if (surface != VK_NULL_HANDLE && instance != VK_NULL_HANDLE)
+       vkDestroySurfaceKHR(instance, surface, nullptr);
+     surface = VK_NULL_HANDLE;
+-    if (instance != VK_NULL_HANDLE)
++    if (instance != VK_NULL_HANDLE) {
++      keepModulesLoaded();
+       vkDestroyInstance(instance, nullptr);
++    }
+     instance = VK_NULL_HANDLE;
+   }
+ };
