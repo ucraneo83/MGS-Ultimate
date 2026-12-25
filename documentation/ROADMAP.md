@@ -43,3 +43,16 @@ Now: look at every film at normal speed from its true story value, fix what turn
 
 Order rationale: B1 ∥ C1 (independent, fast) → B2 (reusable pipeline) → C3/C4 (real hooks) → C2
 (from‑scratch RE). See FEASIBILITY_MATRIX.md.
+
+## HD rooms from The Twin Snakes (asked for by the owner, 2026-12-25)
+Studied, first room in work. Facts:
+- Twin Snakes keeps its rooms as one large model per area in `stage.dat` (group `areaNNa`, readable with `tts_model.py`), 3,500 to 20,000 triangles against
+  the original's 500 to 3,800 faces. Pictures lie beside them.
+- **Most rooms stand at the very same coordinates and scale as the original's.** Share of the original's space which the match covers (cells of 1,000 units):
+  s00a dock = area01a .62, s01a heliport = area02a .65, s02 hangar = area04a .77, s03 cells = area05a .89, s04a = area06a .75, s04b/c = area06c .79,
+  s07a = area10a .78, s07b = area13a .93, s08a = area11a .76, s11b = area17b .65, s11g = area17c .64, s11h = area19a .53, s13a = area21a .82,
+  s15a = area23a .70, s15b = area23b .49, s17a = area25a .44, s19a = area27a .60. Unclear or shifted: s05a, s06a, s08b/c, s10a, s11d/i, s12, s14e, s16, s18a, s20a.
+- Walls to bump into, guards' ways and cameras stay the original's. Where Twin Snakes moved something, picture and collision differ: to be checked room by room.
+- Light: the original has its mood in pictures and corner light, Twin Snakes lights bright pictures while it runs. Plan: carry the original's local colour
+  over to the new surfaces.
+- One file for each room, loaded with its stage: all of them at once would not fit into memory.

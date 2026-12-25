@@ -83,6 +83,8 @@
   of the communication tower's stairwell and 6 versions of the big lift platform. They stay original on purpose, like all rooms.
 - **Fixed by us (patch 0012): single coarse frames** in the helicopter fight and elsewhere.
 - **Fixed by us (patch 0013): music and effects too slow** in busy scenes. The owner found the Deck slightly slow at 720p (candidate 12). Most likely cause found and worked on in candidate 15: the game thread had no time left. Not confirmed on the Deck.
+- **Fixed by us (patch 0013): films standing still for up to a second** while the game waited for its own drive commands. Not confirmed on the Deck.
+- The HD dock lift looks darker from above than the original, whose roof is lit.
 - **Fixed by us (patch 0013): bright steps and dark squares** beside breath, smoke and glows. The sprites wiped out the depth of the scene behind them.
 - With several games running at once the program can need more than its 2 seconds to close and then ends itself with code 45. Alone it closes in under 0.1 s.
 - **Audit of all 119 films, finished 2026-12-25** (every picture of every film; the opening, which disc 2 holds once more, on disc 1). A film must be entered at its true story value and stage, or the test shows

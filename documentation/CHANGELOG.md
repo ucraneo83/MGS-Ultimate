@@ -1,5 +1,24 @@
 # CHANGELOG
 
+## 2026-12-25, afternoon - Play test of Deck candidate 17: stutter, lamps, title, Codec (Windows candidate 17, Steam Deck candidate 18, patch 0013 grown)
+All from the owner's play test. `characters.mgshd` is unchanged (e4b1aeab...).
+- **Films stood still for up to a second at a time** (seen: the helicopter film at the heliport). The game's drive library asks for the time while it waits
+  for the drive. Each question delivered the due 1/60 second, whose handler gives the turn to the game; with a busy game that was one question per
+  picture, and "seek, then read" took 0.8 seconds instead of milliseconds. The sound ran dry and the game paused itself to read on, again and again.
+  Now the drive is served first and the tick waits, for one tick at most. Seek to read: 800 -> 80 ms.
+- **Less work per picture:** surfaces of a room which are behind the camera or beside the picture are no longer prepared; after a Codec call the console's
+  hidden picture was drawn on for 30 seconds, now 4. Same film, versions in turns on a busy PC: 14.5 -> 24-27 new pictures a second, longest
+  standstill 1.1 -> 0.1-0.2 s.
+- **Bright squares with sharp edges around the heliport's lamps.** The lamps of a room reach over a box and light only the corners of its surfaces; between
+  them the console blends. We had worked them out for every pixel, which cut the light off at the box. Now rooms have the game's own corner
+  light, blended without the crease along the diagonal. Compared in five other areas: 4 to 5 of 255 steps brighter than the console's on average.
+- **The red beam of the lift's warning lamp** was cut off by walls and the lift with sharp edges. It ends softly in front of them.
+- **Stripes at both sides of the title,** and **the Codec wide for some pictures when it opens:** both faults of candidate 14/15, which leaves surfaces out of
+  the console's hidden picture. The title's border was judged by that picture; and an effect left out for want of it was not accounted for, so the
+  whole picture was replaced by the console's, stretched and without the room. That could also show as a flash elsewhere.
+- Looked for and not found: holes in the helicopter. Its HD hull is closed, and the cockpit can be seen through on the console as well.
+- Studied: the rooms of The Twin Snakes. See `documentation/ROADMAP.md`.
+
 ## 2026-12-25, later - HD people in the flash of an explosion (Windows candidate 16, Steam Deck candidate 17, patch 0013 grown)
 - When an explosion or a stun grenade bleaches the picture for one moment, the HD people and machines go white with everything else. The game sets every
   colour of its palettes to one; HD pictures have none and are told by the palette of the original they stand for. Compared with the console in REX's end.
