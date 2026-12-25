@@ -82,7 +82,10 @@
 - The 24 original models packed several to a file in `s11a`, `s11c` and `s14e` are rooms, not parts of the helicopter as noted here before: 18 floors
   of the communication tower's stairwell and 6 versions of the big lift platform. They stay original on purpose, like all rooms.
 - **Fixed by us (patch 0012): single coarse frames** in the helicopter fight and elsewhere.
-- **Fixed by us (patch 0013): music and effects too slow** in busy scenes. The owner finds the Deck slightly slow at 720p with it (candidate 12); the cause is not known yet.
+- **Fixed by us (patch 0013): music and effects too slow** in busy scenes. The owner found the Deck slightly slow at 720p (candidate 12). Most likely cause found and worked on in candidate 15: the game thread had no time left. Not confirmed on the Deck.
+- While a white flash fades, a glow (the Ninja's eyes) can have a small dark square around it for one to three pictures. Comes with the mixing of two
+  pictures, also with the base program's own (`PS1_MGS_FILM_BLUR=1`). Cause not found. Ruled out: the small scene copies, the drawing order, the left-out console picture.
+- With several games running at once the program can need more than its 2 seconds to close and then ends itself with code 45. Alone it closes in under 0.1 s.
 - **Audit of all 119 films (since 2026-12-24, 40 of 94 runs done, mostly disc 1):** a film must be entered at its true story value, or the test shows people the game
   has already sent away (seen: two DARPA chiefs in one cell, only in the test).
 - HD pictures are shared by many small parts, so very thin parts can take on neighbouring colours from afar. Fixed for the rotor blades; no other

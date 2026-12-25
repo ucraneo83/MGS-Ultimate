@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 2026-12-25, morning - The game thread needs 40% less time (Windows candidate 14, Steam Deck candidate 15, patch 0013 grown)
+The owner found the Deck "slightly slower than intended". The clock was right all the time (that is all the earlier measurements looked at), but the game
+could not finish its 30 pictures a second: its thread was busy all the time. New pictures a second on the PC, medians of four alternating runs:
+
+| | candidate 13 | now |
+|---|---|---|
+| heliport | 26.4 | 29.9 |
+| helicopter fight | 23.7 | 29.6 |
+
+- The lists of a scene's surfaces keep their memory from picture to picture and are filled in place (a quarter of the thread's time went into copying
+  and into the heap).
+- The console's own picture, drawn by the processor and never shown, leaves out the 3D surfaces while nobody needs it. Effects which read it, the photo
+  camera, copies out of it and pictures which the new renderer refuses bring it back for some seconds. `PS1_MGS_NATIVE_PICTURE=1`: always complete.
+  Three films with stealth, visions and explosions compared with and without it: no difference found but their timing.
+- The speed line in the log also tells the time for drawing a picture and the wait for the screen.
+- Correction: "not measurably faster or slower" in the entry of 2026-12-24, night, came from a test which was capped at 250 ticks a second.
+- `characters.mgshd` is unchanged (3cb0e05e...).
+
 ## 2026-12-25 - First results of the film audit (Windows candidate 13, Steam Deck candidate 14, patch 0013 grown)
 40 of 59 runs with their true story values, every picture searched for flashes and compared with the console's own. Fixed:
 - **Cyan flashes at explosions, hard cuts:** the console bleaches all colours for one frame but mixes in the picture before. That mixing had been

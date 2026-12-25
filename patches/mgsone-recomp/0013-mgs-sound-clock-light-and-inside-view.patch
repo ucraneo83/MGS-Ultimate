@@ -20,6 +20,28 @@ index 0f3d7ba..3be79fb 100644
 +                                // world position to texel across, for lights
 +                                const std::array<float, 4> *projection = nullptr);
  } // namespace ps1::games::mgs
+diff --git a/engine/ps1Runtime/include/runtime/gpu/gpu.h b/engine/ps1Runtime/include/runtime/gpu/gpu.h
+index 95fb3ff..8403c9f 100644
+--- a/engine/ps1Runtime/include/runtime/gpu/gpu.h
++++ b/engine/ps1Runtime/include/runtime/gpu/gpu.h
+@@ -777,6 +777,17 @@ private:
+                             bool textured, bool gouraud, bool rawTexture,
+                             bool blend,
+                             std::vector<replay::DrawPacket> *collected = nullptr);
++public:
++  // The console's own picture is drawn by the processor although the player sees
++  // the new one: up to half of the game thread's time. MGS leaves its projected
++  // surfaces out while nobody needs it. Whoever reads that picture, or has to
++  // fall back to it, asks for it here; it is complete from the next one on.
++  static void needNativePicture(uint32_t ticks = 240);
++  static bool nativePictureNeeded();
++  // Neither of the last two pictures was left out.
++  static bool nativePictureComplete();
++
++private:
+   bool shouldRasterizeNativePolygon(PGXPSemanticDecision semantic,
+                                     bool replayCaptured) const;
+   void markCapturedPolygonNativeWrite(const Vertex *vertices,
 diff --git a/engine/ps1Runtime/include/runtime/spu/spu.h b/engine/ps1Runtime/include/runtime/spu/spu.h
 index 14f9bec..58365a7 100644
 --- a/engine/ps1Runtime/include/runtime/spu/spu.h
@@ -92,7 +114,7 @@ index 14f9bec..58365a7 100644
    void tickAdsr(Voice &v);
    void keyOnVoice(uint32_t idx);
 diff --git a/engine/ps1Runtime/include/runtime/vblank_scheduler.h b/engine/ps1Runtime/include/runtime/vblank_scheduler.h
-index bb15625..088dd2f 100644
+index bb15625..d0a88e7 100644
 --- a/engine/ps1Runtime/include/runtime/vblank_scheduler.h
 +++ b/engine/ps1Runtime/include/runtime/vblank_scheduler.h
 @@ -1,7 +1,10 @@
@@ -106,7 +128,7 @@ index bb15625..088dd2f 100644
  
  namespace ps1::timing {
  
-@@ -71,4 +74,40 @@ constexpr bool guestVblankRequested(bool blockingPacingActive,
+@@ -71,4 +74,45 @@ constexpr bool guestVblankRequested(bool blockingPacingActive,
           (blockingTarget != 0 && blockingTarget > currentVblank);
  }
  
@@ -114,9 +136,9 @@ index bb15625..088dd2f 100644
 +// ticks are the slowness a player feels; the wait tells which part was late.
 +struct SpeedLog {
 +  using Clock = std::chrono::steady_clock;
-+  static inline std::atomic<uint64_t> graphicsWaitNs{0};
++  static inline std::atomic<uint64_t> graphicsWaitNs{0}, screenWaitNs{0}, drawingNs{0};
 +  Clock::time_point start = Clock::now(), latest = start;
-+  uint64_t ticks = 0, lost = 0, pictures = 0, waitBefore = 0, worst = 0, second = 0, secondLost = 0;
++  uint64_t ticks = 0, lost = 0, pictures = 0, waitBefore = 0, screenBefore = 0, drawingBefore = 0, worst = 0, second = 0, secondLost = 0;
 +
 +  double rate = 0;
 +
@@ -135,14 +157,19 @@ index bb15625..088dd2f 100644
 +  void write(double hertz) {
 +    const double seconds = std::chrono::duration<double>(latest - start).count();
 +    const uint64_t wait = graphicsWaitNs.load(std::memory_order_relaxed);
++    const uint64_t screen = screenWaitNs.load(std::memory_order_relaxed);
++    const uint64_t drawing = drawingNs.load(std::memory_order_relaxed);
++    const auto perPicture = [&](uint64_t now, uint64_t before) {
++      return pictures ? double(now - before) / 1e6 / double(pictures) : 0.0;
++    };
 +    if (seconds >= 5 && ticks)
 +      std::printf("[Speed] %.0f s: %.1f%% of full speed, %llu ticks lost, %llu in the worst second; %.1f pictures/s, "
-+                  "graphics card waited for %.1f ms per picture\n",
++                  "per picture: drawing %.1f ms, of it waiting for the graphics card %.1f, for the screen %.1f\n",
 +                  seconds, 100 * double(ticks) / (seconds * hertz), static_cast<unsigned long long>(lost),
 +                  static_cast<unsigned long long>(worst), double(pictures) / seconds,
-+                  pictures ? double(wait - waitBefore) / 1e6 / double(pictures) : 0.0);
++                  perPicture(drawing, drawingBefore), perPicture(wait, waitBefore), perPicture(screen, screenBefore));
 +    std::fflush(stdout);
-+    start = latest, ticks = lost = pictures = worst = second = secondLost = 0, waitBefore = wait;
++    start = latest, ticks = lost = pictures = worst = second = secondLost = 0, waitBefore = wait, screenBefore = screen, drawingBefore = drawing;
 +  }
 +};
 +
@@ -507,10 +534,69 @@ index c7cd995..34cea01 100644
        for (const uint32_t v : triangle)
          batch->vertices.push_back(posed[v]);
 diff --git a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
-index b2f2091..a0f1ecf 100644
+index b2f2091..676bb91 100644
 --- a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
-@@ -98,7 +98,22 @@ struct RecoveryFace {
+@@ -14,6 +14,7 @@
+ #include <cmath>
+ #include <cstdlib>
+ #include <cstring>
++#include <memory>
+ #include <span>
+ #include <unordered_map>
+ #include <unordered_set>
+@@ -86,10 +87,48 @@ struct Face {
+   gpu::replay::OriginalMeshGeometry geometry;
+   gpu::replay::MgsSurfaceEffect effect;
+ };
+-std::array<std::unordered_map<uint32_t, Face>, 2> faces;
++// Thousands of these come and go with every picture. Their places are kept in a
++// stack and used again, only by the game's thread; the heap took a tenth of its
++// time for them. (std::pmr's own pool searches all its chunks at every release.)
++template <typename T> struct ReusedPlaces {
++  using value_type = T;
++  ReusedPlaces() = default;
++  template <typename U> ReusedPlaces(const ReusedPlaces<U> &) {}
++  static std::vector<T *> &spare() {
++    static auto *const places = new std::vector<T *>; // outlives the maps
++    return *places;
++  }
++  T *allocate(size_t n) {
++    if (n != 1)
++      return std::allocator<T>().allocate(n);
++    auto &places = spare();
++    if (places.empty()) {
++      constexpr size_t block = 256;
++      T *more = std::allocator<T>().allocate(block);
++      for (size_t k = block; k-- > 0;)
++        places.push_back(more + k);
++    }
++    T *place = places.back();
++    places.pop_back();
++    return place;
++  }
++  void deallocate(T *place, size_t n) {
++    if (n == 1)
++      spare().push_back(place);
++    else
++      std::allocator<T>().deallocate(place, n);
++  }
++  bool operator==(const ReusedPlaces &) const { return true; }
++};
++template <typename Key>
++using FaceMap = std::unordered_map<Key, Face, std::hash<Key>, std::equal_to<Key>,
++                                   ReusedPlaces<std::pair<const Key, Face>>>;
++using PacketFaces = FaceMap<uint32_t>;
++using SceneFaces = FaceMap<uint64_t>;
++std::array<PacketFaces, 2> faces;
+ // One source geometry registry, independent of packet allocation/culling.
+ // The packet map above is only a native material/order/provenance adapter.
+-std::array<std::unordered_map<uint64_t, Face>, 2> sceneFaces;
++std::array<SceneFaces, 2> sceneFaces;
+ struct RecoveryFace {
+   uint64_t sourceFace = 0;
+   uint32_t nativePacket = 0;
+@@ -98,7 +137,22 @@ struct RecoveryFace {
    bool visible = true;
    gpu::replay::DrawPacket draw;
  };
@@ -533,7 +619,7 @@ index b2f2091..a0f1ecf 100644
    uint32_t instance = 0; // high word of its source face ids
    uint8_t bucket = 0;
    uint64_t parts = ~uint64_t(0); // of the original, which it replaces
-@@ -110,6 +125,7 @@ struct HdBody {
+@@ -110,9 +164,14 @@ struct HdBody {
  };
  struct RecoverySource {
    uint64_t capture = 0;
@@ -541,7 +627,14 @@ index b2f2091..a0f1ecf 100644
    uint32_t orderingTable = 0;
    std::vector<RecoveryFace> faces;
    std::vector<HdBody> hd;
-@@ -245,21 +261,112 @@ void applySourceGeometry(gpu::replay::DrawPacket &packet, const Face &face) {
++  void clear() { // keeps the memory: the next picture needs as much
++    capture = 0, vblank = orderingTable = 0;
++    faces.clear(), hd.clear();
++  }
+ };
+ std::array<RecoverySource, 2> recoverySources;
+ std::array<uint64_t, 2> recoveredCaptures{};
+@@ -245,21 +304,112 @@ void applySourceGeometry(gpu::replay::DrawPacket &packet, const Face &face) {
    packet.state.depth.compare = gpu::replay::DepthCompare::Always;
    packet.state.depth.invalidateOnAccepted = packet.state.blend.enabled;
  }
@@ -656,7 +749,7 @@ index b2f2091..a0f1ecf 100644
    std::array<uint32_t, 4> why{};
    const bool pane = hdModelIsGlass(instance.asset); // see-through on purpose
    // The snowmobile's windshield reflects the sky in the original, and the
-@@ -283,6 +390,7 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -283,6 +433,7 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
      for (unsigned k = 0; k < 4; ++k)
        why[k] += odd[k], any |= odd[k];
      special += any;
@@ -664,7 +757,7 @@ index b2f2091..a0f1ecf 100644
      if (face.visible)
        nearest = std::min(nearest, face.bucket),
        farthest = std::max(farthest, face.bucket);
-@@ -296,13 +404,35 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -296,13 +447,35 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
        std::printf("[MGS HD] special %u: %zu of %zu faces, opcode %u thermal %u texture %u effect %u\n",
                    instance.asset, special, count, why[0], why[1], why[2], why[3]);
    }
@@ -703,7 +796,7 @@ index b2f2091..a0f1ecf 100644
    // The table is drawn far to near and see-through surfaces have no depth test.
    // Entering at the nearest slot keeps the body above its own ground shadow.
    body.bucket = hdModelDrawnFirst(instance.asset) ? farthest : nearest;
-@@ -310,12 +440,17 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -310,12 +483,17 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
      return body.replaces(face) && (pane || face.draw.opcode == 0x3c) && !face.draw.originalMesh->runtimeTexture &&
             plainSurface(face.draw);
    });
@@ -723,7 +816,7 @@ index b2f2091..a0f1ecf 100644
    for (const auto &part : draws) {
      auto draw = plain->draw;
      if (pane) { // the mixing is done by its own pipeline, not as on the console
-@@ -347,6 +482,7 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -347,6 +525,7 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
    if (!panes.draws.empty())
      out.hd.push_back(std::move(panes));
    metrics::count("mgs.hd.prepared_bodies");
@@ -731,7 +824,7 @@ index b2f2091..a0f1ecf 100644
  }
  void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
                               RecoverySource &out) {
-@@ -360,6 +496,7 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -360,6 +539,7 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
    if (u16(ptr(scene.channel + 8)) != 8 || !table || !range(table, 257 * 4))
      return;
    out.capture = scene.sequence;
@@ -739,7 +832,7 @@ index b2f2091..a0f1ecf 100644
    out.orderingTable = table & 0x1fffffffu;
    uint32_t completeInstances = 0, visibleInstances = 0, visibleFaces = 0;
    for (const auto &instance : scene.instances) {
-@@ -368,6 +505,7 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -368,6 +548,7 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
      ++visibleInstances;
      if (instance.asset == ~0u) {
        metrics::count("mgs.source.unmapped_instances");
@@ -747,7 +840,7 @@ index b2f2091..a0f1ecf 100644
        continue;
      }
      const uint32_t total = instance.models.size();
-@@ -398,6 +536,8 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -398,6 +579,8 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
      }
      if (!valid) {
        metrics::count("mgs.source.invalid_ownership");
@@ -756,8 +849,20 @@ index b2f2091..a0f1ecf 100644
        continue;
      }
      bool complete = true;
-@@ -466,6 +606,9 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
-         out.faces.push_back(std::move(face));
+@@ -432,7 +615,7 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+                           {"flags", instance.flags}});
+           continue;
+         }
+-        RecoveryFace face;
++        auto &face = out.faces.emplace_back(); // filled in its place, a kilobyte each
+         face.sourceFace = id;
+         face.part = uint8_t(std::min(model, 255u));
+         face.nativePacket = packet & 0x1fffffffu;
+@@ -463,9 +646,11 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+                              .5;
+         face.bucket =
+             uint16_t(int32_t(depth) - int16_t(u16(ptr(owner + 80)))) >> 8;
+-        out.faces.push_back(std::move(face));
        }
      }
 +    if (complete && !instance.deformed && !hasHdModel(instance.asset) &&
@@ -766,7 +871,7 @@ index b2f2091..a0f1ecf 100644
      completeInstances += complete;
      const char *log = std::getenv("PS1_MGS_HD_LOG"); // 1: twelve parts or more, 2: everything
      if (log && total >= (std::strcmp(log, "2") == 0 ? 1u : 12u)) {
-@@ -480,6 +623,8 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -480,6 +665,8 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
          std::fflush(stdout);
        }
      }
@@ -775,7 +880,7 @@ index b2f2091..a0f1ecf 100644
      if (complete && hasHdModel(instance.asset)) {
        // The game hides a part (Snake's head under the gas mask) with one packet
        // left and DG_OBJ.raise = -30000: behind everything.
-@@ -523,6 +668,7 @@ void prepareRecoverySources(const SceneSnapshot &scene, const Memory &memory,
+@@ -523,6 +710,7 @@ void prepareRecoverySources(const SceneSnapshot &scene, const Memory &memory,
    if (u16(ptr(scene.channel + 8)) != 8 || !table || !range(table, 257 * 4))
      return;
    out.capture = scene.sequence;
@@ -783,7 +888,34 @@ index b2f2091..a0f1ecf 100644
    out.orderingTable = table & 0x1fffffffu;
    const auto texture = [&](uint16_t id) -> const uint8_t * {
      const uint32_t address = findSourceTexture(memory, id);
-@@ -1433,9 +1579,14 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+@@ -826,7 +1014,7 @@ bool buildSourceFace(const SceneSnapshot &scene, const SceneInstance &instance,
+ // of loading a KMD. Decode that original indexed format before PSX projection;
+ // its complete allocation and live semantic owner remain mandatory.
+ void prepareDynamicEffectFaces(const SceneSnapshot &scene,const Memory &memory,
+-                               std::unordered_map<uint32_t,Face> &output) {
++                               PacketFaces &output) {
+   using Kind=gpu::replay::MgsSurfaceKind;
+   if(cache->section(AssetCache::Templates).count!=4) return;
+   const auto ptr=[&](uint32_t p){return memory.ramPtr()+(p&0x1fffffffu);};
+@@ -948,7 +1136,7 @@ void prepareDynamicEffectFaces(const SceneSnapshot &scene,const Memory &memory,
+   }
+ }
+ void preparePrimitiveFaces(const SceneSnapshot &scene, const Memory &memory,
+-                           std::unordered_map<uint32_t, Face> &output) {
++                           PacketFaces &output) {
+   if (cache->section(AssetCache::Templates).count != 4)
+     return;
+   const auto *ram = memory.ramPtr();
+@@ -1243,7 +1431,7 @@ void prepareMeshReplay(recomp_context *ctx) {
+   }
+   auto &output = faces[buffer];
+   output.clear();
+-  recoverySources[buffer] = {};
++  recoverySources[buffer].clear();
+   sceneFaces[buffer].clear();
+   std::unordered_set<uint32_t> ambiguous;
+   if (!scene || scene->channel != ctx->r4 || scene->bufferIndex != buffer)
+@@ -1433,9 +1621,14 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
        selected = buffer;
      }
    }
@@ -799,7 +931,16 @@ index b2f2091..a0f1ecf 100644
    std::unordered_set<uint64_t> represented;
    for (uint32_t node : nodes) {
      const auto face = faces[selected].find(node);
-@@ -1493,6 +1644,15 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+@@ -1454,6 +1647,8 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+     recoveredCaptures[selected] = source.capture;
+     if (!freshCapture)
+       metrics::count("mgs.source.reused_scene_submissions");
++    result->meshes.reserve(source.faces.size());
++    result->meshNodes.reserve(source.faces.size());
+     std::unordered_map<uint64_t, std::vector<uint32_t>> nativeFaces;
+     std::unordered_set<uint64_t> changedFaces;
+     for (uint32_t node : traversal) {
+@@ -1493,6 +1688,15 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
        if (changed || !submitted) {
          metrics::count(changed ? "mgs.hd.changed_packets"
                                 : "mgs.hd.not_submitted");
@@ -815,7 +956,7 @@ index b2f2091..a0f1ecf 100644
          continue;
        }
        replaced.emplace(body.instance, &body);
-@@ -1500,6 +1660,7 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+@@ -1500,6 +1704,7 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
        slot.insert(slot.end(), body.draws.begin(), body.draws.end());
        recovered += body.draws.size();
        metrics::count("mgs.hd.drawn_bodies");
@@ -823,7 +964,19 @@ index b2f2091..a0f1ecf 100644
      }
      for (const auto &face : source.faces) {
        const auto hd = replaced.find(uint32_t(face.sourceFace >> 32));
-@@ -1616,25 +1777,61 @@ bool bindRecoveredSceneDraw(gpu::replay::DrawPacket &packet,
+@@ -1508,8 +1713,9 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+         if (native == nativeFaces.end())
+           continue;
+         const uint32_t index = result->meshes.size();
+-        result->meshes.push_back({face.draw, false});
+-        result->meshes.back().replaced = true;
++        auto &mesh = result->meshes.emplace_back(); // never drawn: no copy of its surface
++        mesh.visible = false;
++        mesh.replaced = true;
+         for (uint32_t node : native->second)
+           result->meshNodes.emplace(node, index);
+         continue;
+@@ -1616,25 +1822,61 @@ bool bindRecoveredSceneDraw(gpu::replay::DrawPacket &packet,
           (packet.surfaceEffect.kind==gpu::replay::MgsSurfaceKind::Camo &&
            packet.state.texturePage.depth==gpu::replay::TextureDepth::Direct15);
  }
@@ -939,10 +1092,15 @@ index b5c9039..b3f945d 100644
              add(p + 116 + b * 20, 20, 1, 1, e);
              add(p + 156 + b * 20, 20, 1, 0, e);
 diff --git a/engine/ps1Runtime/src/games/mgs_surface_effects.cpp b/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
-index 2c1a0fc..6169027 100644
+index 2c1a0fc..e7ee444 100644
 --- a/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
-@@ -302,7 +302,13 @@ void primitive(const Ram &m, uint32_t actor, uint32_t p, SurfaceKind kind,
+@@ -1,3 +1,4 @@
++#include "runtime/gpu/gpu.h"
+ #include "runtime/games/mgs_surface_effects.h"
+ #include "runtime/games/mgs_profile.h"
+ #include "runtime/games/mgs_scene.h"
+@@ -302,7 +303,13 @@ void primitive(const Ram &m, uint32_t actor, uint32_t p, SurfaceKind kind,
          }
          for(unsigned k=0;k<4;++k) {
            auto &v=bound.view[k];v=points[line ? k/2 : 0];
@@ -957,8 +1115,116 @@ index 2c1a0fc..6169027 100644
            const double side=k&1 ? 1 : -1;
            v[0]+=nx*halfWidth*side;
            v[1]+=ny*halfWidth*side;
+@@ -757,6 +764,7 @@ void captureSurfaceEffects(std::span<const uint8_t> bytes) {
+       }
+     }
+   }
++  if(photo) gpu::GPU::needNativePicture(); // the game's own photograph is taken from it
+   if(!photo) {photoActor=0;photoArmed=false;}
+   else {
+     const auto [actor,state,mode]=*photo;
+diff --git a/engine/ps1Runtime/src/gpu/gpu.cpp b/engine/ps1Runtime/src/gpu/gpu.cpp
+index 878ad03..1ad8d13 100644
+--- a/engine/ps1Runtime/src/gpu/gpu.cpp
++++ b/engine/ps1Runtime/src/gpu/gpu.cpp
+@@ -1,3 +1,4 @@
++#include "runtime/psyq/psyq_state.h"
+ #include "runtime/gpu/gpu.h"
+ #include "runtime/games/crash3_profile.h"
+ #include "runtime/games/crash3_screen_composition.h"
+@@ -283,6 +284,9 @@ void GPU::configureEnhancedPresentation(uint32_t scale, bool trueColor,
+   displayRgba8Height_ = 0;
+ }
+ 
++// Both display buffers of MGS lie at the top left of the video memory.
++static bool readsDisplay(uint32_t x, uint32_t y) { return x < 640 && y < 240; }
++
+ void GPU::configureReplay(ReplayConfig config) {
+   std::lock_guard<std::recursive_mutex> timelineLock(gpuTimelineMutex_);
+   {
+@@ -3644,6 +3648,21 @@ bool GPU::capturePolygonPacket(const Vertex *vertices,
+   games::mgs::bindScreenEffect(packet, commandSourceQueue_.empty()
+                                            ? UINT32_MAX
+                                            : commandSourceQueue_.front());
++  // An effect which takes its texture from one of the display buffers, and is not
++  // one of the screen effects which read the new picture instead.
++  if (packet.textured && packet.screenEffect.kind == replay::MgsScreenEffectKind::None &&
++      packet.state.texturePage.depth == replay::TextureDepth::Direct15 &&
++      readsDisplay((packet.state.texturePage.raw & 15u) * 64u, (packet.state.texturePage.raw >> 4 & 1u) * 256u)) {
++    ps1::metrics::count("mgs.native_picture.effect_reads");
++    ps1::metrics::setState("mgs.native_picture.last_reader", int64_t(packet.surfaceEffect.kind));
++    if (replayRecorder_.config().omitProjectedPresentationNativeRasterDiagnostic) {
++      needNativePicture(1800);
++      if (!nativePictureComplete()) { // its source has holes: two pictures later goes unnoticed
++        ps1::metrics::count("mgs.native_picture.effect_waits");
++        return true;
++      }
++    }
++  }
+   if(collected) collected->push_back(std::move(packet));
+   else {
+     trackPicture(packet);
+@@ -3654,6 +3673,31 @@ bool GPU::capturePolygonPacket(const Vertex *vertices,
+   return true;
+ }
+ 
++namespace {
++std::atomic<uint32_t> nativePictureUntil{0}, nativePictureTick{0}, nativePictureLeftOut{0};
++}
++void GPU::needNativePicture(uint32_t ticks) {
++  const uint32_t until = psyq::psyq_state().vsyncCounter.load(std::memory_order_relaxed) + ticks;
++  uint32_t old = nativePictureUntil.load(std::memory_order_relaxed);
++  if (int32_t(until - old) > 0 || int32_t(old - until) > 100000)
++    nativePictureUntil.store(until, std::memory_order_relaxed);
++}
++bool GPU::nativePictureNeeded() {
++  const uint32_t now = psyq::psyq_state().vsyncCounter.load(std::memory_order_relaxed);
++  // A start or a loaded state jumps in time and begins with the native picture.
++  const uint32_t last = nativePictureTick.exchange(now, std::memory_order_relaxed);
++  if (now - last > 120)
++    nativePictureUntil.store(now + 240, std::memory_order_relaxed);
++  const bool needed = int32_t(nativePictureUntil.load(std::memory_order_relaxed) - now) > 0;
++  if (!needed)
++    nativePictureLeftOut.store(now, std::memory_order_relaxed);
++  return needed;
++}
++bool GPU::nativePictureComplete() {
++  const uint32_t now = psyq::psyq_state().vsyncCounter.load(std::memory_order_relaxed);
++  return now - nativePictureLeftOut.load(std::memory_order_relaxed) > 10;
++}
++
+ bool GPU::shouldRasterizeNativePolygon(PGXPSemanticDecision semantic,
+                                        bool replayCaptured) const {
+   if (!replayCaptured || !semantic.requiresXYZ() ||
+@@ -3661,6 +3705,8 @@ bool GPU::shouldRasterizeNativePolygon(PGXPSemanticDecision semantic,
+            .omitProjectedPresentationNativeRasterDiagnostic) {
+     return true;
+   }
++  if (nativePictureNeeded())
++    return true;
+ 
+   DisplayState display;
+   display.xStart = displayVRAMXStart_;
+@@ -5652,6 +5698,8 @@ void GPU::executeCopyVRAM() {
+                                         {"w", w},
+                                         {"h", h}});
+ 
++  if (readsDisplay(sx, sy))
++    needNativePicture();
+   // With no forced mask bit, copying a rectangle onto the same wrapped VRAM
+   // origin cannot change any observable plane. In particular, do not mirror
+   // it through EnhancedSurface (which would invalidate depth) or advance the
+@@ -5710,6 +5758,8 @@ void GPU::executeVRAMToCPU() {
+ 
+   vramTransfer_.srcX = pos & 0x3FF;
+   vramTransfer_.srcY = (pos >> 16) & 0x1FF;
++  if (readsDisplay(vramTransfer_.srcX, vramTransfer_.srcY))
++    needNativePicture();
+ 
+   const VramTransferExtent extent = decodeVramTransferExtent(size);
+   const uint32_t w = extent.width;
 diff --git a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
-index 2f3265c..7d54df7 100644
+index 2f3265c..e6fbfda 100644
 --- a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
 +++ b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
 @@ -1,3 +1,4 @@
@@ -966,7 +1232,21 @@ index 2f3265c..7d54df7 100644
  #include "runtime/gpu/renderer_vulkan.h"
  #include <imgui.h>
  #include <imgui_impl_sdl2.h>
-@@ -4674,6 +4675,33 @@ struct RendererVulkan::Impl {
+@@ -97,6 +98,13 @@ void keepModulesLoaded() noexcept {
+ #endif
+ }
+ 
++struct ScreenWait { // for the speed line in the session's log
++  std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
++  ~ScreenWait() {
++    timing::SpeedLog::screenWaitNs += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
++        std::chrono::steady_clock::now() - start).count());
++  }
++};
+ class ScopedMetricTimer {
+ public:
+   explicit ScopedMetricTimer(std::string_view metric) noexcept
+@@ -4674,6 +4682,33 @@ struct RendererVulkan::Impl {
          metrics::count(saved ? "mgs.effects.photo.saved" : "mgs.effects.photo.save_failed");
          if(saved) fmt::print("[MGS] Vulkan photograph: {}\n",path.string());
        }
@@ -1000,7 +1280,7 @@ index 2f3265c..7d54df7 100644
        if (!replayReadbackConfig.colorDumpDirectory.empty()) {
          const std::string filename =
              replayReadbackConfig.temporalMidpoint
-@@ -27626,9 +27654,12 @@ struct RendererVulkan::Impl {
+@@ -27626,9 +27661,12 @@ struct RendererVulkan::Impl {
      {
        const ScopedMetricTimer fenceTimer(
            "host.renderer.vulkan_frame_fence_wait_us");
@@ -1013,8 +1293,45 @@ index 2f3265c..7d54df7 100644
      }
      consumeGpuTimings(frame);
      consumeReplayDiagnosticReadback(frame);
+@@ -27670,6 +27708,7 @@ struct RendererVulkan::Impl {
+           replay::ModernReplaySubmissionRoute::M1Replay) {
+         const auto downgrade = [&](std::string_view stage) {
+           ps1::metrics::count("host.renderer.vulkan_replay_executor_downgrade");
++          GPU::needNativePicture(600); // the next refused pictures are whole again
+           ps1::metrics::count(fmt::format(
+               "host.renderer.vulkan_replay_executor_downgrade.{}", stage));
+           replay::ModernReplaySubmissionPlan native =
+@@ -28644,6 +28683,7 @@ struct RendererVulkan::Impl {
+     uint32_t imageIndex = 0;
+     VkResult acquire = VK_SUCCESS;
+     {
++      const ScreenWait counted;
+       const ScopedMetricTimer acquireTimer(
+           "host.renderer.vulkan_acquire_image_us");
+       acquire = vkAcquireNextImageKHR(
+@@ -29129,6 +29169,7 @@ struct RendererVulkan::Impl {
+     present.pImageIndices = &imageIndex;
+     VkResult presented = VK_SUCCESS;
+     {
++      const ScreenWait counted;
+       const ScopedMetricTimer presentTimer(
+           "host.renderer.vulkan_queue_present_us");
+       presented = vkQueuePresentKHR(presentQueue, &present);
+@@ -29303,9 +29344,10 @@ bool RendererVulkan::init(const std::string &windowTitle, int width, int height,
+     replayConfig.trueDepthMode = requestedReplayDepthMode(options_);
+     replayConfig.omitProjectedPresentationNativeRasterDiagnostic =
+         environmentSwitchEnabled(
+-            "PS1_VULKAN_OMIT_PROJECTED_NATIVE_RASTER_DIAGNOSTIC");
++            "PS1_VULKAN_OMIT_PROJECTED_NATIVE_RASTER_DIAGNOSTIC") ||
++        (games::mgs::active() && !environmentSwitchEnabled("PS1_MGS_NATIVE_PICTURE"));
+     gpu_.configureReplay(replayConfig);
+-    if (replayConfig.omitProjectedPresentationNativeRasterDiagnostic) {
++    if (replayConfig.omitProjectedPresentationNativeRasterDiagnostic && !games::mgs::active()) {
+       fmt::print(
+           stderr,
+           "[RendererVK] DIAGNOSTIC: duplicate presentation-sized "
 diff --git a/engine/ps1Runtime/src/main_host.cpp b/engine/ps1Runtime/src/main_host.cpp
-index 101ce72..1b85a1c 100644
+index 101ce72..bf17219 100644
 --- a/engine/ps1Runtime/src/main_host.cpp
 +++ b/engine/ps1Runtime/src/main_host.cpp
 @@ -1591,6 +1591,7 @@ int main(int argc, char *argv[]) {
@@ -1050,11 +1367,13 @@ index 101ce72..1b85a1c 100644
      if (!running)
        break;
  
-@@ -2514,6 +2519,7 @@ int main(int argc, char *argv[]) {
+@@ -2514,6 +2519,9 @@ int main(int argc, char *argv[]) {
          ps1::metrics::count("host.diagnostic_headless_tick");
        } else {
          renderer.renderFrame();
 +        ++speedLog.pictures;
++        ps1::timing::SpeedLog::drawingNs += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
++            std::chrono::steady_clock::now() - presentStart).count());
          ps1::metrics::count("host.present");
        }
        frameCount++;
