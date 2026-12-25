@@ -76,12 +76,6 @@ def M(assets, pieces, way, **how):
 
 # Twin Snakes' capsule has more room than the original's, and Snake is as big in both. Fittings which would stand in his
 # chest and arms go outwards, just as far as he needs in the film, or away: middle of the piece, then its way or None.
-POD_ROOM = [((-184, -191, 1270), (-90, -94)), ((187, -191, 1270), (91, -93)), ((210, -142, 1449), (58, -39)), ((-219, -142, 1449), (-42, -27)),
-            ((-216, -122, 467), (-9, -5)), ((-256, -130, 1110), (-71, -36)), ((-223, -220, 303), (-78, -77)), ((227, -211, 303), (88, -82)),
-            ((212, 92, 849), (37, 16)), ((30, -213, 750), (12, -89)), ((-210, -166, 1271), (-102, -81)), ((264, -143, 995), (70, -38)),
-            ((213, -166, 1271), (102, -80)), ((-145, -101, 291), (-107, -74)), ((-252, -43, 836), (-69, -12)), ((262, -35, 701), (79, -11)),
-            ((175, -115, 1290), None), ((-188, -148, 1282), None), ((-199, -119, 1282), None), ((189, -148, 1282), None),
-            ((201, -119, 1282), None), ((0, -1, 1292), None)]
 MACHINES = {
     'wolf dog': M((9380, 9384), [('area14a', 0x0A913BA4)], 'bones', bones=WOLF, scale=1.32),
     'raven bird': M((7304,), [('demo08a', 0x0A2137BA)], 'bones', bones=RAVEN, scale=1.1, stretch={5: 1.56, 7: 1.56, 8: 1.56, 10: 1.56},
@@ -100,11 +94,13 @@ MACHINES = {
              parts={12: 0, 1: 1, 2: 2, 4: 3, 5: 4, 6: 5, 7: 5, 8: 6, 9: 7, 10: 7, 11: 8, 13: 9, 14: 9}),
     'rex left leg': M((14489,), [('area25a', 0x0AA155F8)], 'boxes', parts=LEG),
     'rex right leg': M((14490,), [('area25a', 0x0AA155F8)], 'boxes', parts=LEG_R),
-    # The light of the water on the original's hull: a see-through skin around it, which would stand off the HD hull.
-    'submarine light': M((19143,), [], 'hide'),
+    # The light of the water on the original's hull is a see-through skin around it, which would stand off the HD hull with a second
+    # pair of fins. Here the HD hull itself wears the light: the same corners, so both lie exactly on each other.
+    'submarine light': M((19143,), [('demo50a', 0x0A81738B)], 'move', scale=(.97, .97, .982), shift=(0, 0, 0), part=0, drop=lambda m: m == 0,
+                         light=38095),
     'submarine': M((19142,), [('demo50a', 0x0A81738B)], 'move', scale=(.97, .97, .982), shift=(0, 0, 0), parts={0: 1}, part=0,
-                   gain=1.7),
-    'pod': M((19148,), [('demo50a', 0x0A98ACE3)], 'move', scale=(.527, .527, .635), shift=(1932.8, -565.7, 2116), part=0, gain=1.9),
+                   gain=1.25, repeats=.002),
+    # Only the closed pod: the films are staged for the original's cabin and hatch, and Snake goes through walls and pipes of this one.
     'pod closed': M((19154,), [('demo50a', 0x0A81738D)], 'move', scale=(5.26, 5.26, 6.25), shift=(1927.8, -565.5, 2060), part=0, gain=1.9),
     'pod far': M((19157,), [('demo50a', 0x0A81738D)], 'move', scale=(5.26, 5.26, 6.25), shift=(1927.8, -565.5, 2060), part=0, gain=1.9),
     # The moving light on both hulls is a model of its own (19143, 19160), just outside: these stay a little smaller.
@@ -189,12 +185,6 @@ MACHINES = {
     'stealth device': M((19337,), [('2:demo51b', 0x0A4CD786)], 'free', turn=180),
     'bandana': M((19336,), [('r_sna', 0x0A265239, dict(strand=(0, 1, 2, 3), lay=33)), ('r_sna', 0x0A26523A, dict(strand=(0, 4, 5, 6), lay=-31))],
                  'move', scale=.98, shift=(0, 0, 0), part=0, keep=(0,)),
-    'pod open': M((19144,), [('demo50a', 0x0A98ACE3)], 'move', scale=(.527, .527, .635), shift=(1932.8, -565.7, 2116), part=7, gain=1.9, inside=((-3667.5, 1073.5), 480),
-                  drop=lambda m: m == 3, room=POD_ROOM),
-    'pod opening': M((19145,), [('demo50a', 0x0A98ACE3)], 'move', scale=(.527, .527, .635), shift=(1932.8, -565.7, 2116), part=6, gain=1.9, inside=((-3667.5, 1073.5), 480),
-                  drop=lambda m: m == 3, room=POD_ROOM),
-    'pod lid': M((19164,), [('demo50a', 0x0ADD9672)], 'move', scale=(.527, .527, .635), shift=(1932.8, -565.7, 2116), part=0, gain=1.9),
-    'pod lid far': M((19165,), [('demo50a', 0x0ADD9672)], 'move', scale=(.527, .527, .635), shift=(1932.8, -565.7, 2116), part=0, gain=1.9),
     # The jeeps after the chase are part of the room, which keeps the rest of its own.
     'jeep wrecks': M((15656,), [('2:demo51a', 0x0A13D0D2, dict(like=(15112, WRECK_A))),
                                 ('2:demo51a', 0x0A13D0D2, dict(like=(15112, WRECK_B), drop=lambda m: m in (5, 12)))],
@@ -217,36 +207,30 @@ def gather(model, drop, without=()):
     return np.array(V, float), np.array(N, float), np.array(UV, float), B, np.array(F), T
 
 
-def make_room(V, F, T, room):
-    """Moves or drops whole pieces, each found by the middle of its box."""
-    ids = {}
-    place = [ids.setdefault(tuple(p), len(ids)) for p in np.round(V * 4).astype(int).tolist()]
-    up = list(range(len(ids)))
-
-    def root(a):
-        while up[a] != a:
-            up[a] = up[up[a]]
-            a = up[a]
-        return a
+def unwrapped(V, N, UV, B, F, repeats):
+    """Texture coordinates are stored up to 8 repeats, and 8 becomes -8. Long plates with 16 repeats then have the same value at both ends
+    and one smeared picture. Adds the lost 16 where that comes closest to the usual number of repeats per unit along z."""
+    V, N, UV, B, F, n = list(V), list(N), list(UV), list(B), np.array(F), 0
     for f in F:
-        for k in f[1:]:
-            up[root(place[k])] = root(place[f[0]])
-    of = np.array([root(place[f[0]]) for f in F])
-    stay, found = np.ones(len(F), bool), 0
-    for piece in set(of):
-        mine = of == piece
-        corners = np.unique(np.array(F)[mine])
-        middle = (V[corners].min(0) + V[corners].max(0)) / 2
-        for where, way in room:
-            if np.abs(middle - where).max() < 2.5:
-                found += 1
-                if way is None:
-                    stay &= ~mine
-                else:
-                    V[corners, :2] += way
-                break
-    print(f'  room: {found} of {len(room)} pieces')
-    return np.array(F)[stay], [t for t, k in zip(T, stay) if k]
+        z = np.array([V[k][2] for k in f])
+        if np.ptp(z) < 1000:
+            continue
+        a, b = int(z.argmin()), int(z.argmax())
+        for axis in (0, 1):
+            d = UV[f[b]][axis] - UV[f[a]][axis]
+            wanted = repeats * (z[b] - z[a])
+            turn = min((0, 16, -16), key=lambda x: abs(abs(d + x) - wanted))
+            if turn == 0 or abs(d) > 1.01 or max(abs(UV[k][axis]) for k in f) < 4.9:
+                continue
+            for i in range(3):  # corners nearer to the far end get the lost turn
+                if abs(z[i] - z[b]) < abs(z[i] - z[a]):
+                    k = f[i]
+                    V.append(V[k]); N.append(N[k]); B.append(B[k])
+                    UV.append(UV[k] + np.array([turn, 0] if axis == 0 else [0, turn]))
+                    f[i] = len(V) - 1
+            n += 1
+    print(f'  {n} long plates with their lost repeats')
+    return np.array(V), np.array(N), np.array(UV), B, F
 
 
 def samples(tri, step):
@@ -417,6 +401,8 @@ def build(name, cache, disc, picture, pack):
         for t, v in tts_model.textures(files[group][0x13000000 | model.archive]).items():
             images.setdefault(t, v)
         V, N, UV, B, F, T = gather(model, m.get('drop'), m.get('without', ()))
+        if 'repeats' in m:
+            V, N, UV, B, F = unwrapped(V, N, UV, B, F, m['repeats'])
         if 'only' in m:
             here = m['only'](V[F].mean(1))
             F, T = F[here], [a for a, k in zip(T, here) if k]
@@ -437,8 +423,6 @@ def build(name, cache, disc, picture, pack):
             V, N = V * s + m['shift'], N / s
             if 'floor' in m:  # its lower box would show below REX's head
                 V[:, 1] = np.maximum(V[:, 1], m['floor'])
-            if 'room' in m:
-                F, T = make_room(V, F, T, m['room'])
             if 'touch' in m:
                 m['touch'](V)
             if 'head' in m:  # it turns: everything above the neck, whatever mesh it is in
@@ -541,6 +525,16 @@ def build(name, cache, disc, picture, pack):
             if t != TYRE:
                 a[..., :3] = np.clip(a[..., :3] * np.array(m['tint']), 0, 255)
     T = [ids.index(t) for t in T]
+    if 'light' in m:  # the original's pattern; the program moves it across the hull (u), 2048 units for one repeat
+        a = cache.image(m['assets'][0], m['light']).astype(float)
+        bright = (a[..., :3] @ (.2126, .7152, .0722) / 255)[..., None] ** 1.35
+        rgb = np.clip(a[..., :3] * 1.65 + bright * (18, 32, 40), 0, 255)  # as the program draws the original skin
+        # The pane pipeline shows colour * cover: the light is the cover, its hue the colour.
+        most = np.maximum(rgb.max(-1, keepdims=True), 1)
+        cover = np.clip((most - 40) * .85, 2, 160)  # the dark ground of the pattern stays clear
+        pictures = [np.dstack([rgb / most * 255, cover]).astype(np.uint8).view(hd_weapons.KINDS[64])]
+        T = [0] * len(T)
+        UV = np.stack([V[:, 0] / 2048 + .5, V[:, 2] / 2048], 1)
     if 'blades' in m:
         # A rotor blade is a strip 4 pixels wide in a picture with white next to it. From afar the smaller copies of
         # that picture mix both and the blades flash white, so they get a plain picture of their own colour.

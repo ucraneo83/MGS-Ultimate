@@ -74,6 +74,10 @@ GUN_ARM = lambda g: g['mesh'] in (4, 5, 6) or (g['mesh'] > 20 and g['bone'] in (
 NOT_GUN_ARM = lambda g: not GUN_ARM(g) and not 21 <= g['mesh'] <= 37  # nor the fingers of that arm
 LIQUID_HAIR = P('r_dmo01', 0x0AC0422F, at=11)  # hair of its own skeleton hangs from the neck joint
 GLASSES = P('area11a', 0x0A0BCCEC, shift=(0, 534, 68))  # Otacon's; measured from his eyelashes
+# The guards' eyes and lids are models of their own, set into the holes of their masks (origin: the head joint, 540 high).
+EYES = {0x0A26E012: P('area01a', 0x0AC205A8, shift=(0, 540, 0)), 0x0A23E574: P('area04a', 0x0A3FED55, shift=(0, 540, 0)),
+        0x0A914575: P('area04a', 0x0A220AA6, shift=(0, 540, 0)), 0x0A112BEC: P('area09a', 0x0AB7DA9B, shift=(0, 540, 0)),
+        0x0A656E74: P('demo09a', 0x0AAF0E86, shift=(0, 540, 0))}
 WOLF_HAIR = P('demo15a', 0x0A92C28C, long=True)
 # held things: Twin Snakes model in the frame of the hand bone, that bone, the original's part, scale along and across
 SWORD = dict(model=('demo06b', 0x0ADEB3A9), bone=6, part=4, along=.95, deep=.97)
@@ -91,17 +95,17 @@ CAST = {
     'snake bare': ((1951, 4928), [P('sna_nod', 0x0A69B995)], {}),
     'snake wounded': ((1950,), [P('area26a', 0x0A1B5B80)], {}),
     'snake tuxedo': ((18649, 18023), [P('r_tux', 0x0AF7A622)], {}),
-    'snow soldier': ((372,), [P('area01a', 0x0A26E012)], {'like': 2477}),  # his wide jacket hides the body to measure
-    'snow guard': ((2477,), [P('area01a', 0x0A26E012)], {}),
-    'tank gunner': ((7302,), [P('area01a', 0x0A26E012)], {'like': 2477, 'legless': True}),  # sits in the hatch
-    'soldier': ((3034,), [P('area04a', 0x0A23E574)], {}),
-    'guard': ((3037,), [P('area04a', 0x0A23E574)], {}),
-    'armoured soldier': ((5624,), [P('area04a', 0x0A914575)], {}),
-    'armoured guard': ((3325,), [P('area04a', 0x0A914575)], {}),
-    'gas soldier': ((7594, 9227, 9228), [P('area09a', 0x0A112BEC)], {}),
-    'gas guard': ((7596,), [P('area09a', 0x0A112BEC)], {}),
-    'tower soldier': ((9850,), [P('demo09a', 0x0A656E74)], {}),
-    'tower guard': ((9851,), [P('demo09a', 0x0A656E74)], {}),
+    'snow soldier': ((372,), [P('area01a', 0x0A26E012), EYES[0x0A26E012]], {'like': 2477}),  # his wide jacket hides the body to measure
+    'snow guard': ((2477,), [P('area01a', 0x0A26E012), EYES[0x0A26E012]], {}),
+    'tank gunner': ((7302,), [P('area01a', 0x0A26E012), EYES[0x0A26E012]], {'like': 2477, 'legless': True}),  # sits in the hatch
+    'soldier': ((3034,), [P('area04a', 0x0A23E574), EYES[0x0A23E574]], {}),
+    'guard': ((3037,), [P('area04a', 0x0A23E574), EYES[0x0A23E574]], {}),
+    'armoured soldier': ((5624,), [P('area04a', 0x0A914575), EYES[0x0A914575]], {}),
+    'armoured guard': ((3325,), [P('area04a', 0x0A914575), EYES[0x0A914575]], {}),
+    'gas soldier': ((7594, 9227, 9228), [P('area09a', 0x0A112BEC), EYES[0x0A112BEC]], {}),
+    'gas guard': ((7596,), [P('area09a', 0x0A112BEC), EYES[0x0A112BEC]], {}),
+    'tower soldier': ((9850,), [P('demo09a', 0x0A656E74), EYES[0x0A656E74]], {}),
+    'tower guard': ((9851,), [P('demo09a', 0x0A656E74), EYES[0x0A656E74]], {}),
     'sailor khaki': ((19155,), [P('demo50a', 0x0A31368F)], {}),
     'sailor blue': ((19156,), [P('demo50a', 0x0AA136B1)], {}),
     'meryl': ((4535, 9670), [P('mrl_def', 0x0AF13930)], {}),
@@ -418,7 +422,11 @@ class Hair(np.ndarray):
     """A picture with soft edges: hair, lashes."""
 
 
-hd_weapons.KINDS.update({8: Pane, 16: Hair})
+class Light(Pane):
+    """A moving pattern of light, projected onto a hull; its brightness is its cover."""
+
+
+hd_weapons.KINDS.update({8: Pane, 16: Hair, 64: Light})
 
 # Meryl's face is paler and colder than her own arms, and than the original: it gets the colour of the arms.
 PALE, ARM = (0x86B350, 0xA12C81, 0x3DCBB7), np.array([202., 158, 131])
@@ -525,7 +533,7 @@ def pack(asset, joints, V, N, UV, P, F, T, pictures, first=False, one_sided=Fals
         u = UV[list(f)]
         ends[t] = ends[t] and u.min() > -.002 and u.max() < 1.002
     for a, single in zip(pictures, ends):
-        body += struct.pack('<4I', a.shape[1], a.shape[0], len(pixels), int(a[..., 3].min() < 100) + 2 * first + 4 * one_sided + 8 * isinstance(a, Pane) + 16 * isinstance(a, Hair) + 32 * bool(single))
+        body += struct.pack('<4I', a.shape[1], a.shape[0], len(pixels), int(a[..., 3].min() < 100) + 2 * first + 4 * one_sided + 8 * isinstance(a, Pane) + 16 * isinstance(a, Hair) + 32 * bool(single) + 64 * isinstance(a, Light))
         pixels += a.tobytes()
     body += pixels
     return struct.pack('<8s6I', b'MGSHD001', asset, len(joints), len(V), len(F), len(pictures), len(body)) + body

@@ -32,13 +32,13 @@ settings (it shows only when the model file is there) and press **Save settings*
   and Otacon's rooms.
 - Stealth camouflage and thermal goggles show the original bodies.
 - This PC already has the file. On the Deck, put `builds\steam-deck\characters.mgshd` in the same folder as the
-  AppImage and keep its name; the old `snake.mgshd` can be deleted. **Always copy both files together:** the model file of 2026-12-24, evening,
-  needs Deck candidate 11; an older one shows the original models. It is game data from your own disc: do not share it.
+  AppImage and keep its name; the old `snake.mgshd` can be deleted. **Always copy both files together:** the model file of 2026-12-24, late evening,
+  needs Deck candidate 12. It is game data from your own disc: do not share it.
 
 ## Steam Deck
 1. In Desktop Mode, copy `builds\steam-deck\MGS-Recomp-x86_64.AppImage` and the two folders
    `assets-local\mgs-psx\disc1` and `disc2` (a `.cue` and a `.bin` in each, 1.4 GB together) to the Deck.
-2. Right-click the AppImage > Properties > Permissions > allow running as a program.
+2. Right-click the AppImage > Properties > Permissions > allow running as a program. **Again after every new copy**, or it will not start.
 3. In Steam: Add a Non-Steam Game > browse to the AppImage. In its Properties, set the launch options to
    `--big-picture`, and pick the **Gamepad** controller layout.
 4. Start it, import disc 1 and disc 2, set the resolution to **720p**, then **PLAY**.
@@ -47,6 +47,8 @@ settings (it shows only when the model file is there) and press **Save settings*
 If the AppImage does not start, the Windows ZIP can be tried through Proton in the same way.
 
 ### Deck checklist
+- [ ] New in candidate 12: music and effects at the right speed and pitch, Snake free in the pod, eyes of the guards, light on the submarine,
+  screens that do not flicker, no old model for a moment.
 Upstream has never tested on a real Deck, so each answer is new information.
 - [ ] The launcher opens in Gaming Mode and can be used with the buttons only.
 - [ ] Both discs import.

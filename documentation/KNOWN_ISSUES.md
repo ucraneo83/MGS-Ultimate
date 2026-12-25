@@ -81,8 +81,10 @@
   disc change, results, a video clip inside a film.
 - The 24 original models packed several to a file in `s11a`, `s11c` and `s14e` are rooms, not parts of the helicopter as noted here before: 18 floors
   of the communication tower's stairwell and 6 versions of the big lift platform. They stay original on purpose, like all rooms.
-- Helicopter fight: now and then one single frame is drawn as on the console, in coarse pixels, while the helicopter fires (1 or 2 in 700 vertical
-  blanks, seen in a run without HD models too). One surface has no exact position there. Not fixed.
+- **Fixed by us (patch 0012): single coarse frames** in the helicopter fight and elsewhere.
+- **Fixed by us (patch 0013): music and effects too slow** in busy scenes. How the faster sound work affects a real Deck is not measured yet.
+- **Audit of all 119 films (since 2026-12-24, not finished):** a film must be entered at its true story value, or the test shows people the game
+  has already sent away (seen: two DARPA chiefs in one cell, only in the test).
 - HD pictures are shared by many small parts, so very thin parts can take on neighbouring colours from afar. Fixed for the rotor blades; no other
   case is known.
 - See-through effects inside his own depth range (breath, smoke touching him) can be hidden behind the HD body.

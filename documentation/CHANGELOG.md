@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 2026-12-24, late evening - Sound at full speed, faults of the first Deck test (Steam Deck candidate 12, patches 0012 and 0013)
+From the owner's play test on the Steam Deck. **Test build: the audit of all films is still going on.** The Windows version follows with the next one.
+- **Music and effects ran too slowly** (two thirds of their speed at the heliport, 91% before our own speed patches). The sound chip was only
+  served once per picture. Now all time which is due is paid: 100% measured at the heliport, the dock, the lift and the helicopter fight.
+- The sound chip follows the documented one more closely: envelopes, volumes, noise, pitch modulation, smooth interpolation and reverb.
+- **Single coarse frames (patch 0012):** one corner without an exact position made the renderer give up the whole frame.
+- **All guards have their eyes.** Twin Snakes keeps the eyes of 11 bodies in separate models which had been missed.
+- **The pod** uses the original's cabin and hatch again; pipe, water and door no longer go through Snake.
+- **Light of the water on the submarine** is back, on the HD hull and without the second outline. Hull plates no longer smeared.
+- **Swimming to the dock:** the soft trail under water is back, without the ghost.
+- **Screens and other flat pictures lying on each other** no longer flicker.
+- **A camera inside someone's head** no longer shows the head from inside (seen in the DARPA chief's cell).
+- `characters.mgshd` changes too (SHA-256 7fdca405...). Copy both files together.
+
 ## 2026-12-24 - Helicopter fight (new `characters.mgshd`, same programs)
 - The rotor blades no longer flash white in the distance. They are a strip 4 pixels wide in a picture shared with white parts, and the
   smaller copies used from afar mixed both. They have a plain picture of their own now.
