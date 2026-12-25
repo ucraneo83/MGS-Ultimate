@@ -56,3 +56,13 @@ Studied, first room in work. Facts:
 - Light: the original has its mood in pictures and corner light, Twin Snakes lights bright pictures while it runs. Plan: carry the original's local colour
   over to the new surfaces.
 - One file for each room, loaded with its stage: all of them at once would not fit into memory.
+
+**State 2026-12-25, evening: the dock works in the game** (`shared/asset-converter/hd_rooms.py`, patch 0014). Not in a release yet: Windows candidate 17 and Steam Deck
+candidate 18 are built from patches 0001 to 0013.
+- Light: read from the memory of a saved state (the game's own corner light), carried over by region; long triangles get corners where the light changes.
+  7,900 triangles become 16,700, 6.7 MB of pictures, 25 seconds to make.
+- Speed at 720p on this PC: 30 of 30 pictures a second with and without it, about 1 ms more for each picture.
+- Under water the new floor gets less light. Walls which Twin Snakes left out (behind its cameras) stay the original's.
+- Still open here: a dark corner beside the lift from below, a thin pane left over at the forklift, a column which covers half of Snake at the lift's
+  right edge, crates which are lower than what one bumps into; the films which play in the dock.
+- Next: one file for each room, loaded with its stage; then the rooms which lie at the same coordinates; then the shifted ones.

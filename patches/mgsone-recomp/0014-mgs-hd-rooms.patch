@@ -1,0 +1,217 @@
+diff --git a/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h b/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
+index 3be79fb..25d8344 100644
+--- a/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
++++ b/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
+@@ -27,6 +27,9 @@ uint64_t hdModelParts(uint32_t asset);
+ bool hdModelDrawnFirst(uint32_t asset);
+ // Nothing but glass, like the originals it replaces: a canopy, a windshield.
+ bool hdModelIsGlass(uint32_t asset);
++// A whole room of the stage. Its vertices carry the light of the original's
++// room, worked out when the file was made (shared/asset-converter/hd_rooms.py).
++bool hdModelIsRoom(uint32_t asset);
+ // A pattern of light on the hull of another model, moved by the original's projection.
+ bool hdModelIsLight(uint32_t asset);
+ // One batch per texture in eye space, or nothing if the pose is unusable.
+diff --git a/engine/ps1Runtime/include/runtime/gpu/modern_replay.h b/engine/ps1Runtime/include/runtime/gpu/modern_replay.h
+index 355f798..66a5292 100644
+--- a/engine/ps1Runtime/include/runtime/gpu/modern_replay.h
++++ b/engine/ps1Runtime/include/runtime/gpu/modern_replay.h
+@@ -507,6 +507,7 @@ struct OriginalMeshLighting {
+   std::vector<OriginalPointLight> pointLights;
+   // A room's own light, as the game worked it out for the four corners.
+   std::array<std::array<float, 4>, 4> corners{}; // RGB255, w=known
++  bool inVertices = false; // an HD room: RGB255 in place of the normals
+   bool operator==(const OriginalMeshLighting &) const = default;
+ };
+ // A whole posed host-side body which one source face carries into the frame:
+diff --git a/engine/ps1Runtime/shaders/games/mgs_lighting.glsl b/engine/ps1Runtime/shaders/games/mgs_lighting.glsl
+index c4d7902..2ecb784 100644
+--- a/engine/ps1Runtime/shaders/games/mgs_lighting.glsl
++++ b/engine/ps1Runtime/shaders/games/mgs_lighting.glsl
+@@ -45,6 +45,7 @@ vec3 mgs_corner_light() {
+ 
+ vec3 mgs_lighting(vec3 authored_color) {
+   if (u_draw.mgs_ambient.w == 0.0) return authored_color;
++  if (u_draw.mgs_point_lights.z == 2u) return v_mgs_world_normal; // an HD room
+   if (u_draw.mgs_point_lights.z != 0u) return mgs_corner_light();
+   float length2 = dot(v_mgs_world_normal, v_mgs_world_normal);
+   vec3 normal = length2 > 1e-12
+diff --git a/engine/ps1Runtime/src/games/mgs_hd_model.cpp b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
+index 34cea01..b7c28e7 100644
+--- a/engine/ps1Runtime/src/games/mgs_hd_model.cpp
++++ b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
+@@ -28,7 +28,8 @@ struct FileTriangle {
+ };
+ struct FileTexture {
+   uint32_t width, height, offset, flags; // 1: cut-out, 2: body drawn first, 4: one-sided, 8: glass, 16: hair,
+-                                           // 32: does not repeat
++                                           // 32: does not repeat, 64: moving light,
++                                           // 128: a room, colours in place of normals
+ };
+ struct FileMove { // a point which goes with the mouth
+   uint32_t vertex;
+@@ -46,7 +47,7 @@ struct Model {
+   std::vector<uint8_t> single; // per texture
+   bool light = false; // a moving pattern of light, laid over the hull of another model
+   std::vector<uint8_t> glass; // per texture: 1 glass, 2 hair
+-  bool first = false, oneSided = false;
++  bool first = false, oneSided = false, room = false;
+   uint64_t replaces = ~uint64_t(0); // parts of the original
+ };
+ std::vector<Model> models;
+@@ -111,7 +112,7 @@ bool parseBody(const std::vector<uint8_t> &file, uint32_t assetCount,
+   std::memcpy(&head, file.data(), sizeof(head));
+   if (std::memcmp(head.magic, "MGSHD001", 8) != 0 ||
+       head.bytes != file.size() - sizeof(head) || head.parts == 0 ||
+-      head.parts > 64 || head.textures == 0 || head.textures > 64 ||
++      head.parts > 256 || head.textures == 0 || head.textures > 256 ||
+       head.asset >= assetCount)
+     return false;
+   size_t at = sizeof(head);
+@@ -139,6 +140,7 @@ bool parseBody(const std::vector<uint8_t> &file, uint32_t assetCount,
+     next.oneSided |= (t.flags & 4) != 0;
+     next.single.push_back((t.flags & 32) != 0);
+     next.light |= (t.flags & 64) != 0;
++    next.room |= (t.flags & 128) != 0;
+     next.glass.push_back(t.flags & 8 ? 1 : t.flags & 16 ? 2 : 0);
+     const uint64_t size = uint64_t(t.width) * t.height * 4;
+     if (!t.width || !t.height || t.width > 4096 || t.height > 4096 ||
+@@ -167,7 +169,7 @@ bool parseBody(const std::vector<uint8_t> &file, uint32_t assetCount,
+   }
+   if (next.assets.empty())
+     next.assets = {head.asset};
+-  return true;
++  return next.room || (head.parts <= 64 && head.textures <= 64);
+ }
+ // MGSHD003 only tells older builds that a body may use its own steps per unit;
+ // MGSHD004 adds which parts of the original each body replaces; MGSHD005 tells
+@@ -342,6 +344,10 @@ bool hdModelIsLight(uint32_t asset) {
+   const Model *model = asset == ~0u ? nullptr : find(asset);
+   return model && model->light;
+ }
++bool hdModelIsRoom(uint32_t asset) {
++  const auto *model = find(asset);
++  return model && model->room;
++}
+ bool hdModelIsGlass(uint32_t asset) {
+   const Model *model = asset == ~0u ? nullptr : find(asset);
+   return model && std::all_of(model->glass.begin(), model->glass.end(),
+@@ -420,6 +426,11 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+     if (projection) // it lies exactly on the hull: a hair nearer along the line of sight
+       for (float &value : eye)
+         value *= 1.f - 1.f / 1500.f;
++    if (model.room) { // the light of this corner, stored at half its strength
++      posed[i] = {eye[0], eye[1], eye[2], v.uv[0], v.uv[1], uint8_t(v.normal[0]) * 2.f,
++                  uint8_t(v.normal[1]) * 2.f, uint8_t(v.normal[2]) * 2.f};
++      continue;
++    }
+     const float length = std::sqrt(normal[0] * normal[0] + normal[1] * normal[1] +
+                                    normal[2] * normal[2]);
+     const float inverse = length > 1e-6f ? 1.f / length : 0.f;
+diff --git a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
+index f35315b..8ed0a34 100644
+--- a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
++++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
+@@ -155,6 +155,7 @@ struct HdBody {
+   uint32_t asset = 0;
+   uint32_t instance = 0; // high word of its source face ids
+   uint8_t bucket = 0;
++  bool room = false;
+   uint64_t parts = ~uint64_t(0); // of the original, which it replaces
+   std::vector<gpu::replay::DrawPacket> draws;
+   bool replaces(const RecoveryFace &face) const {
+@@ -474,6 +475,8 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+   for (const auto &face : own) {
+     if (!body.replaces(face))
+       continue;
++    if (!face.draw.originalMesh)
++      continue; // a part of a room which is not in the picture
+     ++count;
+     const auto &draw = face.draw;
+     const std::array<bool, 4> odd{
+@@ -501,7 +504,8 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+   // Stealth spreads over the body piece by piece. The HD body stays up to the
+   // half; then only the pieces under stealth remain, never the old model's rest.
+   const bool stealth = camo && camo * 2 >= special;
+-  if (!count || special * (stealth ? 2 : 4) > count) {
++  const bool room = hdModelIsRoom(instance.asset);
++  if (!count || !room && special * (stealth ? 2 : 4) > count) {
+     if (stealth && special < count)
+       for (auto &face : out.faces)
+         if (uint32_t(face.sourceFace >> 32) == body.instance && body.replaces(face) &&
+@@ -522,16 +526,17 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+         projected = true;
+         break;
+       }
+-  const auto draws = poseHdModel(scene, instance, hidden, projected ? &projection : nullptr);
++  const auto draws = poseHdModel(scene, instance, room ? 0 : hidden, projected ? &projection : nullptr);
+   if (draws.empty()) {
+     auditHd(scene.vblank, instance.asset, "nopose");
+     return;
+   }
+   // The table is drawn far to near and see-through surfaces have no depth test.
+   // Entering at the nearest slot keeps the body above its own ground shadow.
+-  body.bucket = hdModelDrawnFirst(instance.asset) ? farthest : nearest;
++  body.bucket = room ? 255 : hdModelDrawnFirst(instance.asset) ? farthest : nearest;
++  body.room = room;
+   const auto plain = std::find_if(own.begin(), own.end(), [&](const auto &face) {
+-    return body.replaces(face) && (pane || face.draw.opcode == 0x3c) && !face.draw.originalMesh->runtimeTexture &&
++    return body.replaces(face) && face.draw.originalMesh && (pane || face.draw.opcode == 0x3c) && !face.draw.originalMesh->runtimeTexture &&
+            plainSurface(face.draw);
+   });
+   if (plain == own.end()) {
+@@ -558,7 +563,13 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+     mesh.hd = part.batch;
+     mesh.temporalIdentity = {};
+     mesh.projection[3] = 0.5f; // eye-space vertices, see mgs_original_mesh.glsl
+-    if (mesh.lighting.ambient[3] == 0) { // painted, unlit: use its mean colour
++    if (room) {
++      mesh.lighting = {};
++      mesh.lighting.ambient[3] = 1;
++      mesh.lighting.inVertices = true;
++      for (auto &v : draw.vertices)
++        v.color = {128, 128, 128};
++    } else if (mesh.lighting.ambient[3] == 0) { // painted, unlit: use its mean colour
+       mesh.lighting = {};
+       for (unsigned c = 0; c < 3; ++c)
+         mesh.lighting.ambient[c] = float(paint[c]) / count;
+@@ -636,8 +647,10 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+     }
+     const bool levelWithGround = lowCameraShot(scene);
+     const bool insideBody = instance.asset == 4929 && keepsOriginalInShot(4929, scene.film);
+-    const bool unseenAreShort = !hasHdModel(instance.asset) && !levelWithGround &&
+-                                (instance.deformed || surfaceLayersKnown(instance.asset));
++    const bool unseenAreShort =
++        hdModelIsRoom(instance.asset) ||
++        (!hasHdModel(instance.asset) && !levelWithGround &&
++         (instance.deformed || surfaceLayersKnown(instance.asset)));
+     bool complete = true;
+     const size_t firstFace = out.faces.size();
+     for (uint32_t model = 0; model < total; ++model) {
+@@ -1764,7 +1777,8 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+         for (const auto &[id, native] : nativeFaces)
+           submitted |= uint32_t(id >> 32) == body.instance;
+       }
+-      if (changed || !submitted) {
++      // Lamps and pictures of a room change all the time; it stays the new one.
++      if ((changed && !body.room) || !submitted) {
+         metrics::count(changed ? "mgs.hd.changed_packets"
+                                : "mgs.hd.not_submitted");
+         if (changed) {
+diff --git a/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp b/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp
+index 851302e..a62adf8 100644
+--- a/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp
++++ b/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp
+@@ -1783,7 +1783,11 @@ bakeModernReplayVulkan(const ModernReplayExecutionPlan &plan,
+       // for a part of a room are lit by the lamps.
+       const bool byCorners = packet.originalMesh && !packet.originalMesh->hd &&
+                              packet.originalMesh->lighting.corners[3][3] != 0;
+-      if (packet.originalMesh &&
++      if (packet.originalMesh && packet.originalMesh->lighting.inVertices) {
++        for (unsigned s = 0; s < draw.segmentCount; ++s)
++          draw.segments[s].uniforms.mgsPointLights = {0, 0, 2, 0};
++        draw.uniforms = draw.segments[0].uniforms;
++      } else if (packet.originalMesh &&
+           (byCorners || !packet.originalMesh->lighting.pointLights.empty())) {
+         std::vector<OriginalPointLight> own;
+         if (byCorners)
