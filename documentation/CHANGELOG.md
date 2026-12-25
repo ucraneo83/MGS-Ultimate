@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 2026-12-25, later - HD people in the flash of an explosion (Windows candidate 16, Steam Deck candidate 17, patch 0013 grown)
+- When an explosion or a stun grenade bleaches the picture for one moment, the HD people and machines go white with everything else. The game sets every
+  colour of its palettes to one; HD pictures have none and are told by the palette of the original they stand for. Compared with the console in REX's end.
+- **Red and yellow patches on people while a white flash fades** (a fault of candidate 15/16 of the same day: the picture before was judged colour by
+  colour where it was burnt out). While a white fade runs nothing is mixed any more: the fade is soft by itself. Where the console mixes as well, our
+  flash ends three to five pictures earlier.
+- Looked at again: the grey haze at the side in Raven's ice store is on the console too. No fault.
+- `characters.mgshd` is unchanged (e4b1aeab...). 1,394 unit tests pass.
+
 ## 2026-12-25, day - The rest of the film audit (Windows candidate 15, Steam Deck candidate 16, patch 0013 grown, new `characters.mgshd`)
 All films of both discs which the game can start were played picture by picture and compared with the console's own picture. Fixed:
 - **Standstill for minutes** at a name shown over a film (seen: "Liquid Snake (James Flinders)", 3 of 5 runs). The game hangs the caption's box into the

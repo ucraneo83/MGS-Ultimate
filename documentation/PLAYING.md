@@ -47,6 +47,7 @@ settings (it shows only when the model file is there) and press **Save settings*
 If the AppImage does not start, the Windows ZIP can be tried through Proton in the same way.
 
 ### Deck checklist
+- [ ] New in candidate 17: HD people go white with the picture in the flash of an explosion. The model file is the one of candidate 16.
 - [ ] New in candidate 16 (**copy both files**): no grey-blue veil over films, no standstill when a name appears in a film, nobody stays invisible, no bright steps or dark squares around
   breath and smoke, dust under the helicopter, REX's laser, Meryl lying at the end of the REX fight.
 - [ ] New in candidate 15: the game should run at its right speed now (30 pictures a second), most of all outside and with many people.

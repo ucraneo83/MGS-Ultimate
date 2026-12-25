@@ -20,6 +20,18 @@ index 0f3d7ba..3be79fb 100644
 +                                // world position to texel across, for lights
 +                                const std::array<float, 4> *projection = nullptr);
  } // namespace ps1::games::mgs
+diff --git a/engine/ps1Runtime/include/runtime/games/mgs_mesh_replay.h b/engine/ps1Runtime/include/runtime/games/mgs_mesh_replay.h
+index 136a8e4..1a0edfc 100644
+--- a/engine/ps1Runtime/include/runtime/games/mgs_mesh_replay.h
++++ b/engine/ps1Runtime/include/runtime/games/mgs_mesh_replay.h
+@@ -51,6 +51,7 @@ void meshDivideGrid(recomp_context *ctx);
+ void meshDivideCopy(recomp_context *ctx);
+ void meshDividePacket(recomp_context *ctx);
+ void adaptMeshReplayPacket(gpu::replay::DrawPacket &packet);
++uint32_t bleachedPalette(uint16_t clut, uint16_t page, std::span<const gpu::Color16> vram);
+ void bindOriginalTexture(gpu::replay::DrawPacket &packet,
+                          std::span<const gpu::Color16> vram);
+ bool replaceMeshReplayPacket(gpu::replay::DrawPacket &packet);
 diff --git a/engine/ps1Runtime/include/runtime/gpu/gpu.h b/engine/ps1Runtime/include/runtime/gpu/gpu.h
 index 95fb3ff..8403c9f 100644
 --- a/engine/ps1Runtime/include/runtime/gpu/gpu.h
@@ -174,8 +186,21 @@ index bb15625..d0a88e7 100644
 +};
 +
  } // namespace ps1::timing
+diff --git a/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl b/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
+index a7a9faf..6a00310 100644
+--- a/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
++++ b/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
+@@ -70,6 +70,8 @@ bool mgs_hd_texel(vec2 uv, out vec4 texel) {
+   uint low=uint(lod);
+   texel=mgs_hd_level(uv,low);
+   if(fract(lod)>0.0) texel=mix(texel,mgs_hd_level(uv,low+1u),fract(lod));
++  uint white=u_draw.mgs_palette[0].x; // see bleachedPalette
++  if(white!=0u) texel.rgb=vec3(uvec3(white,white>>5u,white>>10u)&uvec3(31u))/31.0;
+   return true;
+ }
+ 
 diff --git a/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl b/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
-index 9d99035..622fe6f 100644
+index 9d99035..69145b5 100644
 --- a/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
 +++ b/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
 @@ -21,6 +21,17 @@ float mgs_screen_output_depth(float fallback) {
@@ -196,42 +221,45 @@ index 9d99035..622fe6f 100644
    return fallback;
  }
  
-@@ -153,6 +164,34 @@ vec3 mgs_crt_reconstruct(vec2 p,float scale,float x,bool cinematic,bool red) {
+@@ -153,6 +164,37 @@ vec3 mgs_crt_reconstruct(vec2 p,float scale,float x,bool cinematic,bool red) {
    }
    return mgs_crt_encode(emission+glare*(cinematic ? (red ? 0.16 : 0.28) : 0.10));
  }
-+// The picture before without the light which was laid over it at the end (kinds 4,
-+// 9 and 10 below, turned round). Where it is burnt out nothing is known: no change.
-+vec3 mgs_without_light(vec3 seen, vec3 here) {
++// The picture before without the light which was laid over it at the end (kinds 9
++// and 10 below, turned round). Where it is burnt out nothing is known (known 0).
++vec3 mgs_without_light(vec3 seen, out float known) {
 +  vec3 light = u_draw.mgs_view_rows[2].rgb;
-+  float white = u_draw.mgs_view_rows[1].y;
-+  if (white <= 0.0 && all(lessThanEqual(light, vec3(0)))) return seen;
++  known = 1.0;
++  if (all(lessThanEqual(light, vec3(0)))) return seen;
++  known = 1.0 - smoothstep(0.90, 0.99, max(seen.r, max(seen.g, seen.b)));
 +  vec3 e = exp(-light * 1.8);
-+  vec3 before = max((seen - white - 0.75 * light - 0.25 * (vec3(1) - e)) / (0.75 + 0.25 * e), vec3(0));
-+  return mix(before, here, step(vec3(0.995), seen));
++  return max((seen - 0.75 * light - 0.25 * (vec3(1) - e)) / (0.75 + 0.25 * e), vec3(0));
 +}
 +// Films mix in the picture before this one. Where things only move, that is a
 +// second outline and is left out. Where the whole view changes at once, at a cut
 +// or when an explosion bleaches every colour for one frame, the mixing is what
 +// makes it soft: without it the bare flash hits the eye.
 +vec3 mgs_dissolve(vec3 current, vec2 p, float scale, float x, float top, float bottom, float amount) {
-+  float px = 320.0 - x, change = 0.0, light = 0.0;
++  // A white fade is soft by itself; the picture before is mostly burnt out then.
++  if (u_draw.mgs_view_rows[1].y > 0.0) return current;
++  float px = 320.0 - x, change = 0.0, light = 0.0, known = 0.0, sure;
 +  for (int i = 0; i < 24; ++i) {
 +    vec2 at = vec2(14.0 + 53.0 * float(i % 6), mix(top, bottom, (float(i / 6) + 0.5 + 0.2 * float(i % 3 - 1)) / 4.0));
 +    vec3 here = mgs_screen_sample(at + vec2(x, 0.0), scale, x, top, bottom);
-+    vec3 before = mgs_without_light(mgs_screen_sample(at + vec2(px, 0.0), scale, px, top, bottom), here);
++    vec3 before = mgs_without_light(mgs_screen_sample(at + vec2(px, 0.0), scale, px, top, bottom), sure);
++    known += sure / 24.0;
 +    change += mgs_luminance(abs(here - before));
 +    light += max(mgs_luminance(here), mgs_luminance(before));
 +  }
-+  float whole = smoothstep(0.40, 0.70, change / max(light, 0.35));
++  float whole = smoothstep(0.40, 0.70, change / max(light, 0.35)) * smoothstep(0.75, 0.95, known);
 +  if (whole <= 0.0) return current;
-+  vec3 last = mgs_without_light(mgs_screen_sample(p + vec2(px - x, 0.0), scale, px, top, bottom), current);
++  vec3 last = mgs_without_light(mgs_screen_sample(p + vec2(px - x, 0.0), scale, px, top, bottom), sure);
 +  return mix(current, last, amount * whole);
 +}
  vec3 mgs_screen_effect(float scale) {
    vec2 p = gl_FragCoord.xy / scale;
    float x = u_draw.mgs_projection.y;
-@@ -219,7 +258,7 @@ vec3 mgs_screen_effect(float scale) {
+@@ -219,7 +261,7 @@ vec3 mgs_screen_effect(float scale) {
      // The same in films: the plain blur is left out, and the zooming ones take
      // their trails from this picture instead of the one before.
      bool film = u_draw.mgs_view_rows[1].x != 0.0;
@@ -240,7 +268,7 @@ index 9d99035..622fe6f 100644
      float previousX = film ? x : 320.0 - x;
      float top = clamp(parameters.z, 0.0, 223.0);
      float bottom = clamp(parameters.w, top + 1.0, 224.0);
-@@ -239,9 +278,28 @@ vec3 mgs_screen_effect(float scale) {
+@@ -239,9 +281,28 @@ vec3 mgs_screen_effect(float scale) {
      float amount = uint(parameters.x) == 3u ? 0.25 : 0.5;
      return clamp(mix(current, shutter/total, amount), vec3(0.0), vec3(1.0));
    }
@@ -567,7 +595,7 @@ index c7cd995..34cea01 100644
        for (const uint32_t v : triangle)
          batch->vertices.push_back(posed[v]);
 diff --git a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
-index b2f2091..589726c 100644
+index b2f2091..d8a56dd 100644
 --- a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 @@ -14,6 +14,7 @@
@@ -1072,7 +1100,60 @@ index b2f2091..589726c 100644
          for (uint32_t node : native->second)
            result->meshNodes.emplace(node, index);
          continue;
-@@ -1616,25 +1876,67 @@ bool bindRecoveredSceneDraw(gpu::replay::DrawPacket &packet,
+@@ -1553,6 +1813,39 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+   metrics::setState("mgs.scene.recovery_faces", recovered);
+   return recovered ? std::move(result) : nullptr;
+ }
++// For one moment of an explosion the game makes every colour of its palettes
++// white. HD pictures have no palette: they are told by the one of the original.
++// 0, or the colour (RGB555) with bit 16 set.
++uint32_t bleachedPalette(uint16_t clut, uint16_t page, std::span<const gpu::Color16> vram) {
++  if (vram.size() != 1024u * 512u)
++    return 0;
++  const uint32_t depth = (page >> 7) & 3, count = depth ? 256 : 16;
++  const uint32_t x = (clut & 63u) * 16u, y = (clut >> 6) & 511u;
++  if (depth > 1 || x + count > 1024)
++    return 0;
++  const auto single = [&](const gpu::Color16 *colors) -> uint32_t {
++    uint32_t color = 0, used = 0;
++    for (uint32_t i = 0; i < count; ++i) {
++      const uint32_t c = colors[i].raw & 0x7fffu;
++      if (!c)
++        continue;
++      if (used++ && c != color)
++        return 0;
++      color = c;
++    }
++    return used >= 4 ? color : 0;
++  };
++  const uint32_t color = single(vram.data() + y * 1024 + x);
++  const uint32_t level = color & 31;
++  if (level < 15 || color != (level | level << 5 | level << 10))
++    return 0;
++  // A picture which is painted in one colour only is no sign of it.
++  if (const auto it = textures.find(uint32_t(clut) | depth << 16); it != textures.end())
++    for (const auto &tex : it->second)
++      if (tex.palette.size() >= count && single(tex.palette.data()))
++        return 0;
++  return color | 0x10000u;
++}
+ bool bindRecoveredSceneDraw(gpu::replay::DrawPacket &packet,
+                             const gpu::replay::BakedDrawState &environment,
+                             std::span<const gpu::Color16> vram) {
+@@ -1604,8 +1897,11 @@ bool bindRecoveredSceneDraw(gpu::replay::DrawPacket &packet,
+   state.textureUvDomain.maxV = maxV;
+   packet.originalMesh->projection[1] = state.drawOffset.x;
+   packet.originalMesh->projection[2] = state.drawOffset.y;
+-  if (packet.originalMesh->hd)
++  if (packet.originalMesh->hd) {
++    if (packet.originalTexture)
++      packet.originalTexture->palette[0] = bleachedPalette(state.clut.raw, state.texturePage.raw, vram);
+     return !environment.mask.checkMaskBit;
++  }
+   bindOriginalTexture(packet, vram);
+   if (!packet.originalTexture && packet.originalMesh->sourceTopology &&
+       packet.originalMesh->runtimeTexture && vram.size() == 1024u * 512u) {
+@@ -1616,25 +1912,67 @@ bool bindRecoveredSceneDraw(gpu::replay::DrawPacket &packet,
           (packet.surfaceEffect.kind==gpu::replay::MgsSurfaceKind::Camo &&
            packet.state.texturePage.depth==gpu::replay::TextureDepth::Direct15);
  }
@@ -2714,10 +2795,14 @@ index aa45967..1743e04 100644
    // insufficient to submit arbitrary generated geometry.
    memory.write32(head+4,head+32);memory.write32(head+32,head);
 diff --git a/engine/ps1Test/runtime/test_mgs_hd_model.cpp b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
-index 4a6a1ac..57be547 100644
+index 4a6a1ac..d003693 100644
 --- a/engine/ps1Test/runtime/test_mgs_hd_model.cpp
 +++ b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
-@@ -4,6 +4,8 @@
+@@ -1,9 +1,12 @@
++#include "runtime/games/mgs_mesh_replay.h"
+ #include "runtime/games/mgs_hd_model.h"
+ #include <gtest/gtest.h>
+ #include <cstdlib>
  #include <cstring>
  #include <filesystem>
  #include <fstream>
@@ -2726,7 +2811,7 @@ index 4a6a1ac..57be547 100644
  
  using namespace ps1;
  using namespace ps1::games;
-@@ -54,8 +56,14 @@ Bytes body(uint32_t asset, uint8_t lastPart = 1, int16_t steps = 0) {
+@@ -54,8 +57,14 @@ Bytes body(uint32_t asset, uint8_t lastPart = 1, int16_t steps = 0) {
    file.insert(file.end(), b.begin(), b.end());
    return file;
  }
@@ -2742,7 +2827,7 @@ index 4a6a1ac..57be547 100644
    std::ofstream(path, std::ios::binary)
        .write(reinterpret_cast<const char *>(file.data()), file.size());
    environment(path.string().c_str());
-@@ -127,6 +135,36 @@ TEST(MgsHdModel, FollowsTheLiveJointsAndBlendsBetweenThem) {
+@@ -127,6 +136,36 @@ TEST(MgsHdModel, FollowsTheLiveJointsAndBlendsBetweenThem) {
    EXPECT_TRUE(mgs::poseHdModel(scene, instance).empty());
  }
  
@@ -2779,7 +2864,7 @@ index 4a6a1ac..57be547 100644
  TEST(MgsHdModel, LargeBodiesChooseTheirOwnStep) {
    auto cache = realCache();
    if (cache.bytes().empty())
-@@ -175,7 +213,7 @@ TEST(MgsHdModel, OneFileHoldsSeveralOutfitsForSeveralOriginals) {
+@@ -175,7 +214,7 @@ TEST(MgsHdModel, OneFileHoldsSeveralOutfitsForSeveralOriginals) {
    EXPECT_TRUE(mgs::hasHdModel(7));
    EXPECT_FALSE(mgs::hasHdModel(6));
    mgs::SceneSnapshot scene;
@@ -2788,7 +2873,7 @@ index 4a6a1ac..57be547 100644
    mgs::SceneInstance instance;
    instance.models.resize(2);
    for (auto &m : instance.models)
-@@ -226,7 +264,7 @@ TEST(MgsHdModel, OneSidedBodiesHideTheFacesTurnedAway) {
+@@ -226,7 +265,7 @@ TEST(MgsHdModel, OneSidedBodiesHideTheFacesTurnedAway) {
    if (cache.bytes().empty())
      GTEST_SKIP() << "needs the local asset cache";
    mgs::SceneSnapshot scene;
@@ -2797,7 +2882,7 @@ index 4a6a1ac..57be547 100644
    mgs::SceneInstance instance;
    instance.models.resize(2);
    for (auto &m : instance.models)
-@@ -251,6 +289,55 @@ TEST(MgsHdModel, OneSidedBodiesHideTheFacesTurnedAway) {
+@@ -251,6 +290,55 @@ TEST(MgsHdModel, OneSidedBodiesHideTheFacesTurnedAway) {
    EXPECT_EQ(drawn(false, false), 1u);
    EXPECT_EQ(drawn(false, true), 1u);
    EXPECT_EQ(drawn(true, false) + drawn(true, true), 1u) << "only one of its two sides";
@@ -2853,7 +2938,38 @@ index 4a6a1ac..57be547 100644
  }
  
  TEST(MgsHdModel, GlassAndHairAreToldApart) {
-@@ -296,7 +383,7 @@ TEST(MgsHdModel, StaysOutWhenTheDeviceCannotHoldIt) {
+@@ -289,6 +377,30 @@ TEST(MgsHdModel, GlassAndHairAreToldApart) {
+   EXPECT_FALSE(mgs::hdModelIsGlass(0)) << "hair does not make a pane";
+ }
+ 
++TEST(MgsHdModel, BleachedPaletteIsOneBrightGreyInEveryUsedColour) {
++  std::vector<ps1::gpu::Color16> vram(1024 * 512);
++  const uint16_t clut = uint16_t(230 << 6 | 48); // x 768, y 230
++  auto *colors = vram.data() + 230 * 1024 + 768;
++  const auto at = [&](uint16_t page = 0) { return ps1::games::mgs::bleachedPalette(clut, page, vram); };
++  EXPECT_EQ(at(), 0u); // empty
++  for (unsigned i = 1; i < 16; ++i)
++    colors[i].raw = 0x7fff; // the first stays transparent
++  EXPECT_EQ(at(), 0x17fffu);
++  colors[5].raw = 0xffff; // the upper bit is no colour
++  EXPECT_EQ(at(), 0x17fffu);
++  colors[5].raw = 0x7ffe;
++  EXPECT_EQ(at(), 0u); // an ordinary palette
++  for (unsigned i = 1; i < 16; ++i)
++    colors[i].raw = 0x001f; // all red: painted so
++  EXPECT_EQ(at(), 0u);
++  for (unsigned i = 1; i < 256; ++i)
++    colors[i].raw = 0x7fff;
++  EXPECT_EQ(at(1 << 7), 0x17fffu); // 256 colours
++  colors[200].raw = 0x1234;
++  EXPECT_EQ(at(1 << 7), 0u);
++  EXPECT_EQ(at(2 << 7), 0u); // no palette at all
++}
++
+ TEST(MgsHdModel, StaysOutWhenTheDeviceCannotHoldIt) {
+   auto cache = realCache();
+   if (cache.bytes().empty())
+@@ -296,7 +408,7 @@ TEST(MgsHdModel, StaysOutWhenTheDeviceCannotHoldIt) {
    const size_t before = cache.bytes().size();
    ASSERT_TRUE(load(body(0), cache));
    const size_t with = cache.bytes().size();

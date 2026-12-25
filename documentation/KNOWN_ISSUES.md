@@ -87,8 +87,6 @@
 - With several games running at once the program can need more than its 2 seconds to close and then ends itself with code 45. Alone it closes in under 0.1 s.
 - **Audit of all 119 films, finished 2026-12-25** (every picture of every film; the opening, which disc 2 holds once more, on disc 1). A film must be entered at its true story value and stage, or the test shows
   people the game has already sent away (two DARPA chiefs, two Wolves: only in the test). Left as they are:
-  - At the far left and right the wide look can show emptiness which the console never showed (Raven's ice store).
-  - When an explosion or a stun grenade bleaches the picture for one moment, the HD people keep their colours.
   - REX's HD head has another shape than the original's; it covers more in some shots from below.
 - HD pictures are shared by many small parts, so very thin parts can take on neighbouring colours from afar. Fixed for the rotor blades; no other
   case is known.
