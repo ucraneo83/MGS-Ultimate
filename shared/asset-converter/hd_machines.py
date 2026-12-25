@@ -141,7 +141,7 @@ MACHINES = {
     'cut off arm': M((14493,), [('nj2_dmo', 0x0AA530FF)], 'bones', bones=ARM, scale=.95),
     'cut off arm red': M((18350,), [('nR2_dmo', 0x0AA530FF)], 'bones', bones=ARM, scale=.95),
     'pod in the distance': M((19159,), [('demo50a', 0x0A18ACE3)], 'boxes', part=0),
-    'meryl lying': M((1949,), [('mrl_lie', 0x0AA7AF24)], 'yaw', onto=((1, 2, 3, 4),), scale=1, keep=(0,)),
+    'meryl lying': M((1949,), [('mrl_lie', 0x0AA7AF24)], 'yaw', onto=((1, 2, 3, 4),), scale=1, keep=(0,), mirror=True, settle=(.82, 30)),
     # From the second disc.
     'jeep': M((15112,), [('2:area27a', 0x0A844D1C)], 'move', scale=.83, shift=(0, 387, -110), part=0, touch=jeep_post, tint=(1.5, 1.45, 1.27)),
     'jeep wheels': M((15115,), [('2:area27a', 0x0A844D2E)], 'boxes', parts={1: 2, 5: 2, 2: 1, 6: 1, 3: 4, 7: 4, 4: 3, 8: 3}),
@@ -433,6 +433,8 @@ def build(name, cache, disc, picture, pack):
             F, T = F[~skin], [a for a, k in zip(T, skin) if not k]
         P = np.zeros((len(V), len(joints)))
         part = np.array([m.get('parts', {}).get(b[0], m.get('part', -1)) for b in B])
+        if m.get('mirror'):  # she lies on her other side
+            V, N, F = V * (1, 1, -1), N * (1, 1, -1), np.array([f[::-1] for f in F])
         if m.get('reverse'):
             V, N = V * (-1, 1, -1), N * (-1, 1, -1)
         if m['way'] == 'move':
@@ -490,6 +492,11 @@ def build(name, cache, disc, picture, pack):
             V, N = s * V @ R.T + t, N @ R.T
             if up:
                 V[:, 1] += target[..., 1].min() - V[:, 1].min()
+            if 'settle' in m:  # flatter on the floor and a little aside: a film camera stands right beside her
+                flat, aside = m['settle']
+                low = V[:, 1].min()
+                V, N = (V - (0, low, 0)) * (1, flat, 1) + (0, low, aside), N / (1, flat, 1)
+                N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-6)
             note.append(f'distance {e / 2:.0f} scale {s:.2f}')
             part = np.full(len(V), where[0] if where else 0)
         if part is not None:

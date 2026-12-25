@@ -175,13 +175,41 @@ index bb15625..d0a88e7 100644
 +
  } // namespace ps1::timing
 diff --git a/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl b/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
-index 9d99035..a7c4be9 100644
+index 9d99035..622fe6f 100644
 --- a/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
 +++ b/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
-@@ -153,6 +153,24 @@ vec3 mgs_crt_reconstruct(vec2 p,float scale,float x,bool cinematic,bool red) {
+@@ -21,6 +21,17 @@ float mgs_screen_output_depth(float fallback) {
+     float depth=mgs_screen_depth(gl_FragCoord.xy/scale,scale);
+     return depth>0.0 ? depth/4294967296.0 : 1.0;
+   }
++  // Smoke, breath, sparks and glows are seen through: the scene behind keeps its
++  // depth. Without it the shading of corners (ambient occlusion) went missing in
++  // the outline of every such sprite, as bright steps or dark squares around it.
++  int effect=int(u_draw.mgs_surface_effect[0].x);
++  bool keepsDepth=(effect>=1 && effect<=14) || effect==16 || effect==17 || effect==18 ||
++                  effect==19 || effect==22 || effect==26 || effect==29 || effect==31 || effect==34;
++  if(keepsDepth && (u_draw.texture_state.z & (1u<<7))!=0u) {
++    float scale=float(textureSize(u_screen_depth,0).x)/640.0;
++    float depth=mgs_screen_depth(gl_FragCoord.xy/scale,scale);
++    return depth>0.0 ? depth/4294967296.0 : 1.0;
++  }
+   return fallback;
+ }
+ 
+@@ -153,6 +164,34 @@ vec3 mgs_crt_reconstruct(vec2 p,float scale,float x,bool cinematic,bool red) {
    }
    return mgs_crt_encode(emission+glare*(cinematic ? (red ? 0.16 : 0.28) : 0.10));
  }
++// The picture before without the light which was laid over it at the end (kinds 4,
++// 9 and 10 below, turned round). Where it is burnt out nothing is known: no change.
++vec3 mgs_without_light(vec3 seen, vec3 here) {
++  vec3 light = u_draw.mgs_view_rows[2].rgb;
++  float white = u_draw.mgs_view_rows[1].y;
++  if (white <= 0.0 && all(lessThanEqual(light, vec3(0)))) return seen;
++  vec3 e = exp(-light * 1.8);
++  vec3 before = max((seen - white - 0.75 * light - 0.25 * (vec3(1) - e)) / (0.75 + 0.25 * e), vec3(0));
++  return mix(before, here, step(vec3(0.995), seen));
++}
 +// Films mix in the picture before this one. Where things only move, that is a
 +// second outline and is left out. Where the whole view changes at once, at a cut
 +// or when an explosion bleaches every colour for one frame, the mixing is what
@@ -191,19 +219,19 @@ index 9d99035..a7c4be9 100644
 +  for (int i = 0; i < 24; ++i) {
 +    vec2 at = vec2(14.0 + 53.0 * float(i % 6), mix(top, bottom, (float(i / 6) + 0.5 + 0.2 * float(i % 3 - 1)) / 4.0));
 +    vec3 here = mgs_screen_sample(at + vec2(x, 0.0), scale, x, top, bottom);
-+    vec3 before = mgs_screen_sample(at + vec2(px, 0.0), scale, px, top, bottom);
++    vec3 before = mgs_without_light(mgs_screen_sample(at + vec2(px, 0.0), scale, px, top, bottom), here);
 +    change += mgs_luminance(abs(here - before));
 +    light += max(mgs_luminance(here), mgs_luminance(before));
 +  }
 +  float whole = smoothstep(0.40, 0.70, change / max(light, 0.35));
 +  if (whole <= 0.0) return current;
-+  vec3 last = mgs_screen_sample(p + vec2(px - x, 0.0), scale, px, top, bottom);
++  vec3 last = mgs_without_light(mgs_screen_sample(p + vec2(px - x, 0.0), scale, px, top, bottom), current);
 +  return mix(current, last, amount * whole);
 +}
  vec3 mgs_screen_effect(float scale) {
    vec2 p = gl_FragCoord.xy / scale;
    float x = u_draw.mgs_projection.y;
-@@ -219,7 +237,7 @@ vec3 mgs_screen_effect(float scale) {
+@@ -219,7 +258,7 @@ vec3 mgs_screen_effect(float scale) {
      // The same in films: the plain blur is left out, and the zooming ones take
      // their trails from this picture instead of the one before.
      bool film = u_draw.mgs_view_rows[1].x != 0.0;
@@ -212,7 +240,7 @@ index 9d99035..a7c4be9 100644
      float previousX = film ? x : 320.0 - x;
      float top = clamp(parameters.z, 0.0, 223.0);
      float bottom = clamp(parameters.w, top + 1.0, 224.0);
-@@ -239,9 +257,28 @@ vec3 mgs_screen_effect(float scale) {
+@@ -239,9 +278,28 @@ vec3 mgs_screen_effect(float scale) {
      float amount = uint(parameters.x) == 3u ? 0.25 : 0.5;
      return clamp(mix(current, shutter/total, amount), vec3(0.0), vec3(1.0));
    }
@@ -261,7 +289,7 @@ index 24f7261..22d6570 100644
      float front=centerDepth-halfDepth,back=centerDepth+halfDepth;
      if(radius>1.0 && u_draw.mgs_projection.w!=0.0) {
 diff --git a/engine/ps1Runtime/src/bios/bios.cpp b/engine/ps1Runtime/src/bios/bios.cpp
-index de45a03..99304a9 100644
+index de45a03..5798916 100644
 --- a/engine/ps1Runtime/src/bios/bios.cpp
 +++ b/engine/ps1Runtime/src/bios/bios.cpp
 @@ -1,3 +1,6 @@
@@ -271,17 +299,19 @@ index de45a03..99304a9 100644
  #include "bios_internal.h"
  #include "runtime/bios/bios.h"
  #include "runtime/spu/spu.h"
-@@ -777,6 +780,77 @@ void Bios::drainPendingCallbacks(uint32_t resumePc) {
+@@ -777,6 +780,82 @@ void Bios::drainPendingCallbacks(uint32_t resumePc) {
      const auto event = cardEvents_.front(); cardEvents_.pop();
      eventSystem_.triggerEvent(event.first, event.second);
    }
 +  // PS1_MGS_PLAY_FILM=<vblank>:<sector of the film in DEMO.DAT>, for tests: run
-+  // the statement of the present stage's script which starts this film.
++  // the statement of the present stage's script which starts this film. With a
++  // third number, the procedure of this name first: one which sets the light.
 +  {
++    static unsigned procedure = 0;
 +    static const std::pair<uint32_t, uint32_t> film = [] {
 +      const char *text = std::getenv("PS1_MGS_PLAY_FILM");
 +      unsigned when = 0, sector = 0;
-+      if (text) std::sscanf(text, "%u:%u", &when, &sector);
++      if (text) std::sscanf(text, "%u:%u:%x", &when, &sector, &procedure);
 +      return std::pair<uint32_t, uint32_t>(when, sector);
 +    }();
 +    // The stage may still be loading: look again every half second, and give a
@@ -320,6 +350,9 @@ index de45a03..99304a9 100644
 +          };
 +          const uint32_t film = i - back;
 +          uint32_t to = scratch, messages = 0;
++          if (procedure)
++            for (const uint8_t v : {uint8_t(0x70), uint8_t(4), uint8_t(procedure >> 8), uint8_t(procedure), uint8_t(0)})
++              ram[to++] = v;
 +          for (uint32_t p = film > 0x11000 ? film - 0x1000 : 0x10000; p + 3 < film; ++p) {
 +            if (ram[p] != 0x40 || p + length(p) < film + size + 1) continue;
 +            uint32_t at = p + 3, end = p + length(p);
@@ -349,7 +382,7 @@ index de45a03..99304a9 100644
    kernelThreads_.captureCurrent(resumePc);
    eventSystem_.drainPendingCallbacks();
    // A completed MDEC slice callback arms the next slice. These transfers
-@@ -812,6 +886,31 @@ void Bios::drainPendingCallbacks(uint32_t resumePc) {
+@@ -812,6 +891,31 @@ void Bios::drainPendingCallbacks(uint32_t resumePc) {
    }
    kernelThreads_.scheduleSelected(resumePc);
  
@@ -534,7 +567,7 @@ index c7cd995..34cea01 100644
        for (const uint32_t v : triangle)
          batch->vertices.push_back(posed[v]);
 diff --git a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
-index b2f2091..676bb91 100644
+index b2f2091..589726c 100644
 --- a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 @@ -14,6 +14,7 @@
@@ -634,7 +667,7 @@ index b2f2091..676bb91 100644
  };
  std::array<RecoverySource, 2> recoverySources;
  std::array<uint64_t, 2> recoveredCaptures{};
-@@ -245,21 +304,112 @@ void applySourceGeometry(gpu::replay::DrawPacket &packet, const Face &face) {
+@@ -245,21 +304,154 @@ void applySourceGeometry(gpu::replay::DrawPacket &packet, const Face &face) {
    packet.state.depth.compare = gpu::replay::DepthCompare::Always;
    packet.state.depth.invalidateOnAccepted = packet.state.blend.enabled;
  }
@@ -713,16 +746,56 @@ index b2f2091..676bb91 100644
 +  return layer;
 +}
 +// Nearer along the line of sight: nothing moves on the screen.
-+void liftSurfaces(uint32_t asset, std::span<RecoveryFace> own) {
++// The same for surfaces of different models: the console sorts each by an offset
++// of its own. A grating at -1000 covers the live floor at -3000 in one plane.
++void liftSurfaces(uint32_t asset, std::span<RecoveryFace> own, std::span<const int16_t> offsets) {
 +  static std::unordered_map<uint32_t, std::vector<uint8_t>> known;
 +  auto &layer = known[asset];
 +  if (layer.size() != own.size())
 +    layer = surfaceLayers(own);
-+  for (size_t i = 0; i < own.size(); ++i)
-+    if (layer[i])
++  for (size_t i = 0; i < own.size(); ++i) {
++    const float offset =
++        own[i].part < offsets.size() ? std::clamp(float(offsets[own[i].part]), -4000.f, 1000.f) : 0.f;
++    const float nearer = (layer[i] + offset / 1000.f) / 1500.f;
++    if (nearer != 0)
 +      for (auto &row : own[i].draw.originalMesh->viewRows)
 +        for (auto &value : row)
-+          value *= 1.f - layer[i] / 1500.f;
++          value *= 1.f - nearer;
++  }
++}
++// Sniper Wolf's death: the camera lies in the snow, level with the ground. The
++// console leaves out ground that reaches behind the camera; completed, it shows
++// from its edge as a glaring bar along the bottom of the picture.
++bool lowCameraShot(const SceneSnapshot &scene) {
++  if (scene.film.cast != 0xf940a491)
++    return false;
++  const auto &v = scene.view; // columns: x, y, z axes, then the shift
++  const std::array<float, 3> place{5453, 1501, -17375};
++  for (unsigned a = 0; a < 3; ++a) {
++    const float at = -(v[a * 4] * v[12] + v[a * 4 + 1] * v[13] + v[a * 4 + 2] * v[14]);
++    if (std::abs(at - place[a]) > 60)
++      return false;
++  }
++  return true;
++}
++// Shots whose camera stands so close that the other shape of an HD model
++// gets in the way of what the shot is about. Film frames, inclusive, by the cuts
++// in the film data (tests/film-audit/filmcuts.py).
++bool keepsOriginalInShot(uint32_t asset, const FilmMoment &film) {
++  struct Shot { uint32_t asset, cast, from, to; };
++  static constexpr Shot shots[]{
++      {14488, 0x5d944bec, 5942, 6149}, // REX: the look into the cockpit
++      {14488, 0x5d944bec, 6244, 6269}, // and the one from above it
++      {14488, 0xe27bada5, 1070, 1181}, // Liquid in the open cockpit
++      {14488, 0xf9fd8aed, 48, 119},
++      {14488, 0xf9fd8aed, 151, 160},
++      {4929, 0x9068d825, 3700, 3844}, // Ocelot, right at the lens
++  };
++  for (const auto &shot : shots)
++    if (shot.asset == asset && shot.cast == film.cast &&
++        film.frame >= shot.from && film.frame <= shot.to)
++      return true;
++  return false;
 +}
  // Builds the HD stand-in from the complete original faces of one instance.
  // Special looks (stealth, thermal, see-through, effects) keep the original.
@@ -731,6 +804,8 @@ index b2f2091..676bb91 100644
                     RecoverySource &out) {
 -  if (own.empty() || instance.deformed || !hasHdModel(instance.asset))
 +  if (own.empty() || !hasHdModel(instance.asset))
++    return;
++  if (keepsOriginalInShot(instance.asset, scene.film))
 +    return;
 +  if (instance.deformed) {
 +    auditHd(scene.vblank, instance.asset, "deformed");
@@ -749,7 +824,7 @@ index b2f2091..676bb91 100644
    std::array<uint32_t, 4> why{};
    const bool pane = hdModelIsGlass(instance.asset); // see-through on purpose
    // The snowmobile's windshield reflects the sky in the original, and the
-@@ -283,6 +433,7 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -283,6 +475,7 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
      for (unsigned k = 0; k < 4; ++k)
        why[k] += odd[k], any |= odd[k];
      special += any;
@@ -757,7 +832,7 @@ index b2f2091..676bb91 100644
      if (face.visible)
        nearest = std::min(nearest, face.bucket),
        farthest = std::max(farthest, face.bucket);
-@@ -296,13 +447,35 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -296,13 +489,35 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
        std::printf("[MGS HD] special %u: %zu of %zu faces, opcode %u thermal %u texture %u effect %u\n",
                    instance.asset, special, count, why[0], why[1], why[2], why[3]);
    }
@@ -796,7 +871,7 @@ index b2f2091..676bb91 100644
    // The table is drawn far to near and see-through surfaces have no depth test.
    // Entering at the nearest slot keeps the body above its own ground shadow.
    body.bucket = hdModelDrawnFirst(instance.asset) ? farthest : nearest;
-@@ -310,12 +483,17 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -310,12 +525,17 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
      return body.replaces(face) && (pane || face.draw.opcode == 0x3c) && !face.draw.originalMesh->runtimeTexture &&
             plainSurface(face.draw);
    });
@@ -816,7 +891,7 @@ index b2f2091..676bb91 100644
    for (const auto &part : draws) {
      auto draw = plain->draw;
      if (pane) { // the mixing is done by its own pipeline, not as on the console
-@@ -347,6 +525,7 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -347,6 +567,7 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
    if (!panes.draws.empty())
      out.hd.push_back(std::move(panes));
    metrics::count("mgs.hd.prepared_bodies");
@@ -824,7 +899,7 @@ index b2f2091..676bb91 100644
  }
  void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
                               RecoverySource &out) {
-@@ -360,6 +539,7 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -360,6 +581,7 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
    if (u16(ptr(scene.channel + 8)) != 8 || !table || !range(table, 257 * 4))
      return;
    out.capture = scene.sequence;
@@ -832,7 +907,7 @@ index b2f2091..676bb91 100644
    out.orderingTable = table & 0x1fffffffu;
    uint32_t completeInstances = 0, visibleInstances = 0, visibleFaces = 0;
    for (const auto &instance : scene.instances) {
-@@ -368,6 +548,7 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -368,6 +590,7 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
      ++visibleInstances;
      if (instance.asset == ~0u) {
        metrics::count("mgs.source.unmapped_instances");
@@ -840,7 +915,7 @@ index b2f2091..676bb91 100644
        continue;
      }
      const uint32_t total = instance.models.size();
-@@ -398,6 +579,8 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -398,8 +621,12 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
      }
      if (!valid) {
        metrics::count("mgs.source.invalid_ownership");
@@ -848,8 +923,12 @@ index b2f2091..676bb91 100644
 +        auditHd(scene.vblank, instance.asset, "ownership");
        continue;
      }
++    const bool levelWithGround = lowCameraShot(scene);
++    const bool insideBody = instance.asset == 4929 && keepsOriginalInShot(4929, scene.film);
      bool complete = true;
-@@ -432,7 +615,7 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+     const size_t firstFace = out.faces.size();
+     for (uint32_t model = 0; model < total; ++model) {
+@@ -432,7 +659,7 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
                            {"flags", instance.flags}});
            continue;
          }
@@ -858,7 +937,20 @@ index b2f2091..676bb91 100644
          face.sourceFace = id;
          face.part = uint8_t(std::min(model, 255u));
          face.nativePacket = packet & 0x1fffffffu;
-@@ -463,9 +646,11 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -456,6 +683,12 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+             face.draw.originalMesh->sourceRecovery = true;
+         face.visible = sourceFaceVisible(source->second.view, scene,
+                                          instance.models[model].flags & 0x400u);
++        if ((insideBody || (levelWithGround && !hasHdModel(instance.asset))) &&
++            std::any_of(source->second.view.begin(), source->second.view.end(),
++                        [](const auto &corner) { return corner[2] < 1; })) {
++          out.faces.pop_back();
++          continue;
++        }
+         visibleFaces += face.visible;
+         const auto &eye = source->second.view;
+         const double depth = (std::clamp(eye[0][2], 0.0, 65535.0) +
+@@ -463,9 +696,15 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
                               .5;
          face.bucket =
              uint16_t(int32_t(depth) - int16_t(u16(ptr(owner + 80)))) >> 8;
@@ -866,12 +958,16 @@ index b2f2091..676bb91 100644
        }
      }
 +    if (complete && !instance.deformed && !hasHdModel(instance.asset) &&
-+        out.faces.size() > firstFace)
-+      liftSurfaces(instance.asset, std::span(out.faces).subspan(firstFace));
++        out.faces.size() > firstFace) {
++      std::vector<int16_t> offsets(std::min(total, 255u));
++      for (uint32_t model = 0; model < offsets.size(); ++model)
++        offsets[model] = int16_t(u16(ptr(instance.models[owners[model]].guestAddress + 80)));
++      liftSurfaces(instance.asset, std::span(out.faces).subspan(firstFace), offsets);
++    }
      completeInstances += complete;
      const char *log = std::getenv("PS1_MGS_HD_LOG"); // 1: twelve parts or more, 2: everything
      if (log && total >= (std::strcmp(log, "2") == 0 ? 1u : 12u)) {
-@@ -480,6 +665,8 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -480,6 +719,8 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
          std::fflush(stdout);
        }
      }
@@ -880,7 +976,7 @@ index b2f2091..676bb91 100644
      if (complete && hasHdModel(instance.asset)) {
        // The game hides a part (Snake's head under the gas mask) with one packet
        // left and DG_OBJ.raise = -30000: behind everything.
-@@ -523,6 +710,7 @@ void prepareRecoverySources(const SceneSnapshot &scene, const Memory &memory,
+@@ -523,6 +764,7 @@ void prepareRecoverySources(const SceneSnapshot &scene, const Memory &memory,
    if (u16(ptr(scene.channel + 8)) != 8 || !table || !range(table, 257 * 4))
      return;
    out.capture = scene.sequence;
@@ -888,7 +984,7 @@ index b2f2091..676bb91 100644
    out.orderingTable = table & 0x1fffffffu;
    const auto texture = [&](uint16_t id) -> const uint8_t * {
      const uint32_t address = findSourceTexture(memory, id);
-@@ -826,7 +1014,7 @@ bool buildSourceFace(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -826,7 +1068,7 @@ bool buildSourceFace(const SceneSnapshot &scene, const SceneInstance &instance,
  // of loading a KMD. Decode that original indexed format before PSX projection;
  // its complete allocation and live semantic owner remain mandatory.
  void prepareDynamicEffectFaces(const SceneSnapshot &scene,const Memory &memory,
@@ -897,7 +993,7 @@ index b2f2091..676bb91 100644
    using Kind=gpu::replay::MgsSurfaceKind;
    if(cache->section(AssetCache::Templates).count!=4) return;
    const auto ptr=[&](uint32_t p){return memory.ramPtr()+(p&0x1fffffffu);};
-@@ -948,7 +1136,7 @@ void prepareDynamicEffectFaces(const SceneSnapshot &scene,const Memory &memory,
+@@ -948,7 +1190,7 @@ void prepareDynamicEffectFaces(const SceneSnapshot &scene,const Memory &memory,
    }
  }
  void preparePrimitiveFaces(const SceneSnapshot &scene, const Memory &memory,
@@ -906,7 +1002,7 @@ index b2f2091..676bb91 100644
    if (cache->section(AssetCache::Templates).count != 4)
      return;
    const auto *ram = memory.ramPtr();
-@@ -1243,7 +1431,7 @@ void prepareMeshReplay(recomp_context *ctx) {
+@@ -1243,7 +1485,7 @@ void prepareMeshReplay(recomp_context *ctx) {
    }
    auto &output = faces[buffer];
    output.clear();
@@ -915,7 +1011,7 @@ index b2f2091..676bb91 100644
    sceneFaces[buffer].clear();
    std::unordered_set<uint32_t> ambiguous;
    if (!scene || scene->channel != ctx->r4 || scene->bufferIndex != buffer)
-@@ -1433,9 +1621,14 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+@@ -1433,9 +1675,14 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
        selected = buffer;
      }
    }
@@ -931,7 +1027,7 @@ index b2f2091..676bb91 100644
    std::unordered_set<uint64_t> represented;
    for (uint32_t node : nodes) {
      const auto face = faces[selected].find(node);
-@@ -1454,6 +1647,8 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+@@ -1454,6 +1701,8 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
      recoveredCaptures[selected] = source.capture;
      if (!freshCapture)
        metrics::count("mgs.source.reused_scene_submissions");
@@ -940,7 +1036,7 @@ index b2f2091..676bb91 100644
      std::unordered_map<uint64_t, std::vector<uint32_t>> nativeFaces;
      std::unordered_set<uint64_t> changedFaces;
      for (uint32_t node : traversal) {
-@@ -1493,6 +1688,15 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+@@ -1493,6 +1742,15 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
        if (changed || !submitted) {
          metrics::count(changed ? "mgs.hd.changed_packets"
                                 : "mgs.hd.not_submitted");
@@ -956,7 +1052,7 @@ index b2f2091..676bb91 100644
          continue;
        }
        replaced.emplace(body.instance, &body);
-@@ -1500,6 +1704,7 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+@@ -1500,6 +1758,7 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
        slot.insert(slot.end(), body.draws.begin(), body.draws.end());
        recovered += body.draws.size();
        metrics::count("mgs.hd.drawn_bodies");
@@ -964,7 +1060,7 @@ index b2f2091..676bb91 100644
      }
      for (const auto &face : source.faces) {
        const auto hd = replaced.find(uint32_t(face.sourceFace >> 32));
-@@ -1508,8 +1713,9 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+@@ -1508,8 +1767,9 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
          if (native == nativeFaces.end())
            continue;
          const uint32_t index = result->meshes.size();
@@ -976,7 +1072,7 @@ index b2f2091..676bb91 100644
          for (uint32_t node : native->second)
            result->meshNodes.emplace(node, index);
          continue;
-@@ -1616,25 +1822,61 @@ bool bindRecoveredSceneDraw(gpu::replay::DrawPacket &packet,
+@@ -1616,25 +1876,67 @@ bool bindRecoveredSceneDraw(gpu::replay::DrawPacket &packet,
           (packet.surfaceEffect.kind==gpu::replay::MgsSurfaceKind::Camo &&
            packet.state.texturePage.depth==gpu::replay::TextureDepth::Direct15);
  }
@@ -985,7 +1081,7 @@ index b2f2091..676bb91 100644
 +// 511 pixels. A lamp's glow passing right beside the camera is one: drawn all
 +// the same it flashes over the whole picture.
 +void refuseOversize(gpu::replay::DrawPacket &packet) {
-+  if (packet.route != gpu::replay::PacketRoute::Projected3D || packet.originalMesh)
++  if (packet.route != gpu::replay::PacketRoute::Projected3D)
 +    return;
 +  for (unsigned first = 0; first + 3 <= packet.indexCount; first += 3) {
 +    bool drawn = true;
@@ -1005,9 +1101,16 @@ index b2f2091..676bb91 100644
  void adaptMeshReplayPacket(gpu::replay::DrawPacket &packet) {
    if (!enabled || !active())
      return;
-   if (replaceMeshReplayPacket(packet))
+-  if (replaceMeshReplayPacket(packet))
++  if (replaceMeshReplayPacket(packet)) {
++    // Sprites of an effect as well: the dust under the helicopter comes so near
++    // that a puff is a thousand pixels high. The console leaves those out.
++    if (packet.originalMesh && packet.originalMesh->projection[3] == 2.f)
++      refuseOversize(packet);
      return;
-+  refuseOversize(packet);
++  }
++  if (!packet.originalMesh)
++    refuseOversize(packet);
    if (packet.fallbackReason == gpu::replay::PacketFallbackReason::None) {
      // A valid depth does not make the position exact: right before the camera
      // it can be reconciled with the console's. The renderer refuses such a
@@ -1039,11 +1142,117 @@ index b2f2091..676bb91 100644
    }
    // Keep unresolved packets explicit and wholly native in screen space. No
    // partial PGXP coordinates or invented depth can certify an original mesh.
+diff --git a/engine/ps1Runtime/src/games/mgs_profile.cpp b/engine/ps1Runtime/src/games/mgs_profile.cpp
+index aa56c8b..a2ac747 100644
+--- a/engine/ps1Runtime/src/games/mgs_profile.cpp
++++ b/engine/ps1Runtime/src/games/mgs_profile.cpp
+@@ -5,6 +5,12 @@
+ #include "runtime/metrics.h"
+ #include "runtime/bios/bios.h"
+ #include "runtime/cdrom/cdrom_controller.h"
++#include <array>
++#include <thread>
++#include <cstdlib>
++#include <cstdio>
++#include <chrono>
++#include <algorithm>
+ #include <atomic>
+ #include <cstdint>
+ #include <cstring>
+@@ -122,6 +128,63 @@ bool mgsTryFastStageSync(recomp_context *ctx) {
+   return true;
+ }
+ 
++// The film player (func_8007C024) drops every frame of the film it is late for,
++// and with it the orders in there: camouflage off, fade in, text. The makers
++// repeat each for five frames, so only a longer stall loses one, but then for
++// good: the Ninja stayed invisible. A late frame with an order which has not
++// been carried out yet is played after all; the film catches up at the next.
++void mgsLateFilmFrame(recomp_context *ctx) {
++  // Repeated for four frames or more in the films. The others are new in every
++  // frame (rumble, bubbles, laser): with them the film would never catch up.
++  static constexpr auto lasting = [] {
++    std::array<bool, 75> kinds{};
++    for (const int kind : {1,  3,  4,  5,  12, 14, 15, 16, 19, 20, 21, 23, 24, 25, 29, 31, 32,
++                           34, 36, 38, 42, 43, 45, 46, 47, 48, 50, 52, 53, 56, 59, 61, 62, 63,
++                           65, 67, 69, 71, 72, 73, 74})
++      kinds[kind] = true;
++    return kinds;
++  }();
++  auto &memory = *ctx->mem;
++  const uint32_t film = ctx->r17, frame = ctx->r16; // behind the frame's size
++  const auto ram = [](uint32_t p, uint32_t n) {
++    const uint32_t at = p & 0x1fffffffu;
++    return p >= 0x80000000u && !(p & 3) && at < ps1::Memory::RAM_SIZE &&
++           n <= ps1::Memory::RAM_SIZE - at;
++  };
++  if (!ram(film, 64) || !ram(frame, 36))
++    return;
++  const auto time = static_cast<int32_t>(memory.read32(frame));
++  // For tests: <film frame>:<milliseconds>, stand still once at this place.
++  static const char *stall = std::getenv("PS1_MGS_FILM_STALL");
++  if (int at = 0, length = 0; stall && std::sscanf(stall, "%d:%d", &at, &length) == 2 && time >= at) {
++    stall = nullptr;
++    std::this_thread::sleep_for(std::chrono::milliseconds(std::clamp(length, 0, 10000)));
++  }
++  if (time >= static_cast<int32_t>(memory.read32(film + 44)))
++    return; // in time
++  const uint32_t count = memory.read16(frame + 20);
++  const uint32_t effects = frame - 4 + memory.read32(frame + 24);
++  if (count > 256 || !ram(effects, count * 52))
++    return;
++  for (uint32_t i = 0; i < count; ++i) {
++    const uint32_t id = memory.read32(effects + i * 52);
++    const uint32_t kind = memory.read32(effects + i * 52 + 4);
++    if (kind >= lasting.size() || !lasting[kind])
++      continue;
++    bool known = false;
++    uint32_t node = memory.read32(film + 60);
++    for (unsigned steps = 0; node != film + 56 && ram(node, 28) && steps < 512 && !known; ++steps) {
++      known = memory.read32(node + 20) == id;
++      node = memory.read32(node + 4);
++    }
++    if (known)
++      continue;
++    memory.write32(film + 44, static_cast<uint32_t>(time));
++    ps1::metrics::count("mgs.film.late_orders_kept");
++    return;
++  }
++}
++
+ void mgsAdjustProjection(recomp_context *ctx) {
+   if (!ps1::games::mgs::wideNow())
+     return;
 diff --git a/engine/ps1Runtime/src/games/mgs_scene.cpp b/engine/ps1Runtime/src/games/mgs_scene.cpp
-index c96073c..2913f9c 100644
+index c96073c..99486ab 100644
 --- a/engine/ps1Runtime/src/games/mgs_scene.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_scene.cpp
-@@ -405,6 +405,18 @@ void captureSceneBeforeBounds(recomp_context *ctx) {
+@@ -369,6 +369,24 @@ FilmMoment currentFilm(const Memory &m) {
+ std::shared_ptr<const SceneSnapshot> latestSceneSnapshot() {
+   std::lock_guard lock(snapshotMutex); return latest;
+ }
++// A model built while the game runs can be placed by its object as a whole: REX's
++// laser leaves the matrix of its part untouched, somewhere behind the camera. The
++// matrix from which the console draws it (object + 32) tells which one counts.
++static bool nearerToScreen(const Memory &m, const SceneSnapshot &scene, uint32_t object,
++                           const std::array<float, 16> &a, const std::array<float, 16> &b) {
++  const auto distance = [&](const std::array<float, 16> &world) {
++    float sum = 0;
++    for (unsigned row = 0; row < 3; ++row) {
++      float at = scene.view[12 + row];
++      for (unsigned axis = 0; axis < 3; ++axis)
++        at += scene.view[axis * 4 + row] * world[12 + axis];
++      at *= row == 1 ? 58.f / 64.f : row == 0 && scene.widescreen ? .75f : 1.f;
++      sum += std::abs(at - float(int32_t(u32(ram(m, object + 52 + row * 4)))));
++    }
++    return sum;
++  };
++  return distance(a) < distance(b);
++}
+ void captureSceneBeforeBounds(recomp_context *ctx) {
+   if (!assets || !active() || !ctx || !ctx->mem) return;
+   const auto &m = *ctx->mem;
+@@ -405,6 +423,18 @@ void captureSceneBeforeBounds(recomp_context *ctx) {
    snap->widescreen = wideNow();
    snap->currentGroup = u32(ram(m, 0x800AE0E0));
    snap->film = currentFilm(m);
@@ -1062,7 +1271,17 @@ index c96073c..2913f9c 100644
    for (size_t i = 0; i < 4; ++i) snap->clip[i] = int16_t(u16(c + 92 + i*2));
    std::unordered_map<uint32_t, std::pair<uint32_t, bool>> definitions;
    uint32_t matched = 0, visible = 0, modelCount = 0;
-@@ -488,7 +500,9 @@ void captureSceneBeforeBounds(recomp_context *ctx) {
+@@ -447,6 +477,9 @@ void captureSceneBeforeBounds(recomp_context *ctx) {
+       model.guestAddress = object;
+       model.assetModel = instance.asset == ~0u ? ~0u : assets->word(AssetCache::Assets, instance.asset, 9) + j;
+       model.world = matrix(m, object);
++      if (instance.asset == ~0u && (instance.flags & 0x40u))
++        if (const auto whole = matrix(m, address); nearerToScreen(m, *snap, object, whole, model.world))
++          model.world = whole;
+       model.presentationWorld = model.world;
+       const uint32_t descriptor = u32(ram(m, object + 64));
+       if (!ramRange(descriptor, 88)) { resetSceneCapture(); return; }
+@@ -488,7 +521,12 @@ void captureSceneBeforeBounds(recomp_context *ctx) {
      }
    }
    if (static const char *path = std::getenv("PS1_MGS_POSE_DUMP"); path) {
@@ -1070,11 +1289,14 @@ index c96073c..2913f9c 100644
 +    static const char *every = std::getenv("PS1_MGS_POSE_EVERY"); // frames between two records
 +    static const unsigned step = every ? std::max(1, std::atoi(every)) : 30;
 +    if (std::FILE *f = snap->sequence % step == 0 ? std::fopen(path, "ab") : nullptr) {
++      std::fprintf(f, "%u camera %d %u", snap->vblank, snap->projection, snap->film.frame);
++      for (const float v : snap->view) std::fprintf(f, " %.5g", v);
++      std::fprintf(f, "\n");
        for (const auto &instance : snap->instances)
          for (size_t i = 0; i < instance.models.size(); ++i) {
            std::fprintf(f, "%u %u %d %zu", snap->vblank, instance.asset, instance.visible, i);
 diff --git a/engine/ps1Runtime/src/games/mgs_screen_effects.cpp b/engine/ps1Runtime/src/games/mgs_screen_effects.cpp
-index b5c9039..b3f945d 100644
+index b5c9039..6cef77a 100644
 --- a/engine/ps1Runtime/src/games/mgs_screen_effects.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_screen_effects.cpp
 @@ -216,7 +216,12 @@ void captureScreenEffects(std::span<const uint8_t> ram) {
@@ -1091,6 +1313,53 @@ index b5c9039..b3f945d 100644
            for (uint32_t b = 0; b < 2; ++b) {
              add(p + 116 + b * 20, 20, 1, 1, e);
              add(p + 156 + b * 20, 20, 1, 0, e);
+@@ -450,7 +455,7 @@ std::optional<ScreenRead> screenRead(const r::VulkanReplayBakedDraw &draw,
+                        surface==r::MgsSurfaceKind::Bubble
+                            ? (0x8000000fu | ((area.x/scale/320u)<<8))
+                            : uint32_t(u.mgsSurfaceEffect[2][3]),
+-                       !(surface==r::MgsSurfaceKind::Glow && u.mgsSurfaceEffect[2][2]!=0)};
++                       true}; // they also hand the scene's depth on
+   if (!(u.textureState[2] &
+         r::replayDrawFlagBit(r::ReplayDrawFlag::Textured)) ||
+       ((u.textureState[0] >> 7) & 3) != 2 || u.mgsTextureOrigin[2] != 0 ||
+@@ -569,6 +574,28 @@ void prepareActorEffects(r::VulkanReplayBakedBatch &batch) {
+     g.expected = count;
+     g.commands.push_back(i);
+   }
++  // Films mix in the picture before. It carries the light which is laid over the
++  // whole view last, a veil or a white fade; the new one does not have it yet.
++  // The mixing gets to know that light, or it takes the veil for a cut, mixes,
++  // and the veil adds up from picture to picture to twice its strength.
++  const auto lightAfter = [&](size_t blur, uint32_t x, r::vulkan_abi::DrawUniforms &u) {
++    for (const auto &[key, g] : groups) {
++      if (!g.valid || g.parts.size() != g.expected || std::get<3>(key) != x ||
++          g.commands.front() < blur)
++        continue;
++      const auto &light = std::get<r::VulkanReplayBakedDraw>(batch.commands[g.commands.front()].payload)
++                              .segments[0].uniforms.mgsViewRows[0];
++      const auto kind = Kind(uint32_t(std::get<2>(key)));
++      const bool quarter = light[3] == float(r::BlendMode::BackgroundPlusQuarterForeground);
++      if (kind == Kind::FadeWhite)
++        u.mgsViewRows[1][1] += light[0];
++      else if (kind == Kind::StunFlash ||
++               (kind == Kind::AlertTint &&
++                (quarter || light[3] == float(r::BlendMode::BackgroundPlusForeground))))
++        for (unsigned c = 0; c < 3; ++c)
++          u.mgsViewRows[2][c] += light[c] * (quarter ? 0.25f : 1.f);
++    }
++  };
+   std::set<size_t> removed;
+   std::map<size_t, r::VulkanReplayBakedCommand> inserted;
+   for (const auto &[key, g] : groups) {
+@@ -629,6 +656,8 @@ void prepareActorEffects(r::VulkanReplayBakedBatch &batch) {
+     u.uvDomain = {0, 0, 319, 223};
+     u.mgsProjection[1] = float(x);
+     u.mgsSurfaceEffect = {};
++    if (kind == Kind::TemporalBlur || kind == Kind::ZoomBlur)
++      lightAfter(g.commands.front(), s.scissor.x, u);
+     d.uniforms = u;
+     for (auto p : std::array<std::array<float, 2>, 6>{{{0, top},
+                                                        {320, top},
 diff --git a/engine/ps1Runtime/src/games/mgs_surface_effects.cpp b/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
 index 2c1a0fc..e7ee444 100644
 --- a/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
@@ -1377,6 +1646,57 @@ index 101ce72..bf17219 100644
          ps1::metrics::count("host.present");
        }
        frameCount++;
+diff --git a/engine/ps1Runtime/src/psyq/psyq_hle.cpp b/engine/ps1Runtime/src/psyq/psyq_hle.cpp
+index 54db1e1..13dba1f 100644
+--- a/engine/ps1Runtime/src/psyq/psyq_hle.cpp
++++ b/engine/ps1Runtime/src/psyq/psyq_hle.cpp
+@@ -1,3 +1,4 @@
++#include <unordered_map>
+ #include "runtime/timeline.h"
+ #include "runtime/psyq/psyq_hle.h"
+ #include "runtime/emuptr.h"
+@@ -414,7 +415,32 @@ void hle_DrawOTag(recomp_context *ctx) {
+   uint64_t submittedWords = 0u;
+   uint32_t orderingTableAnchorAddress = 0;
+   bool orderingTableAnchorExact = false;
++  // A list can lead back into itself: MGS hangs the box of a name caption into the
++  // same list twice when a film runs late. Drawn until the safety limit that took
++  // nine seconds a picture, so the film was later still, for minutes. Every node
++  // counts once; after a loop the next slot of the ordering table goes on. Its
++  // slots lie downwards in memory, as far as this list reached when it was whole.
++  static thread_local std::vector<uint32_t> seenNodes(0x80000u, 0u);
++  static thread_local uint32_t seenList = 0;
++  static thread_local std::unordered_map<uint32_t, uint32_t> lowestSlot;
++  if (++seenList == 0) {
++    std::fill(seenNodes.begin(), seenNodes.end(), 0u);
++    seenList = 1;
++  }
++  bool whole = true;
+   while ((ptr & 0xFFFFFFu) != 0xFFFFFFu && safety++ < 100000) {
++    if (seenNodes[(ptr & 0x1FFFFCu) >> 2] == seenList) {
++      ps1::metrics::count("draw_otag.closed_loops");
++      whole = false;
++      const auto lowest = lowestSlot.find(listStart);
++      const uint32_t slot = orderingTableAnchorAddress - 4;
++      if (!orderingTableAnchorExact || lowest == lowestSlot.end() || slot < lowest->second ||
++          slot >= orderingTableAnchorAddress || seenNodes[slot >> 2] == seenList ||
++          ctx->mem->read32(slot | 0x80000000u) >> 24 != 0)
++        break;
++      ptr = slot | 0x80000000u;
++    }
++    seenNodes[(ptr & 0x1FFFFCu) >> 2] = seenList;
+     uint32_t hdr = ctx->mem->read32(ptr);
+     uint32_t wordCount = (hdr >> 24) & 0xFF;
+     uint32_t next = hdr & 0xFFFFFFu;
+@@ -482,6 +508,8 @@ void hle_DrawOTag(recomp_context *ctx) {
+       break;
+     ptr = next | 0x80000000u; // restore KSEG0 bit
+   }
++  if (whole && orderingTableAnchorExact)
++    lowestSlot[listStart] = orderingTableAnchorAddress;
+   if (measureDrawOtag) {
+     const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
+                              std::chrono::steady_clock::now() - drawOtagEpoch)
 diff --git a/engine/ps1Runtime/src/spu/spu.cpp b/engine/ps1Runtime/src/spu/spu.cpp
 index ec7d4b4..1c0cf2f 100644
 --- a/engine/ps1Runtime/src/spu/spu.cpp
@@ -2247,7 +2567,7 @@ index 613ca08..4be3859 100644
    EXPECT_EQ(g_dispatchedCallbacks.size(), 1u);
    EXPECT_EQ(audio.snapshot().clockSamplesPending, 0u);
 diff --git a/engine/ps1Test/runtime/test_mgs_asset_cache.cpp b/engine/ps1Test/runtime/test_mgs_asset_cache.cpp
-index aa45967..2f830b3 100644
+index aa45967..1743e04 100644
 --- a/engine/ps1Test/runtime/test_mgs_asset_cache.cpp
 +++ b/engine/ps1Test/runtime/test_mgs_asset_cache.cpp
 @@ -769,13 +769,16 @@ TEST(MgsAssetCacheTest,
@@ -2307,7 +2627,40 @@ index aa45967..2f830b3 100644
    ASSERT_TRUE(replaceMeshReplayPacket(packet));
    EXPECT_EQ(packet.vertices[0].provenance.projectionId, 0u);
    EXPECT_TRUE(packet.vertices[0].provenance.has(
-@@ -1194,6 +1213,20 @@ TEST_F(MgsSourceMeshTest, CompleteFaceUsesSourceWithoutNativeProjectionGate) {
+@@ -1028,6 +1047,32 @@ TEST(MgsAssetCacheTest, ProceduralBillboardUsesResidentTemplateAndWorldDepth) {
+   ASSERT_TRUE(replaceMeshReplayPacket(packet));
+   EXPECT_DOUBLE_EQ(packet.vertices[0].x, 3353.6);
+   EXPECT_DOUBLE_EQ(packet.vertices[0].y, 3308.8);
++  // A puff of dust right before the camera is larger than the console's graphics
++  // chip accepts (1023 by 511 pixels): it is left out here as well.
++  memory.write16(positions, 0);
++  memory.write16(positions + 2, 0);
++  memory.write16(positions + 4, 200);
++  for (const int half : {400, 50}) {
++    memory.write16(rect, uint16_t(half));
++    memory.write16(rect + 2, uint16_t(half));
++    memory.write16(rect + 4, uint16_t(half * 2));
++    memory.write16(rect + 6, uint16_t(half * 2));
++    const int edge = half * 320 / 200;
++    for (uint32_t k = 0; k < 4; ++k) {
++      const int x = (k & 1) ? edge : -edge, y = (k >> 1) ? edge : -edge;
++      memory.write32(packs + 8 + k * 8, uint32_t(uint16_t(x)) | uint32_t(uint16_t(y)) << 16);
++      packet.vertices[k].nativeX = 160 + x;
++      packet.vertices[k].nativeY = 112 + y;
++    }
++    packet.originalMesh.reset();
++    packet.triangleIndices = {0, 1, 2, 1, 2, 3};
++    captureSceneBeforeBounds(&ctx);
++    prepareMeshReplay(&ctx);
++    adaptMeshReplayPacket(packet);
++    ASSERT_TRUE(packet.originalMesh) << half;
++    EXPECT_EQ(packet.triangleIndices[1], half == 400 ? 0 : 1);
++    EXPECT_EQ(packet.triangleIndices[5], half == 400 ? 0 : 3);
++  }
+ }
+ 
+ TEST(MgsAssetCacheTest,
+@@ -1194,6 +1239,36 @@ TEST_F(MgsSourceMeshTest, CompleteFaceUsesSourceWithoutNativeProjectionGate) {
    EXPECT_FALSE(result->meshes.front().visible);
  }
  
@@ -2325,9 +2678,41 @@ index aa45967..2f830b3 100644
 +  EXPECT_LT(rows[2][3], depth);
 +}
 +
++// The live floor and the grating above it lie in one plane. The console sorts
++// them by the offset of their models; at -3000 this one lies behind.
++TEST_F(MgsSourceMeshTest, AModelSortedFartherLiesBehindOthersInItsPlane) {
++  link();
++  const auto depth = [&](int offset) {
++    memory.write16(object + 72 + 80, uint16_t(int16_t(offset)));
++    const auto result = recover();
++    return result && result->meshes.size() == 1 ? result->meshes.front().draw.originalMesh->viewRows[2][3] : 0.f;
++  };
++  const float plain = depth(0), grating = depth(-1000), live = depth(-3000);
++  ASSERT_GT(plain, 0);
++  EXPECT_LT(plain, grating);
++  EXPECT_LT(grating, live);
++  EXPECT_NEAR(live / plain, 1 + 3 / 1500.f, 1e-4f);
++}
++
  TEST_F(MgsSourceMeshTest, RuntimeGeneratedLaserUsesIndexedVerticesNormalsAndExactOwner) {
    cache=AssetCache::decode(fixture(true,true,true));setSceneAssetCache(&cache);
    constexpr uint32_t actor=0x80018000,name=0x80018400,head=0x800af390+5*68;
+@@ -1225,6 +1300,15 @@ TEST_F(MgsSourceMeshTest, RuntimeGeneratedLaserUsesIndexedVerticesNormalsAndExac
+   EXPECT_FLOAT_EQ(draw.originalMesh->lighting.positions[0][0],250);
+   EXPECT_NEAR(draw.vertices[1].x,160.032,1e-6);
+   EXPECT_FLOAT_EQ(draw.originalMesh->lighting.normals[0][2],1);
++  // In the film of the Ninja's end only the object as a whole is moved. The part
++  // keeps an old place, behind the camera, and the beam was missing.
++  const auto flags=memory.read32(object+40);
++  for(unsigned k=0;k<32;k+=4) memory.write32(object+k,memory.read32(object+72+k));
++  memory.write32(object+40,flags|0x40u);memory.write32(object+72+28,uint32_t(-10000));
++  captureSceneBeforeBounds(&ctx);prepareMeshReplay(&ctx);draw=original;
++  ASSERT_TRUE(replaceMeshReplayPacket(draw));
++  EXPECT_NEAR(draw.vertices[1].x,160.032,1e-6);
++  EXPECT_GT(draw.vertices[1].w,0);
+   // Reusing the same packet allocation without its living effect owner is
+   // insufficient to submit arbitrary generated geometry.
+   memory.write32(head+4,head+32);memory.write32(head+32,head);
 diff --git a/engine/ps1Test/runtime/test_mgs_hd_model.cpp b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
 index 4a6a1ac..57be547 100644
 --- a/engine/ps1Test/runtime/test_mgs_hd_model.cpp
@@ -2477,6 +2862,134 @@ index 4a6a1ac..57be547 100644
    environment(path.string().c_str());
    auto fresh = realCache();
    mgs::loadHdModel(fresh, before + 100);
+diff --git a/engine/ps1Test/runtime/test_mgs_profile.cpp b/engine/ps1Test/runtime/test_mgs_profile.cpp
+index 0a595a4..eeb798c 100644
+--- a/engine/ps1Test/runtime/test_mgs_profile.cpp
++++ b/engine/ps1Test/runtime/test_mgs_profile.cpp
+@@ -216,3 +216,37 @@ TEST(MgsPictureStage, MenusMadeOfPicturesAreDrawnAndShownInFourToThree) {
+   enter("s01a");
+   ps1::games::mgs::configure(false, false);
+ }
++
++void mgsLateFilmFrame(recomp_context *ctx);
++TEST(MgsFilm, LateFrameIsPlayedWhenItHoldsAnOrderNotYetCarriedOut) {
++  ps1::Memory memory;
++  recomp_context ctx;
++  ctx.reset();
++  ctx.mem = &memory;
++  const uint32_t film = 0x80100000, frame = 0x80110004, node = 0x80120000;
++  ctx.r17 = film, ctx.r16 = frame;
++  memory.write32(film + 60, film + 56); // no effect is running
++  memory.write32(frame, 1100);          // its time
++  memory.write16(frame + 20, 1);
++  memory.write32(frame + 24, 40);
++  const uint32_t effect = frame - 4 + 40;
++  memory.write32(effect, 77), memory.write32(effect + 4, 23); // camouflage
++  const auto timeAfter = [&](uint32_t now) {
++    memory.write32(film + 44, now);
++    mgsLateFilmFrame(&ctx);
++    return memory.read32(film + 44);
++  };
++  EXPECT_EQ(timeAfter(1100), 1100u); // in time
++  EXPECT_EQ(timeAfter(1120), 1100u); // late: played all the same
++  memory.write32(effect + 4, 64);    // rumble, new in every frame: dropped
++  EXPECT_EQ(timeAfter(1120), 1120u);
++  memory.write32(effect + 4, 23);
++  memory.write32(film + 60, node); // the order has been carried out before
++  memory.write32(node + 4, film + 56);
++  memory.write32(node + 20, 77);
++  EXPECT_EQ(timeAfter(1120), 1120u);
++  memory.write32(node + 20, 76); // another one
++  EXPECT_EQ(timeAfter(1120), 1100u);
++  memory.write32(frame + 24, 0x7fffff00); // damaged: left alone
++  EXPECT_EQ(timeAfter(1120), 1120u);
++}
+diff --git a/engine/ps1Test/runtime/test_mgs_screen_effects.cpp b/engine/ps1Test/runtime/test_mgs_screen_effects.cpp
+index 4479c33..575abfd 100644
+--- a/engine/ps1Test/runtime/test_mgs_screen_effects.cpp
++++ b/engine/ps1Test/runtime/test_mgs_screen_effects.cpp
+@@ -44,7 +44,7 @@ TEST(MgsScreenEffectsTest, SnapshotReuseRespectsFeedbackAndInterveningWrites) {
+   EXPECT_TRUE(tracker.needsSnapshot({{320, 12, 160, 2}, {320, 8, 160, 2}}));
+ }
+ 
+-TEST(MgsScreenEffectsTest, CameraLensGlowDoesNotReadWorldDepth) {
++TEST(MgsScreenEffectsTest, CameraLensGlowHandsTheWorldDepthOn) {
+   VulkanReplayBakedBatch batch;batch.internalScale=12;batch.vertices.resize(6);
+   VulkanReplayBakedDraw draw;draw.segmentCount=1;draw.vertexCount=6;
+   draw.segments[0].scissor={0,0,3840,2688};
+@@ -52,7 +52,7 @@ TEST(MgsScreenEffectsTest, CameraLensGlowDoesNotReadWorldDepth) {
+   e[0][0]=float(MgsSurfaceKind::Glow);e[2][3]=0x100000;
+   auto world=screenRead(draw,batch);ASSERT_TRUE(world);EXPECT_TRUE(world->depth);
+   e[2][2]=1;
+-  auto camera=screenRead(draw,batch);ASSERT_TRUE(camera);EXPECT_FALSE(camera->depth);
++  auto camera=screenRead(draw,batch);ASSERT_TRUE(camera);EXPECT_TRUE(camera->depth);
+   EXPECT_EQ(camera->source,world->source);EXPECT_EQ(camera->destination,world->destination);
+   e[0][0]=float(MgsSurfaceKind::Smoke);
+   auto smoke=screenRead(draw,batch);ASSERT_TRUE(smoke);EXPECT_TRUE(smoke->depth);
+@@ -549,6 +549,28 @@ TEST(MgsScreenEffectsTest,
+   EXPECT_EQ(read->destination, (VulkanReplayBakedRect{320, 24, 320, 160}));
+ }
+ 
++// A veil laid over the view after the mixing is in the picture before, but not
++// yet in this one. Unknown, it was taken for a cut and added up.
++TEST(MgsScreenEffectsTest, HistoryKnowsTheVeilLaidOverItAfterwards) {
++  for (const bool after : {true, false}) {
++    auto b = effectBatch(MgsScreenEffectKind::TemporalBlur, 2);
++    auto veil = effectBatch(MgsScreenEffectKind::AlertTint, 1);
++    const auto first = uint32_t(b.vertices.size());
++    b.vertices.insert(b.vertices.end(), veil.vertices.begin(), veil.vertices.end());
++    auto &d = std::get<VulkanReplayBakedDraw>(veil.commands[0].payload);
++    d.firstVertex += first;
++    d.segments[0].uniforms.mgsViewRows[0] = {.12f, .12f, .13f,
++                                             float(BlendMode::BackgroundPlusForeground)};
++    b.commands.insert(after ? b.commands.end() : b.commands.begin(), veil.commands[0]);
++    prepareScreenReads(b);
++    ASSERT_EQ(b.commands.size(), 2u);
++    const auto &blur = std::get<VulkanReplayBakedDraw>(b.commands[after ? 0 : 1].payload);
++    ASSERT_EQ(blur.uniforms.mgsViewRows[3][1], float(MgsScreenEffectKind::TemporalBlur));
++    EXPECT_FLOAT_EQ(blur.uniforms.mgsViewRows[2][0], after ? .12f : 0.f);
++    EXPECT_FLOAT_EQ(blur.uniforms.mgsViewRows[2][2], after ? .13f : 0.f);
++  }
++}
++
+ TEST(MgsScreenEffectsTest, FadeUsesRenderedTileEnvelopeAndRejectsWrongBlend) {
+   ScreenActorFixture f;
+   f.install(3, "fadeio.c");
+diff --git a/engine/ps1Test/runtime/test_psyq_hle.cpp b/engine/ps1Test/runtime/test_psyq_hle.cpp
+index 1e78462..b186d4f 100644
+--- a/engine/ps1Test/runtime/test_psyq_hle.cpp
++++ b/engine/ps1Test/runtime/test_psyq_hle.cpp
+@@ -439,6 +439,30 @@ TEST_F(PsyqHleTest, DrawOTagSubmitsSinglePrimitive) {
+     EXPECT_EQ(gp0Words[1], 0x89ABCDEFu);
+ }
+ 
++// MGS hangs the box of a name caption into the same list twice when a film runs
++// late. The two nodes then lead to each other; drawn until the safety limit that
++// froze the game for minutes. Each is drawn once, and the later slots follow.
++TEST_F(PsyqHleTest, DrawOTagLeavesAClosedLoopAndGoesOnWithTheNextSlot) {
++    for (uint32_t slot = 0x2004u; slot <= 0x200Cu; slot += 4u)
++        mem.write32(slot, slot - 4u);
++    mem.write32(0x2000u, 0x00FFFFFFu);
++    ctx.r[A0] = 0x200Cu;
++    hle_DrawOTag(&ctx); // whole: shows where the table ends
++    EXPECT_TRUE(gp0Words.empty());
++
++    mem.write32(0x2008u, 0x2110u);
++    mem.write32(0x2110u, (1u << 24) | 0x2100u);
++    mem.write32(0x2114u, 0xE6000001u);
++    mem.write32(0x2100u, (1u << 24) | 0x2110u);
++    mem.write32(0x2104u, 0x62000000u);
++    mem.write32(0x2004u, 0x2120u);
++    mem.write32(0x2120u, (1u << 24) | 0x2000u);
++    mem.write32(0x2124u, 0x01234567u);
++    ctx.r[A0] = 0x200Cu;
++    hle_DrawOTag(&ctx);
++    EXPECT_EQ(gp0Words, (std::vector<uint32_t>{0xE6000001u, 0x62000000u, 0x01234567u}));
++}
++
+ TEST_F(PsyqHleTest, DrawOTagBracketsWholeListAsOneGpuBatch) {
+     std::vector<uint32_t> events;
+     HleConfig cfg = getConfig();
 diff --git a/engine/ps1Test/runtime/test_spu.cpp b/engine/ps1Test/runtime/test_spu.cpp
 index 614f9d4..5566bc8 100644
 --- a/engine/ps1Test/runtime/test_spu.cpp
@@ -2666,3 +3179,16 @@ index 614f9d4..5566bc8 100644
 +    EXPECT_LT(std::abs(late.back()), 8); // and it dies away
 +  }
 +}
+diff --git a/scripts/prepare_native.py b/scripts/prepare_native.py
+index f94cc37..8a45afb 100644
+--- a/scripts/prepare_native.py
++++ b/scripts/prepare_native.py
+@@ -135,6 +135,8 @@ def main():
+     s += '\n[game]\nprofile = "mgs_usa_v1_0"\nwidescreen_16_9 = true\nfast_loading = true\n\n[timing]\nvideo_standard = "ntsc"\n'
+     s += '\n[instruction_overrides]\n"0x8008FF54" = "if (ctx->bios) ps1::runtimeBiosDrainPendingCallbacks(ctx->bios, 0x8008FF50u); pgxp_addiu(ctx, 4, 0, -1);"\n'
+     s += '\n"0x80017B38" = "extern void mgsAdjustProjection(recomp_context*); mgsAdjustProjection(ctx); pgxp_invalidate_gpr(ctx, 3); ctx->r3 = (int16_t)MEM_READ16(ctx, ctx->r4 + 6);"\n'
++    # The film player throws away frames it is late for; orders in them must not get lost.
++    s += '\n"0x8007C10C" = "extern void mgsLateFilmFrame(recomp_context*); mgsLateFilmFrame(ctx); pgxp_invalidate_gpr(ctx, 2); ctx->r2 = pgxp_load_word(ctx, 2, (int32_t)(ctx->r16) + 0);"\n'
+     # Observe DG_ChanlUnits[1] before bounds and [6] before sorting. Hooks at
+     # the default callback entries were bypassed by s12c's fog replacements.
+     s += '\n"0x80018780" = "extern void mgsBeforeChannelUnit(recomp_context*); mgsBeforeChannelUnit(ctx); pgxp_invalidate_gpr(ctx, 2); ctx->r2 = pgxp_load_word(ctx, 2, ctx->r18);"\n'

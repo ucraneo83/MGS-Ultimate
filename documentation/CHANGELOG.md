@@ -1,5 +1,28 @@
 # CHANGELOG
 
+## 2026-12-25, day - The rest of the film audit (Windows candidate 15, Steam Deck candidate 16, patch 0013 grown, new `characters.mgshd`)
+All films of both discs which the game can start were played picture by picture and compared with the console's own picture. Fixed:
+- **Standstill for minutes** at a name shown over a film (seen: "Liquid Snake (James Flinders)", 3 of 5 runs). The game hangs the caption's box into the
+  drawing list twice, which closes a loop; the console draws on, ours went round 100,000 times per picture. Now a loop is left at once.
+- **Someone stays invisible, a fade or a text does not come:** after a stall the film skips pictures, and with them their orders. The makers repeat each
+  for five pictures, so a stall of a sixth of a second or more could lose one for good (seen: the Ninja camouflaged for a whole film). Late orders are
+  carried out now. Checked with a stall forced at that place (`PS1_MGS_FILM_STALL=<film picture>:<ms>`): invisible before, right now.
+- **Grey-blue veil over whole films, nearly twice as strong as on the console** (seen: Liquid starting REX, 28 seconds). Our softening of cuts took a
+  veil, which is laid over the picture last, for a cut and added it up from picture to picture. It now knows that light. White flashes fade as on the
+  console as well.
+- **Bright steps and dark squares around breath, smoke and glows:** such a sprite wiped out the depth of the scene behind it, and with it the shading of
+  corners, in its whole outline. They hand the depth on now. No cost found on the graphics card.
+- **Washed-out pictures and jumping blocks under the helicopter:** dust up to 1000 pixels high, which the console's chip refuses. Now ours does too.
+- **Flicker of the electrified floor's grating:** surfaces in one plane follow the order which the game gives them.
+- **REX's laser beam** was missing, in his fight as well.
+- **Meryl lying at REX's feet** faced the wrong way and hid the view for 14 seconds.
+- **The look into REX's cockpit** (5 shots) was blocked by the HD model's other shape: the original is shown there. The same for
+  Ocelot, who stood right at the lens for a moment in the torture room.
+- 23 films with all kinds of effects were played once more with the final version; white flashes and black cuts now have the console's brightness from
+  picture to picture. 1,393 unit tests pass.
+- **Glaring bar at the bottom of Sniper Wolf's death scene:** ground behind the camera, which the console leaves out.
+- SHA-256 of `characters.mgshd`: e4b1aeab... (only the lying Meryl differs). **Copy both files.**
+
 ## 2026-12-25, morning - The game thread needs 40% less time (Windows candidate 14, Steam Deck candidate 15, patch 0013 grown)
 The owner found the Deck "slightly slower than intended". The clock was right all the time (that is all the earlier measurements looked at), but the game
 could not finish its 30 pictures a second: its thread was busy all the time. New pictures a second on the PC, medians of four alternating runs:

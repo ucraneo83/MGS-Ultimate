@@ -83,11 +83,13 @@
   of the communication tower's stairwell and 6 versions of the big lift platform. They stay original on purpose, like all rooms.
 - **Fixed by us (patch 0012): single coarse frames** in the helicopter fight and elsewhere.
 - **Fixed by us (patch 0013): music and effects too slow** in busy scenes. The owner found the Deck slightly slow at 720p (candidate 12). Most likely cause found and worked on in candidate 15: the game thread had no time left. Not confirmed on the Deck.
-- While a white flash fades, a glow (the Ninja's eyes) can have a small dark square around it for one to three pictures. Comes with the mixing of two
-  pictures, also with the base program's own (`PS1_MGS_FILM_BLUR=1`). Cause not found. Ruled out: the small scene copies, the drawing order, the left-out console picture.
+- **Fixed by us (patch 0013): bright steps and dark squares** beside breath, smoke and glows. The sprites wiped out the depth of the scene behind them.
 - With several games running at once the program can need more than its 2 seconds to close and then ends itself with code 45. Alone it closes in under 0.1 s.
-- **Audit of all 119 films (since 2026-12-24, 40 of 94 runs done, mostly disc 1):** a film must be entered at its true story value, or the test shows people the game
-  has already sent away (seen: two DARPA chiefs in one cell, only in the test).
+- **Audit of all 119 films, finished 2026-12-25** (every picture of every film; the opening, which disc 2 holds once more, on disc 1). A film must be entered at its true story value and stage, or the test shows
+  people the game has already sent away (two DARPA chiefs, two Wolves: only in the test). Left as they are:
+  - At the far left and right the wide look can show emptiness which the console never showed (Raven's ice store).
+  - When an explosion or a stun grenade bleaches the picture for one moment, the HD people keep their colours.
+  - REX's HD head has another shape than the original's; it covers more in some shots from below.
 - HD pictures are shared by many small parts, so very thin parts can take on neighbouring colours from afar. Fixed for the rotor blades; no other
   case is known.
 - See-through effects inside his own depth range (breath, smoke touching him) can be hidden behind the HD body.
