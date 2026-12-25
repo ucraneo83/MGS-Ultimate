@@ -30,7 +30,7 @@ aa25db27a170c43d39e0c4e7ca17b317e6c9357116f9ab74a0ed70a62f535a53  incoming: Meta
 f6af6fc1148ab7adb6066d71bf817599c127759f37cac6c70da7bfd82fba1ebe  incoming: Metal Gear Solid_ The Twin Snakes.zip.7z
 ```
 Derived, local only: `derived/hd/characters.mgshd`, SHA-256
-7fdca40573671bcae6441e555588b7d9af6e7894922242b59df5cc4b8ffc38d7, made by `hd_cast.py`
+b16a7f2f7cd5637140a4a16a09113d7bc69dfffb2dfaa48896828658e871d59e, made by `hd_cast.py`
 from Twin Snakes discs 1 and 2 (groups and model numbers in its tables `CAST`, `MACHINES`, `WEAPONS`, `POSED` and `LIMBS`) and MGS1 disc 1 (joints, and a few kept pieces).
 
 Disc 2 of Twin Snakes came from the owner's Drive on 2026-12-24. The file there has the same gap (fetched twice); a good

@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 2026-12-24, night - Blue-grey surfaces and flashes, the guards' shape (Steam Deck candidate 13, patch 0013 grown)
+From the owner's second test on the Deck ("bluish, grayish textures appear", "their butts are too big", "slightly slower").
+- **A blurry blue-grey surface over the whole picture** in the film of the lift to the heliport: the camera stands behind a wall of the HD lift. The
+  originals never draw a face from behind, the HD models did. The lift and 61 closed machines and objects now show their outside only,
+  chosen by a test from 26 sides (`shared/model-validator/one_sided.py`: at most 3% of them would be missing).
+- **Flashes of one frame over the whole picture:** a lamp's glow right beside the camera. The console's graphics chip refuses triangles wider than 1023
+  or higher than 511 pixels; now the new renderer does too. A surface with one uncertain corner keeps its depth instead of lying on top.
+- **Guards:** hips and thighs follow the width and depth of the originals; the coat of the snow guards reaches to the thighs again (it had been pushed up).
+- **Sound chip at half the cost** with the same result to the last bit (checked with synthetic scenes, sweeps, noise, modulation and interrupts).
+  On the PC the game is not measurably faster or slower by it; whether it was the cause on the Deck is open.
+- **New: the session's log tells the speed** once a minute (`[Speed] 60 s: 99.8% of full speed, ...`), with lost ticks and the wait for the graphics card.
+- SHA-256 of `characters.mgshd`: b16a7f2f...
+
 ## 2026-12-24, late evening - Sound at full speed, faults of the first Deck test (Steam Deck candidate 12, patches 0012 and 0013)
 From the owner's play test on the Steam Deck. **Test build: the audit of all films is still going on.** The Windows version follows with the next one.
 - **Music and effects ran too slowly** (two thirds of their speed at the heliport, 91% before our own speed patches). The sound chip was only

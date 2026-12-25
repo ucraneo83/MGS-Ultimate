@@ -95,8 +95,8 @@ CAST = {
     'snake bare': ((1951, 4928), [P('sna_nod', 0x0A69B995)], {}),
     'snake wounded': ((1950,), [P('area26a', 0x0A1B5B80)], {}),
     'snake tuxedo': ((18649, 18023), [P('r_tux', 0x0AF7A622)], {}),
-    'snow soldier': ((372,), [P('area01a', 0x0A26E012), EYES[0x0A26E012]], {'like': 2477}),  # his wide jacket hides the body to measure
-    'snow guard': ((2477,), [P('area01a', 0x0A26E012), EYES[0x0A26E012]], {}),
+    'snow soldier': ((372,), [P('area01a', 0x0A26E012), EYES[0x0A26E012]], {'like': 2477, 'hem': (-235, -135)}),  # his wide jacket hides the body to measure
+    'snow guard': ((2477,), [P('area01a', 0x0A26E012), EYES[0x0A26E012]], {'hem': (-235, -135)}),
     'tank gunner': ((7302,), [P('area01a', 0x0A26E012), EYES[0x0A26E012]], {'like': 2477, 'legless': True}),  # sits in the hatch
     'soldier': ((3034,), [P('area04a', 0x0A23E574), EYES[0x0A23E574]], {}),
     'guard': ((3037,), [P('area04a', 0x0A23E574), EYES[0x0A23E574]], {}),
@@ -347,6 +347,7 @@ class Fit:
                             else:
                                 self.marks[name][1][i] = old
         self.lines = [self.line(b) for b in range(len(ROLE))]
+        self.slims = []
 
     def group(self, bone):
         return next(n for n, r in GROUPS.items() if ROLE[bone] in r)
@@ -406,11 +407,43 @@ class Fit:
     def error(self):
         return {n: self.cost(n, self.marks[n][1]) / 2 for n in GROUPS}
 
+    def slimmer(self):
+        """Twin Snakes' guards are thicker than the originals, most of all at the hip. Per part (trunk, each thigh with its shin) and
+        height: how much narrower and flatter, and around which line. Fades out at the collar and the ankles."""
+        self.slims = []
+        for roles in ((0, 1), (10, 11), (13, 14)):
+            bones = [b for b in range(len(ROLE)) if ROLE[b] in roles]
+            h = np.concatenate([self.bone(b, self.hd[self.hbone == b]) for b in bones if (self.hbone == b).any()])
+            o = self.pts[np.isin(self.owner, roles)]
+            lo, hi = max(h[:, 1].min(), o[:, 1].min()), min(h[:, 1].max(), o[:, 1].max())
+            levels, ratio, middle = np.linspace(lo, hi, 15), [], []
+            for y in levels:
+                s, r = (q[abs(q[:, 1] - y) < (hi - lo) / 20][:, [0, 2]] for q in (h, o))
+                if len(s) < 8 or len(r) < 8:
+                    ratio.append((np.nan, np.nan)), middle.append((np.nan, np.nan))
+                    continue
+                ratio.append(np.ptp(r, 0) / np.ptp(s, 0)), middle.append((s.min(0) + s.max(0)) / 2)
+            ratio, middle = np.array(ratio), np.array(middle)
+            for q in (ratio, middle):
+                for k in (0, 1):
+                    ok = ~np.isnan(q[:, k])
+                    q[:, k] = np.interp(levels, levels[ok], q[ok, k])
+            ratio = np.clip(ratio, .78, 1)
+            ratio = np.stack([np.convolve(np.pad(ratio[:, k], 2, 'edge'), np.ones(5) / 5, 'valid') for k in (0, 1)], 1)
+            end = np.clip((hi - levels) / (.25 * (hi - lo)), 0, 1) if roles[0] == 0 else np.clip((levels - lo) / (.15 * (hi - lo)), 0, 1)
+            self.slims.append((bones, levels, 1 + (ratio - 1) * end[:, None], middle))
+
     def place(self, V, W):
         out = np.zeros_like(V)
         for b in range(len(ROLE)):
             if W[:, b].any():
-                out += W[:, b:b + 1] * self.bone(b, V)
+                placed = self.bone(b, V)
+                for bones, levels, ratio, middle in self.slims:
+                    if b in bones:
+                        for k, axis in enumerate((0, 2)):
+                            r, m = (np.interp(placed[:, 1], levels, q[:, k]) for q in (ratio, middle))
+                            placed[:, axis] = m + (placed[:, axis] - m) * r
+                out += W[:, b:b + 1] * placed
         return out
 
 
@@ -655,6 +688,11 @@ def build(name, cache, disc, groups):
     snake = name.startswith('snake') and name not in ('snake bare', 'snake wounded')
     fit = Fit(solid[0], solid[3], solid[4], np.array(base.wig), bones, joints, measured, shape)
     after = fit.error()
+    if 'hem' in extra:  # the coat reaches as far down as the original's
+        fit.marks['torso'][1][0], fit.marks['leg'][1][3] = extra['hem']
+        fit.lines = [fit.line(b) for b in range(len(ROLE))]
+    if name.endswith((' soldier', ' guard')) or name in ('soldier', 'guard'):
+        fit.slimmer()
     raw, N, UV, W, F = parts.arrays()
     V = fit.place(raw, W)
     ways = np.array(parts.M)  # raw ways of the mouth, then as they are on the fitted body

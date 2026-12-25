@@ -21,10 +21,18 @@ index 0f3d7ba..3be79fb 100644
 +                                const std::array<float, 4> *projection = nullptr);
  } // namespace ps1::games::mgs
 diff --git a/engine/ps1Runtime/include/runtime/spu/spu.h b/engine/ps1Runtime/include/runtime/spu/spu.h
-index 14f9bec..aae4d6c 100644
+index 14f9bec..58365a7 100644
 --- a/engine/ps1Runtime/include/runtime/spu/spu.h
 +++ b/engine/ps1Runtime/include/runtime/spu/spu.h
-@@ -45,7 +45,7 @@ struct Voice {
+@@ -3,6 +3,7 @@
+ // ps1Runtime -- SPU (Sound Processing Unit)
+ // 24 voice channels, ADPCM decoding, ADSR envelopes, reverb, 512KB Sound RAM
+ 
++#include <algorithm>
+ #include <array>
+ #include <deque>
+ #include <fstream>
+@@ -45,7 +46,7 @@ struct Voice {
    AdsrPhase adsrPhase = AdsrPhase::Off;
    int32_t adsrVolume = 0; // 0..0x7FFF
    int32_t adsrTarget = 0;
@@ -33,7 +41,7 @@ index 14f9bec..aae4d6c 100644
  
    // ADPCM decode state
    int16_t prevSample1 = 0;   // s(n-1)
-@@ -126,6 +126,7 @@ public:
+@@ -126,6 +127,7 @@ public:
    bool guestClockEnabled() const { return guestClock_; }
    void accrueSamples(uint32_t count);
    bool serviceClock();
@@ -41,7 +49,7 @@ index 14f9bec..aae4d6c 100644
  
    // Sound RAM access (for DMA ch4)
    uint8_t *soundRamPtr() { return soundRam_; }
-@@ -237,10 +238,25 @@ private:
+@@ -237,10 +239,37 @@ private:
    // Thread safety
    mutable std::mutex mutex_;
  
@@ -58,19 +66,87 @@ index 14f9bec..aae4d6c 100644
 +  std::array<VolumeSweep, 2> mainSweep_{};
 +  uint32_t reverbAddr_ = 0; // current position in the work area, in halfwords
 +  uint32_t reverbTick_ = 0;
-+  std::array<std::array<int16_t, 64>, 2> reverbIn_{};  // 44.1 kHz
-+  std::array<std::array<int16_t, 32>, 2> reverbOut_{}; // 22.05 kHz
++  std::array<std::array<int16_t, 64>, 2> reverbOdd_{}, reverbEven_{}; // each half twice
++  std::array<std::array<int16_t, 64>, 2> reverbOut_{};
 +  void resetRuntime();
 +  int32_t volumeOf(uint16_t reg, VolumeSweep &sweep);
 +  void runReverbUnit(int32_t inL, int32_t inR, int32_t &outL, int32_t &outR);
 +  void mixReverb(int32_t inL, int32_t inR, int32_t &outL, int32_t &outR);
 +
 +  // Internal Methods. The result is the voice after its envelope (OUTX).
-+  int16_t processVoice(uint32_t voiceIdx, int32_t &outL, int32_t &outR,
-+                       int16_t prevVoiceOutput);
++  struct VoiceMix { // the voices' sum for one stretch of samples
++    static constexpr uint32_t MOST = 256;
++    std::array<int32_t, MOST> left, right, wetLeft, wetRight;
++    void clear(uint32_t n) {
++      for (auto *a : {&left, &right, &wetLeft, &wetRight})
++        std::fill_n(a->begin(), n, 0);
++    }
++  };
++  uint32_t samplesUntilIrq(uint32_t limit) const;
++  static int32_t envelopeStep(const Voice &v);
++  static int32_t quietTicks(const Voice &v);
++  static void skipTicks(Voice &v, uint32_t ticks);
++  void runVoice(uint32_t voiceIdx, uint32_t count, const int16_t *noise,
++                int16_t *output, VoiceMix &mix);
    void advanceAdpcmBlock(Voice &v);
    void tickAdsr(Voice &v);
    void keyOnVoice(uint32_t idx);
+diff --git a/engine/ps1Runtime/include/runtime/vblank_scheduler.h b/engine/ps1Runtime/include/runtime/vblank_scheduler.h
+index bb15625..088dd2f 100644
+--- a/engine/ps1Runtime/include/runtime/vblank_scheduler.h
++++ b/engine/ps1Runtime/include/runtime/vblank_scheduler.h
+@@ -1,7 +1,10 @@
+ #pragma once
+ 
+ #include <algorithm>
++#include <atomic>
++#include <chrono>
+ #include <cstdint>
++#include <cstdio>
+ 
+ namespace ps1::timing {
+ 
+@@ -71,4 +74,40 @@ constexpr bool guestVblankRequested(bool blockingPacingActive,
+          (blockingTarget != 0 && blockingTarget > currentVblank);
+ }
+ 
++// How fast the game really runs, one line a minute in the session's log. Lost
++// ticks are the slowness a player feels; the wait tells which part was late.
++struct SpeedLog {
++  using Clock = std::chrono::steady_clock;
++  static inline std::atomic<uint64_t> graphicsWaitNs{0};
++  Clock::time_point start = Clock::now(), latest = start;
++  uint64_t ticks = 0, lost = 0, pictures = 0, waitBefore = 0, worst = 0, second = 0, secondLost = 0;
++
++  double rate = 0;
++
++  ~SpeedLog() { write(rate); }
++  void tick(double hertz, uint64_t lostNow) {
++    rate = hertz;
++    ++ticks, lost += lostNow, ++second, secondLost += lostNow;
++    if (second >= uint64_t(hertz)) {
++      worst = std::max(worst, secondLost);
++      second = secondLost = 0;
++    }
++    latest = Clock::now();
++    if (std::chrono::duration<double>(latest - start).count() >= 60)
++      write(hertz);
++  }
++  void write(double hertz) {
++    const double seconds = std::chrono::duration<double>(latest - start).count();
++    const uint64_t wait = graphicsWaitNs.load(std::memory_order_relaxed);
++    if (seconds >= 5 && ticks)
++      std::printf("[Speed] %.0f s: %.1f%% of full speed, %llu ticks lost, %llu in the worst second; %.1f pictures/s, "
++                  "graphics card waited for %.1f ms per picture\n",
++                  seconds, 100 * double(ticks) / (seconds * hertz), static_cast<unsigned long long>(lost),
++                  static_cast<unsigned long long>(worst), double(pictures) / seconds,
++                  pictures ? double(wait - waitBefore) / 1e6 / double(pictures) : 0.0);
++    std::fflush(stdout);
++    start = latest, ticks = lost = pictures = worst = second = secondLost = 0, waitBefore = wait;
++  }
++};
++
+ } // namespace ps1::timing
 diff --git a/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl b/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
 index 9d99035..04e6450 100644
 --- a/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
@@ -226,7 +302,7 @@ index de45a03..99304a9 100644
    //
    // When a CD interrupt fires synchronously (during a CDROM register write),
 diff --git a/engine/ps1Runtime/src/games/mgs_hd_model.cpp b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
-index c7cd995..7b6a325 100644
+index c7cd995..34cea01 100644
 --- a/engine/ps1Runtime/src/games/mgs_hd_model.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
 @@ -44,6 +44,7 @@ struct Model {
@@ -321,7 +397,7 @@ index c7cd995..7b6a325 100644
      const auto &e = parts[0].eye;
      side = e[0][0] * (e[1][1] * e[2][2] - e[1][2] * e[2][1]) -
             e[0][1] * (e[1][0] * e[2][2] - e[1][2] * e[2][0]) +
-@@ -428,6 +444,41 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+@@ -428,6 +444,44 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
                     a[1] * (u[2] * v[0] - u[0] * v[2]) +
                     a[2] * (u[0] * v[1] - u[1] * v[0])) > 0;
    };
@@ -333,7 +409,10 @@ index c7cd995..7b6a325 100644
 +    const auto &p = posed[v];
 +    return p[0] * p[0] + p[1] * p[1] + p[2] * p[2] < reach * reach;
 +  };
-+  for (size_t t = 0; t < model.triangles.size() && !oneSided; ++t)
++  const bool near = !oneSided && std::any_of(posed.begin(), posed.end(), [](const auto &p) {
++    return p[0] * p[0] + p[1] * p[1] + p[2] * p[2] < reach * reach;
++  });
++  for (size_t t = 0; t < model.triangles.size() && near && !oneSided; ++t)
 +    oneSided = std::any_of(model.triangles[t].begin(), model.triangles[t].end(),
 +                           [&](const std::array<uint32_t, 3> &triangle) {
 +                             return close(triangle[0]) && close(triangle[1]) &&
@@ -363,7 +442,7 @@ index c7cd995..7b6a325 100644
    std::vector<HdDraw> out;
    for (size_t t = 0; t < model.textures.size(); ++t) {
      auto batch = std::make_shared<gpu::replay::HdMeshBatch>();
-@@ -438,7 +489,9 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+@@ -438,7 +492,9 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
              return hidden >> model.vertices[v].part[0] & 1;
            }))
          continue;
@@ -375,7 +454,7 @@ index c7cd995..7b6a325 100644
        for (const uint32_t v : triangle)
          batch->vertices.push_back(posed[v]);
 diff --git a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
-index b2f2091..c44a3a0 100644
+index b2f2091..3588dc9 100644
 --- a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 @@ -98,7 +98,22 @@ struct RecoveryFace {
@@ -664,6 +743,69 @@ index b2f2091..c44a3a0 100644
      }
      for (const auto &face : source.faces) {
        const auto hd = replaced.find(uint32_t(face.sourceFace >> 32));
+@@ -1616,25 +1768,61 @@ bool bindRecoveredSceneDraw(gpu::replay::DrawPacket &packet,
+          (packet.surfaceEffect.kind==gpu::replay::MgsSurfaceKind::Camo &&
+           packet.state.texturePage.depth==gpu::replay::TextureDepth::Direct15);
+ }
++namespace {
++// The console's graphics chip refuses a triangle wider than 1023 or higher than
++// 511 pixels. A lamp's glow passing right beside the camera is one: drawn all
++// the same it flashes over the whole picture.
++void refuseOversize(gpu::replay::DrawPacket &packet) {
++  if (packet.route != gpu::replay::PacketRoute::Projected3D || packet.originalMesh)
++    return;
++  for (unsigned first = 0; first + 3 <= packet.indexCount; first += 3) {
++    bool drawn = true;
++    for (unsigned k = 0; k < 3; ++k) {
++      const auto &a = packet.vertices[packet.triangleIndices[first + k]];
++      const auto &b = packet.vertices[packet.triangleIndices[first + (k + 1) % 3]];
++      drawn &= std::abs(a.nativeX - b.nativeX) <= 1023 && std::abs(a.nativeY - b.nativeY) <= 511;
++    }
++    if (drawn)
++      continue;
++    metrics::count("mgs.mesh.oversize_triangles");
++    for (unsigned k = 0; k < 3; ++k)
++      packet.triangleIndices[first + k] = 0;
++  }
++}
++} // namespace
+ void adaptMeshReplayPacket(gpu::replay::DrawPacket &packet) {
+   if (!enabled || !active())
+     return;
+   if (replaceMeshReplayPacket(packet))
+     return;
++  refuseOversize(packet);
+   if (packet.fallbackReason == gpu::replay::PacketFallbackReason::None) {
+     // A valid depth does not make the position exact: right before the camera
+     // it can be reconciled with the console's. The renderer refuses such a
+     // surface and with it the whole frame, which then shows in coarse pixels.
+-    bool exact = true;
++    bool exact = true, deep = true;
+     if (packet.route == gpu::replay::PacketRoute::Projected3D)
+       for (unsigned i = 0; i < packet.vertexCount; ++i) {
+         const auto &v = packet.vertices[i];
+         exact &= v.preciseXY && v.preciseX && v.preciseY && !v.reconciledX &&
+                  !v.reconciledY;
++        deep &= v.rawDepthValid && !v.inventedW && (!packet.textured || v.preciseUV);
+       }
+     if (exact)
+       return;
+     metrics::count("mgs.mesh.inexact_projection_packets");
++    if (deep) {
++      // The console's own corners, but at their true depth: without it the
++      // surface would lie on top of everything for a frame.
++      for (unsigned i = 0; i < packet.vertexCount; ++i) {
++        auto &v = packet.vertices[i];
++        if (!v.preciseXY || !v.preciseX || !v.preciseY || v.reconciledX || v.reconciledY)
++          v.x = v.nativeX, v.y = v.nativeY;
++        v.preciseXY = v.preciseX = v.preciseY = true;
++        v.reconciledX = v.reconciledY = false;
++      }
++      return;
++    }
+   }
+   // Keep unresolved packets explicit and wholly native in screen space. No
+   // partial PGXP coordinates or invented depth can certify an original mesh.
 diff --git a/engine/ps1Runtime/src/games/mgs_scene.cpp b/engine/ps1Runtime/src/games/mgs_scene.cpp
 index c96073c..2913f9c 100644
 --- a/engine/ps1Runtime/src/games/mgs_scene.cpp
@@ -716,8 +858,126 @@ index b5c9039..b3f945d 100644
            for (uint32_t b = 0; b < 2; ++b) {
              add(p + 116 + b * 20, 20, 1, 1, e);
              add(p + 156 + b * 20, 20, 1, 0, e);
+diff --git a/engine/ps1Runtime/src/games/mgs_surface_effects.cpp b/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
+index 2c1a0fc..f366142 100644
+--- a/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
++++ b/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
+@@ -302,7 +302,11 @@ void primitive(const Ram &m, uint32_t actor, uint32_t p, SurfaceKind kind,
+         }
+         for(unsigned k=0;k<4;++k) {
+           auto &v=bound.view[k];v=points[line ? k/2 : 0];
+-          const double halfWidth=std::max(width,v[2]/scene->projection*(tile ? 0.6 : 0.7));
++          // The console enlarges nothing more than twofold: nearer than half the
++          // projection distance its division saturates. Without that limit one
++          // bubble drifting past the camera flashes over the whole picture.
++          const double halfWidth=std::max(width*std::min(1.0,2*v[2]/scene->projection),
++                                          v[2]/scene->projection*(tile ? 0.6 : 0.7));
+           const double side=k&1 ? 1 : -1;
+           v[0]+=nx*halfWidth*side;
+           v[1]+=ny*halfWidth*side;
+diff --git a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+index 2f3265c..7d54df7 100644
+--- a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
++++ b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+@@ -1,3 +1,4 @@
++#include "runtime/vblank_scheduler.h"
+ #include "runtime/gpu/renderer_vulkan.h"
+ #include <imgui.h>
+ #include <imgui_impl_sdl2.h>
+@@ -4674,6 +4675,33 @@ struct RendererVulkan::Impl {
+         metrics::count(saved ? "mgs.effects.photo.saved" : "mgs.effects.photo.save_failed");
+         if(saved) fmt::print("[MGS] Vulkan photograph: {}\n",path.string());
+       }
++      // For checking whole films: every picture, small, in one file. Per picture
++      // u32 VBlank, u16 width, u16 height, then RGB; each point averages 4 x 4.
++      static const char *const thumbnails = std::getenv("PS1_MGS_THUMBNAILS");
++      if (thumbnails && *thumbnails && readback.hasScanoutColor) {
++        static std::ofstream film(thumbnails, std::ios::binary | std::ios::trunc);
++        const auto *colors = reinterpret_cast<const Color32 *>(base + readback.scanoutColorOffset);
++        const uint32_t step = std::max(1u, readback.scanoutHeight / 180u);
++        const uint32_t stamp = static_cast<uint32_t>(readback.guestFrame);
++        const uint16_t size[2] = {static_cast<uint16_t>(readback.scanoutWidth / step),
++                                  static_cast<uint16_t>(readback.scanoutHeight / step)};
++        std::vector<uint8_t> small(size_t(size[0]) * size[1] * 3);
++        for (uint32_t y = 0; y < size[1]; ++y)
++          for (uint32_t x = 0; x < size[0]; ++x) {
++            uint32_t sum[3]{};
++            for (uint32_t k = 0; k < 16; ++k) {
++              const auto c = colors[size_t(y * step + (k >> 2) * step / 4) * readback.scanoutWidth +
++                                    x * step + (k & 3) * step / 4];
++              sum[0] += c.r, sum[1] += c.g, sum[2] += c.b;
++            }
++            for (unsigned c = 0; c < 3; ++c)
++              small[(size_t(y) * size[0] + x) * 3 + c] = static_cast<uint8_t>(sum[c] / 16);
++          }
++        film.write(reinterpret_cast<const char *>(&stamp), 4);
++        film.write(reinterpret_cast<const char *>(size), 4);
++        film.write(reinterpret_cast<const char *>(small.data()), std::streamsize(small.size()));
++        film.flush();
++      } else
+       if (!replayReadbackConfig.colorDumpDirectory.empty()) {
+         const std::string filename =
+             replayReadbackConfig.temporalMidpoint
+@@ -27626,9 +27654,12 @@ struct RendererVulkan::Impl {
+     {
+       const ScopedMetricTimer fenceTimer(
+           "host.renderer.vulkan_frame_fence_wait_us");
++      const auto before = std::chrono::steady_clock::now();
+       requireVulkan(vkWaitForFences(device, 1, &frame.inFlight, VK_TRUE,
+                                     std::numeric_limits<uint64_t>::max()),
+                     "vkWaitForFences");
++      timing::SpeedLog::graphicsWaitNs += uint64_t(
++          std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - before).count());
+     }
+     consumeGpuTimings(frame);
+     consumeReplayDiagnosticReadback(frame);
+diff --git a/engine/ps1Runtime/src/main_host.cpp b/engine/ps1Runtime/src/main_host.cpp
+index 101ce72..1b85a1c 100644
+--- a/engine/ps1Runtime/src/main_host.cpp
++++ b/engine/ps1Runtime/src/main_host.cpp
+@@ -1591,6 +1591,7 @@ int main(int argc, char *argv[]) {
+                      catchUpEnv ? std::strtoull(catchUpEnv, nullptr, 10) : 4u,
+                      1u, 16u);
+   bool presentationPostponed = false;
++  ps1::timing::SpeedLog speedLog;
+   // A tick which falls inside the game's drawing used to wait for the whole
+   // ordering table. PS1_MGS_DEFER_LATCH=0 restores that wait.
+   const char *deferEnv = std::getenv("PS1_MGS_DEFER_LATCH");
+@@ -2294,6 +2295,7 @@ int main(int argc, char *argv[]) {
+     ps1::metrics::setState("timing.vblank_host_pulses_planned_coalesce",
+                            static_cast<int64_t>(vblankSlice.coalesced));
+     bool guestAdvanced = false;
++    uint64_t lostTicks = 0;
+     while (processedVblanks < vblankSlice.end) {
+       guestAdvanced = true;
+       if (tas.active()) {
+@@ -2442,6 +2444,7 @@ int main(int argc, char *argv[]) {
+                              static_cast<int64_t>(coalesced));
+       if (coalesced != 0)
+         ps1::metrics::count("timing.vblank_host_pulses_coalesced", coalesced);
++      lostTicks = coalesced;
+     } else if (!guestVblankRequested && dueVblanks > processedVblanks) {
+       // VBlank callbacks must run at a game-thread safe point, but an already
+       // elapsed clock edge must not be thrown away merely because VSync is a
+@@ -2465,6 +2468,8 @@ int main(int argc, char *argv[]) {
+       }
+     }
+ 
++    if (guestAdvanced && !tas.active())
++      speedLog.tick(1e6 / double(std::chrono::duration_cast<std::chrono::microseconds>(vblankPeriod).count()), lostTicks);
+     if (!running)
+       break;
+ 
+@@ -2514,6 +2519,7 @@ int main(int argc, char *argv[]) {
+         ps1::metrics::count("host.diagnostic_headless_tick");
+       } else {
+         renderer.renderFrame();
++        ++speedLog.pictures;
+         ps1::metrics::count("host.present");
+       }
+       frameCount++;
 diff --git a/engine/ps1Runtime/src/spu/spu.cpp b/engine/ps1Runtime/src/spu/spu.cpp
-index ec7d4b4..3a7660c 100644
+index ec7d4b4..1c0cf2f 100644
 --- a/engine/ps1Runtime/src/spu/spu.cpp
 +++ b/engine/ps1Runtime/src/spu/spu.cpp
 @@ -59,7 +59,8 @@ void SPU::reset() {
@@ -790,7 +1050,7 @@ index ec7d4b4..3a7660c 100644
  std::array<int16_t, ADPCM_SAMPLES_PER_BLOCK>
  SPU::decodeAdpcmBlockForTest(const uint8_t block[ADPCM_BLOCK_SIZE],
                               int16_t prevSample1, int16_t prevSample2) const {
-@@ -676,207 +679,351 @@ SPU::VoiceDebugState SPU::debugVoiceState(uint32_t voiceIdx) const {
+@@ -676,207 +679,526 @@ SPU::VoiceDebugState SPU::debugVoiceState(uint32_t voiceIdx) const {
    return VoiceDebugState{v.currentAddr, v.repeatAddr, v.loopFlag, v.endFlag};
  }
  
@@ -876,10 +1136,6 @@ index ec7d4b4..3a7660c 100644
 +    22842, 22857, 22872, 22885, 22897, 22908, 22918, 22927,
 +    22935, 22942, 22948, 22953, 22957, 22960, 22962, 22963,
 +};
-+constexpr int32_t REVERB_FIR[39] = {
-+    -1,     0, 2,     0, -10,  0, 35,    0,      -103,   0, 266,   0, -616,
-+    0,      1332, 0,  -2960, 0, 10246, 16384, 10246, 0, -2960, 0, 1332, 0,
-+    -616,   0, 266,   0, -103, 0, 35,    0,      -10,    0, 2,     0, -1};
 +
 +int32_t clamp16(int64_t v) {
 +  return static_cast<int32_t>(std::clamp<int64_t>(v, -0x8000, 0x7FFF));
@@ -887,40 +1143,14 @@ index ec7d4b4..3a7660c 100644
  
 -  // Simplified ADSR -- use parameterized rates
 -  int32_t step = 0;
-+// One 44.1 kHz tick. rate = shift * 4 + step; never = the rate which never
-+// steps (all bits set).
-+void stepEnvelope(int32_t &level, int32_t &counter, uint32_t rate,
-+                  uint32_t never, bool decrease, bool exponential,
-+                  bool negative = false) {
++// How far one tick moves the counter; it stays the same while the level does.
++int32_t envelopeIncrement(int32_t level, uint32_t rate, uint32_t never,
++                          bool decrease, bool exponential) {
 +  const int32_t shift = static_cast<int32_t>(rate >> 2);
-+  int32_t step = 7 - static_cast<int32_t>(rate & 3);
-+  if (decrease != negative)
-+    step = ~step;
-+  step *= 1 << std::max(0, 11 - shift);
 +  int32_t increment = 0x8000 >> std::max(0, shift - 11);
-+  if (exponential && !decrease && level > 0x6000) {
-+    if (shift < 10)
-+      step /= 4;
-+    else if (shift >= 11)
-+      increment /= 4;
-+    else
-+      step /= 2, increment /= 2;
-+  } else if (exponential && decrease) {
-+    step = (step * level) >> 15;
-+  }
-+  if ((rate & never) != never)
-+    increment = std::max(increment, 1);
-+  counter += increment;
-+  if ((counter & 0x8000) == 0)
-+    return;
-+  counter = 0;
-+  level += step;
-+  if (!decrease)
-+    level = std::clamp(level, -0x8000, 0x7FFF);
-+  else if (negative)
-+    level = std::clamp(level, -0x8000, 0);
-+  else
-+    level = std::max(level, 0);
++  if (shift >= 10 && exponential && !decrease && level > 0x6000)
++    increment /= shift >= 11 ? 4 : 2;
++  return increment == 0 && (rate & never) != never ? 1 : increment;
 +}
  
 -  switch (v.adsrPhase) {
@@ -938,26 +1168,55 @@ index ec7d4b4..3a7660c 100644
 -    }
 -    if (step < 1)
 -      step = 1;
-+} // namespace
++// One 44.1 kHz tick. rate = shift * 4 + step; never = the rate which never
++// steps (all bits set).
++void stepEnvelope(int32_t &level, int32_t &counter, uint32_t rate,
++                  uint32_t never, bool decrease, bool exponential,
++                  bool negative = false) {
++  const int32_t shift = static_cast<int32_t>(rate >> 2);
++  const bool slow = exponential && !decrease && level > 0x6000;
++  counter += envelopeIncrement(level, rate, never, decrease, exponential);
++  if ((counter & 0x8000) == 0) // nearly always
++    return;
++  counter = 0;
++  int32_t step = 7 - static_cast<int32_t>(rate & 3);
++  if (decrease != negative)
++    step = ~step;
++  step *= 1 << std::max(0, 11 - shift);
++  if (slow && shift <= 10)
++    step /= shift < 10 ? 4 : 2;
++  else if (exponential && decrease)
++    step = (step * level) >> 15;
++  level += step;
++  if (!decrease)
++    level = std::clamp(level, -0x8000, 0x7FFF);
++  else if (negative)
++    level = std::clamp(level, -0x8000, 0);
++  else
++    level = std::max(level, 0);
++}
  
 -    if (attackMode && v.adsrVolume >= 0x6000) {
 -      step >>= 2; // Exponential: slow down near peak
 -    }
-+void SPU::resetRuntime() {
-+  blockTail_ = {};
-+  voiceSweep_ = {};
-+  mainSweep_ = {};
-+  reverbIn_ = {};
-+  reverbOut_ = {};
-+  reverbTick_ = 0;
-+  reverbAddr_ = static_cast<uint32_t>(reverb_.workAreaStart) * 4;
-+}
++} // namespace
  
 -    v.adsrVolume += step;
 -    if (v.adsrVolume >= 0x7FFF) {
 -      v.adsrVolume = 0x7FFF;
 -      v.adsrPhase = AdsrPhase::Decay;
 -    }
++void SPU::resetRuntime() {
++  blockTail_ = {};
++  voiceSweep_ = {};
++  mainSweep_ = {};
++  reverbOdd_ = {};
++  reverbEven_ = {};
++  reverbOut_ = {};
++  reverbTick_ = 0;
++  reverbAddr_ = static_cast<uint32_t>(reverb_.workAreaStart) * 4;
++}
++
 +void SPU::tickAdsr(Voice &v) {
 +  const auto enter = [&](AdsrPhase phase) {
 +    v.adsrPhase = phase;
@@ -1071,16 +1330,59 @@ index ec7d4b4..3a7660c 100644
 +      enter(AdsrPhase::Off);
      }
      break;
--  }
-   case AdsrPhase::Off:
++  case AdsrPhase::Off:
 +    v.adsrVolume = 0;
++    break;
+   }
++  v.currentVolume = static_cast<uint16_t>(v.adsrVolume);
++}
++
++// How many ticks pass before tickAdsr changes more than its counter.
++int32_t SPU::envelopeStep(const Voice &v) {
++  switch (v.adsrPhase) {
++  case AdsrPhase::Attack:
++    return v.adsrVolume >= 0x7FFF ? -1
++        : envelopeIncrement(v.adsrVolume, (v.adsrLo >> 8) & 0x7F, 0x7F, false, v.adsrLo & 0x8000);
++  case AdsrPhase::Decay:
++    return v.adsrVolume <= std::min(((v.adsrLo & 0x0F) + 1) * 0x800, 0x7FFF) ? -1
++        : envelopeIncrement(v.adsrVolume, (v.adsrLo >> 2) & 0x3C, 0x7C, true, true);
++  case AdsrPhase::Sustain:
++    return envelopeIncrement(v.adsrVolume, (v.adsrHi >> 6) & 0x7F, 0x7F, v.adsrHi & 0x4000, v.adsrHi & 0x8000);
++  case AdsrPhase::Release:
++    return v.adsrVolume <= 0 ? -1
++        : envelopeIncrement(v.adsrVolume, (v.adsrHi & 0x1F) << 2, 0x7C, true, v.adsrHi & 0x20);
+   case AdsrPhase::Off:
      break;
    }
--
-   v.currentVolume = static_cast<uint16_t>(v.adsrVolume);
- }
++  return -1;
++}
++// Sustain rising at full volume: the counter runs in circles, nothing else moves.
++static bool pinned(const Voice &v) {
++  return v.adsrPhase == AdsrPhase::Sustain && !(v.adsrHi & 0x4000) && v.adsrVolume == 0x7FFF;
++}
++int32_t SPU::quietTicks(const Voice &v) {
++  const int32_t step = envelopeStep(v);
++  if (step > 0 && pinned(v) && v.adsrRate >= 0 && v.adsrRate < 0x8000)
++    return 0x7FFFFFFF;
++  if (step < 0 || v.adsrRate < 0 || v.adsrRate >= 0x8000)
++    return 0; // the next tick does something
++  return step == 0 ? 0x7FFFFFFF : (0x8000 - v.adsrRate + step - 1) / step - 1;
++}
++void SPU::skipTicks(Voice &v, uint32_t ticks) {
++  if (ticks == 0)
++    return;
++  const int32_t step = envelopeStep(v);
++  if (step > 0 && pinned(v)) {
++    const uint32_t first = uint32_t(0x8000 - v.adsrRate + step - 1) / step;
++    if (ticks >= first) {
++      ticks = (ticks - first) % (uint32_t(0x8000 + step - 1) / step);
++      v.adsrRate = 0;
++    }
++  }
++  v.adsrRate += step * static_cast<int32_t>(ticks);
++}
  
--// Noise Generator
+-  v.currentVolume = static_cast<uint16_t>(v.adsrVolume);
 +// Bit 15 clear: the register holds half of the volume. Set: a volume sweep.
 +int32_t SPU::volumeOf(uint16_t reg, VolumeSweep &sweep) {
 +  if ((reg & 0x8000) == 0) {
@@ -1091,8 +1393,9 @@ index ec7d4b4..3a7660c 100644
 +                 reg & 0x4000, reg & 0x1000);
 +  }
 +  return sweep.level;
-+}
-+
+ }
+ 
+-// Noise Generator
 +// Noise Generator: noiseStep_ holds SPUCNT bits 8-13 (step 4..7, shift).
  
  void SPU::tickNoiseGenerator() {
@@ -1123,37 +1426,90 @@ index ec7d4b4..3a7660c 100644
  
 -void SPU::processVoice(uint32_t voiceIdx, int32_t &outL, int32_t &outR,
 -                       int16_t prevVoiceOutput) {
-+int16_t SPU::processVoice(uint32_t voiceIdx, int32_t &outL, int32_t &outR,
-+                          int16_t prevVoiceOutput) {
-   Voice &v = voices_[voiceIdx];
-+  const int32_t volumeL =
-+      volumeOf(static_cast<uint16_t>(v.volumeLeft), voiceSweep_[voiceIdx][0]);
-+  const int32_t volumeR =
-+      volumeOf(static_cast<uint16_t>(v.volumeRight), voiceSweep_[voiceIdx][1]);
-+  if (v.adsrPhase == AdsrPhase::Off)
-+    return 0;
- 
+-  Voice &v = voices_[voiceIdx];
+-
 -  if (v.adsrPhase == AdsrPhase::Off) {
 -    return;
-+  if (v.decodedIndex >= ADPCM_SAMPLES_PER_BLOCK) {
-+    const uint32_t beyond = v.decodedIndex - ADPCM_SAMPLES_PER_BLOCK;
-+    advanceAdpcmBlock(v);
-+    v.decodedIndex = beyond;
++// For how many samples the voices can run one after the other instead of side by
++// side. They only meet at the sound interrupt: it comes when a voice begins the
++// block at the interrupt address, and generation stops right after that sample.
++uint32_t SPU::samplesUntilIrq(uint32_t limit) const {
++  if ((spuCtrl_ & (1 << 6)) == 0)
++    return limit;
++  constexpr uint32_t END = ADPCM_SAMPLES_PER_BLOCK << 12;
++  const uint32_t irq = static_cast<uint32_t>(irqAddr_) * 8;
++  for (const Voice &v : voices_) {
++    if (v.adsrPhase == AdsrPhase::Off)
++      continue;
++    // A modulated voice runs at twice its pitch at most: the earliest it can be.
++    const uint32_t step = std::min<uint32_t>(v.pitchMod ? v.pitch * 2u : v.pitch, 0x4000u);
++    uint32_t left = v.decodedIndex >= ADPCM_SAMPLES_PER_BLOCK
++                        ? 0 : END - (v.decodedIndex << 12) - v.pitchCounter;
++    uint32_t address = v.currentAddr, repeat = static_cast<uint32_t>(v.repeatAddr) * 8;
++    // The position within the first block it will read carries over.
++    uint64_t due = left == 0 ? 0 : step ? (left + step - 1) / step : limit;
++    const uint64_t start = v.decodedIndex >= ADPCM_SAMPLES_PER_BLOCK
++                               ? uint64_t(v.decodedIndex - ADPCM_SAMPLES_PER_BLOCK) * 4096 + v.pitchCounter
++                               : 0;
++    for (uint64_t block = 1; due < limit; ++block) {
++      if (address == irq) {
++        limit = static_cast<uint32_t>(due) + 1;
++        break;
++      }
++      const uint8_t flags = soundRam_[(address + 1) % SOUND_RAM_SIZE];
++      if (flags & 0x04)
++        repeat = (address / 8 & 0xFFFF) * 8;
++      address += ADPCM_BLOCK_SIZE;
++      if (address >= SOUND_RAM_SIZE)
++        address = 0;
++      if (flags & 0x01)
++        address = repeat;
++      if (step == 0)
++        break;
++      const uint64_t need = left == 0 ? block * END - std::min<uint64_t>(start, block * END)
++                                      : left + block * END;
++      due = (need + step - 1) / step;
++    }
    }
++  return std::max(limit, 1u);
++}
  
 -  // Get sample
 -  int16_t sample;
-+  int32_t sample;
-   if (v.noiseMode) {
-     sample = static_cast<int16_t>(noiseLevel_);
-   } else {
+-  if (v.noiseMode) {
+-    sample = static_cast<int16_t>(noiseLevel_);
+-  } else {
 -    // Pitch modulation
 -    uint16_t pitch = v.pitch;
 -    if (v.pitchMod && voiceIdx > 0) {
 -      int32_t factor = prevVoiceOutput + 0x8000;
 -      pitch =
 -          static_cast<uint16_t>((static_cast<int32_t>(pitch) * factor) >> 15);
--    }
++void SPU::runVoice(uint32_t voiceIdx, uint32_t count, const int16_t *noise,
++                   int16_t *output, VoiceMix &mix) {
++  Voice &v = voices_[voiceIdx];
++  const bool sweep = ((uint16_t(v.volumeLeft) | uint16_t(v.volumeRight)) & 0x8000) != 0;
++  const bool wet = (reverbOn_ >> voiceIdx) & 1;
++  int32_t volumeL = 0, volumeR = 0;
++  const auto volumes = [&] {
++    volumeL = volumeOf(static_cast<uint16_t>(v.volumeLeft), voiceSweep_[voiceIdx][0]);
++    volumeR = volumeOf(static_cast<uint16_t>(v.volumeRight), voiceSweep_[voiceIdx][1]);
++  };
++  if (!sweep)
++    volumes();
++  bool on = v.adsrPhase != AdsrPhase::Off;
++  const auto &tail = blockTail_[voiceIdx];
++  // Nearly always: steady volumes and speed. Between two steps of the envelope
++  // and within one block nothing changes but the place in the sound.
++  uint32_t first = 0;
++  while (on && !sweep && !v.pitchMod && first < count) {
++    if (v.decodedIndex >= ADPCM_SAMPLES_PER_BLOCK) {
++      const uint32_t beyond = v.decodedIndex - ADPCM_SAMPLES_PER_BLOCK;
++      advanceAdpcmBlock(v);
++      v.decodedIndex = beyond;
++      if (beyond >= ADPCM_SAMPLES_PER_BLOCK)
++        break; // out of a damaged state only
+     }
 -    pitch = std::min<uint16_t>(pitch, 0x3FFF); // Max pitch
 -
 -    // Advance pitch counter
@@ -1165,38 +1521,116 @@ index ec7d4b4..3a7660c 100644
 -      v.decodedIndex++;
 -      if (v.decodedIndex >= ADPCM_SAMPLES_PER_BLOCK) {
 -        advanceAdpcmBlock(v);
--      }
--    }
++    uint32_t place = (v.decodedIndex << 12) + v.pitchCounter;
++    const uint32_t step = std::min<uint32_t>(v.pitch, 0x4000u);
++    uint32_t n = count - first;
++    if (step != 0)
++      n = std::min(n, ((ADPCM_SAMPLES_PER_BLOCK << 12) - place + step - 1) / step);
++    const int32_t quiet = quietTicks(v); // ticks before the next step
++    const bool changes = uint32_t(quiet) < n;
++    if (changes)
++      n = uint32_t(quiet) + 1;
++    const int32_t level = v.adsrVolume;
++    int16_t samples[ADPCM_SAMPLES_PER_BLOCK + 3];
++    std::copy_n(tail.begin(), 3, samples);
++    std::copy_n(v.decodedSamples, ADPCM_SAMPLES_PER_BLOCK, samples + 3);
++    int32_t *const left = mix.left.data() + first, *const right = mix.right.data() + first;
++    int32_t *const wetLeft = mix.wetLeft.data() + first, *const wetRight = mix.wetRight.data() + first;
++    int16_t *const out = output + first;
++    int32_t values[VoiceMix::MOST];
++    if (v.noiseMode) {
++      for (uint32_t s = 0; s < n; ++s)
++        values[s] = (noise[first + s] * level) >> 15;
++      place += step * n;
++    } else {
++      for (uint32_t s = 0; s < n; ++s, place += step) {
++        const int16_t *const at = samples + (place >> 12);
++        const uint32_t i = (place >> 4) & 0xFF;
++        const int32_t sample = ((GAUSS[0x0FF - i] * at[0]) >> 15) +
++                               ((GAUSS[0x1FF - i] * at[1]) >> 15) +
++                               ((GAUSS[0x100 + i] * at[2]) >> 15) + ((GAUSS[i] * at[3]) >> 15);
++        values[s] = (sample * level) >> 15;
+       }
+     }
 -
 -    sample = v.decodedSamples[v.decodedIndex % ADPCM_SAMPLES_PER_BLOCK];
-+    const auto &tail = blockTail_[voiceIdx];
-+    const auto at = [&](uint32_t age) -> int32_t {
-+      return v.decodedIndex >= age ? v.decodedSamples[v.decodedIndex - age]
-+                                   : tail[3 + v.decodedIndex - age];
-+    };
-+    const uint32_t i = (v.pitchCounter >> 4) & 0xFF;
-+    sample = ((GAUSS[0x0FF - i] * at(3)) >> 15) +
-+             ((GAUSS[0x1FF - i] * at(2)) >> 15) +
-+             ((GAUSS[0x100 + i] * at(1)) >> 15) + ((GAUSS[i] * at(0)) >> 15);
++    for (uint32_t s = 0; s < n; ++s) {
++      left[s] += (values[s] * volumeL) >> 15;
++      right[s] += (values[s] * volumeR) >> 15;
++      out[s] = static_cast<int16_t>(values[s]);
++    }
++    if (wet)
++      for (uint32_t s = 0; s < n; ++s) {
++        wetLeft[s] += (values[s] * volumeL) >> 15;
++        wetRight[s] += (values[s] * volumeR) >> 15;
++      }
++    v.decodedIndex = place >> 12;
++    v.pitchCounter = place & 0x0FFF;
++    skipTicks(v, changes ? n - 1 : n);
++    if (changes) {
++      tickAdsr(v);
++      on = v.adsrPhase != AdsrPhase::Off;
++    }
++    first += n;
    }
- 
--  // Apply ADSR envelope
-+  int32_t step = v.pitch;
-+  if (v.pitchMod && voiceIdx > 0)
-+    step = ((static_cast<int16_t>(v.pitch) * (prevVoiceOutput + 0x8000)) >> 15) &
-+           0xFFFF;
-+  v.pitchCounter += static_cast<uint32_t>(step > 0x3FFF ? 0x4000 : step);
-+  v.decodedIndex += v.pitchCounter >> 12;
-+  v.pitchCounter &= 0x0FFF;
++  for (uint32_t s = first; s < count; ++s) {
++    if (sweep)
++      volumes();
++    if (!on) {
++      output[s] = 0;
++      if (sweep)
++        continue;
++      std::fill(output + s, output + count, int16_t(0));
++      return;
++    }
++    if (v.decodedIndex >= ADPCM_SAMPLES_PER_BLOCK) {
++      const uint32_t beyond = v.decodedIndex - ADPCM_SAMPLES_PER_BLOCK;
++      advanceAdpcmBlock(v);
++      v.decodedIndex = beyond;
++    }
++    int32_t sample;
++    if (v.noiseMode) {
++      sample = noise[s];
++    } else {
++      int32_t near[4]; // oldest first; the first three may lie in the last block
++      if (v.decodedIndex >= 3) {
++        const auto *at = &v.decodedSamples[v.decodedIndex - 3];
++        near[0] = at[0], near[1] = at[1], near[2] = at[2], near[3] = at[3];
++      } else {
++        for (uint32_t k = 0; k < 4; ++k)
++          near[k] = v.decodedIndex + k >= 3 ? v.decodedSamples[v.decodedIndex + k - 3]
++                                            : tail[v.decodedIndex + k];
++      }
++      const uint32_t i = (v.pitchCounter >> 4) & 0xFF;
++      sample = ((GAUSS[0x0FF - i] * near[0]) >> 15) +
++               ((GAUSS[0x1FF - i] * near[1]) >> 15) +
++               ((GAUSS[0x100 + i] * near[2]) >> 15) + ((GAUSS[i] * near[3]) >> 15);
++    }
++    int32_t step = v.pitch;
++    if (v.pitchMod && voiceIdx > 0) // output still holds the voice before
++      step = ((static_cast<int16_t>(v.pitch) * (output[s] + 0x8000)) >> 15) & 0xFFFF;
++    v.pitchCounter += static_cast<uint32_t>(step > 0x3FFF ? 0x4000 : step);
++    v.decodedIndex += v.pitchCounter >> 12;
++    v.pitchCounter &= 0x0FFF;
 +
-+  const int32_t amplitude = (sample * v.adsrVolume) >> 15;
-   tickAdsr(v);
--  int32_t envelopedSample = (static_cast<int32_t>(sample) * v.adsrVolume) >> 15;
-+  outL += (amplitude * volumeL) >> 15;
-+  outR += (amplitude * volumeR) >> 15;
-+  return static_cast<int16_t>(amplitude);
++    const int32_t amplitude = (sample * v.adsrVolume) >> 15;
++    tickAdsr(v);
++    on = v.adsrPhase != AdsrPhase::Off;
++    const int32_t left = (amplitude * volumeL) >> 15, right = (amplitude * volumeR) >> 15;
++    mix.left[s] += left;
++    mix.right[s] += right;
++    if (wet) {
++      mix.wetLeft[s] += left;
++      mix.wetRight[s] += right;
++    }
++    output[s] = static_cast<int16_t>(amplitude);
++  }
 +}
  
+-  // Apply ADSR envelope
+-  tickAdsr(v);
+-  int32_t envelopedSample = (static_cast<int32_t>(sample) * v.adsrVolume) >> 15;
+-
 -  // Apply per-voice volume
 -  int32_t left = (envelopedSample * v.volumeLeft) >> 15;
 -  int32_t right = (envelopedSample * v.volumeRight) >> 15;
@@ -1268,42 +1702,46 @@ index ec7d4b4..3a7660c 100644
  
 -  outL += left;
 -  outR += right;
-+// The unit runs at 22.05 kHz between two 39-tap filters.
++// The unit runs at 22.05 kHz between two 39-tap filters. Every other tap but the
++// middle one is zero, so each filter needs twenty samples in a row; the rings are
++// kept twice for that. The largest possible sum stays below 2^31.
++static int32_t filterEven(const int16_t *oldest) {
++  static constexpr int32_t TAPS[20] = {-1,    2,    -10,   35,   -103,  266,  -616,
++                                       1332,  -2960, 10246, 10246, -2960, 1332, -616,
++                                       266,   -103, 35,    -10,  2,     -1};
++  int32_t sum = 0;
++  for (uint32_t k = 0; k < 20; ++k)
++    sum += TAPS[k] * oldest[k];
++  return sum;
++}
 +void SPU::mixReverb(int32_t inL, int32_t inR, int32_t &outL, int32_t &outR) {
 +  const uint32_t t = reverbTick_++;
 +  const int32_t in[2] = {clamp16(inL), clamp16(inR)};
-+  for (unsigned c = 0; c < 2; ++c)
-+    reverbIn_[c][t & 63] = static_cast<int16_t>(in[c]);
-+  const uint32_t newest = t >> 1;
++  const uint32_t newest = (t >> 1) & 31;
++  for (unsigned c = 0; c < 2; ++c) {
++    auto &ring = t & 1 ? reverbOdd_[c] : reverbEven_[c];
++    ring[newest] = ring[newest + 32] = static_cast<int16_t>(in[c]);
++  }
 +  if (t & 1) {
 +    int32_t low[2], wet[2] = {0, 0};
-+    for (unsigned c = 0; c < 2; ++c) {
-+      int64_t sum = 0;
-+      for (uint32_t k = 0; k < 39; ++k)
-+        sum += int64_t(REVERB_FIR[k]) * reverbIn_[c][(t - k) & 63];
-+      low[c] = clamp16(sum >> 15);
-+    }
++    for (unsigned c = 0; c < 2; ++c)
++      low[c] = clamp16((filterEven(&reverbOdd_[c][newest + 13]) +
++                        16384 * int32_t(reverbEven_[c][newest + 32 - 9])) >> 15);
 +    runReverbUnit(low[0], low[1], wet[0], wet[1]);
 +    for (unsigned c = 0; c < 2; ++c)
-+      reverbOut_[c][newest & 31] = static_cast<int16_t>(clamp16(wet[c]));
++      reverbOut_[c][newest] = reverbOut_[c][newest + 32] = static_cast<int16_t>(clamp16(wet[c]));
 +  }
 +  int32_t *const out[2] = {&outL, &outR};
 +  const int32_t volume[2] = {reverb_.volumeLeft, reverb_.volumeRight};
 +  for (unsigned c = 0; c < 2; ++c) {
-+    int64_t sum = 0;
-+    if (t & 1) {
-+      for (uint32_t k = 0; k < 39; k += 2)
-+        sum += int64_t(REVERB_FIR[k]) * 2 * reverbOut_[c][(newest - k / 2) & 31];
-+      sum = clamp16(sum >> 15);
-+    } else { // between two results only the middle tap is not zero
-+      sum = reverbOut_[c][(newest - 10) & 31];
-+    }
-+    *out[c] = static_cast<int32_t>((sum * volume[c]) >> 15);
++    const int32_t sum = t & 1 ? clamp16(filterEven(&reverbOut_[c][newest + 13]) >> 14)
++                              : reverbOut_[c][newest + 32 - 10];
++    *out[c] = (sum * volume[c]) >> 15;
 +  }
  }
  
  // Main Sample Generation
-@@ -902,6 +1049,11 @@ void SPU::accrueSamples(uint32_t count) {
+@@ -902,6 +1224,11 @@ void SPU::accrueSamples(uint32_t count) {
    clockSamplesPending_ += count;
  }
  
@@ -1315,22 +1753,25 @@ index ec7d4b4..3a7660c 100644
  bool SPU::serviceClock() {
    std::lock_guard lock(mutex_);
    if (!guestClock_) return false;
-@@ -980,6 +1132,7 @@ uint32_t SPU::generateSamplesLocked(int16_t *outputBuffer, uint32_t numSamples,
+@@ -978,27 +1305,27 @@ uint32_t SPU::generateSamplesLocked(int16_t *outputBuffer, uint32_t numSamples,
+   uint64_t nonzeroOutputSamples = 0, xaConsumedFrames = 0, cdNonzeroFrames = 0;
+   int32_t peakOutput = 0;
    uint32_t generated = 0;
++  VoiceMix mix;
++  std::array<int16_t, VoiceMix::MOST> noise, voiceOutput;
++  uint32_t stretch = 0, inStretch = 0;
    for (uint32_t s = 0; s < numSamples; s++) {
-     int32_t mixL = 0, mixR = 0;
-+    int32_t wetL = 0, wetR = 0;
-     int16_t prevOutput = 0;
- 
-     tickNoiseGenerator();
-@@ -987,16 +1140,12 @@ uint32_t SPU::generateSamplesLocked(int16_t *outputBuffer, uint32_t numSamples,
-     // Mix all 24 voices
-     for (uint32_t i = 0; i < NUM_VOICES; i++) {
-       int32_t voiceL = 0, voiceR = 0;
+-    int32_t mixL = 0, mixR = 0;
+-    int16_t prevOutput = 0;
+-
+-    tickNoiseGenerator();
+-
+-    // Mix all 24 voices
+-    for (uint32_t i = 0; i < NUM_VOICES; i++) {
+-      int32_t voiceL = 0, voiceR = 0;
 -      processVoice(i, voiceL, voiceR, prevOutput);
-+      prevOutput = processVoice(i, voiceL, voiceR, prevOutput);
-       mixL += voiceL;
-       mixR += voiceR;
+-      mixL += voiceL;
+-      mixR += voiceR;
 -
 -      // Store output for pitch modulation of next voice
 -      if (voices_[i].adsrPhase != AdsrPhase::Off) {
@@ -1338,13 +1779,27 @@ index ec7d4b4..3a7660c 100644
 -                                               ADPCM_SAMPLES_PER_BLOCK];
 -      } else {
 -        prevOutput = 0;
-+      if ((reverbOn_ >> i) & 1) {
-+        wetL += voiceL;
-+        wetR += voiceR;
++    if (inStretch == stretch) {
++      stretch = std::min<uint32_t>(numSamples - s, VoiceMix::MOST);
++      if (stopAtIrq)
++        stretch = irqPending_ ? 1 : samplesUntilIrq(stretch);
++      inStretch = 0;
++      for (uint32_t k = 0; k < stretch; ++k) {
++        tickNoiseGenerator();
++        noise[k] = static_cast<int16_t>(noiseLevel_);
        }
++      mix.clear(stretch);
++      std::fill_n(voiceOutput.begin(), stretch, int16_t(0));
++      for (uint32_t i = 0; i < NUM_VOICES; i++)
++        runVoice(i, stretch, noise.data(), voiceOutput.data(), mix);
      }
++    int32_t mixL = mix.left[inStretch], mixR = mix.right[inStretch];
++    int32_t wetL = mix.wetLeft[inStretch], wetR = mix.wetRight[inStretch];
++    ++inStretch;
  
-@@ -1017,12 +1166,20 @@ uint32_t SPU::generateSamplesLocked(int16_t *outputBuffer, uint32_t numSamples,
+     // Consume CD input even with CD mixing disabled: re-enabling it must
+     // not replay stale samples from the previous scene.
+@@ -1017,12 +1344,20 @@ uint32_t SPU::generateSamplesLocked(int16_t *outputBuffer, uint32_t numSamples,
        const int32_t right = static_cast<int32_t>((int64_t(cdR) * cdVolR_) >> 15);
        mixL += left;
        mixR += right;
@@ -1367,6 +1822,15 @@ index ec7d4b4..3a7660c 100644
  
      // Clamp to 16-bit
      outputBuffer[s * 2] = static_cast<int16_t>(std::clamp(mixL, -32768, 32767));
+@@ -1043,7 +1378,7 @@ uint32_t SPU::generateSamplesLocked(int16_t *outputBuffer, uint32_t numSamples,
+     }
+     peakOutput = std::max(peakOutput, std::max(absL, absR));
+     ++generated;
+-    if (stopAtIrq && irqPending_) break;
++    if (stopAtIrq && irqPending_ && inStretch == stretch) break;
+   }
+   ps1::metrics::count("spu.xa_consumed_frame", xaConsumedFrames);
+   ps1::metrics::count("spu.cd_nonzero_frame", cdNonzeroFrames);
 diff --git a/engine/ps1Test/runtime/test_bios.cpp b/engine/ps1Test/runtime/test_bios.cpp
 index 613ca08..4be3859 100644
 --- a/engine/ps1Test/runtime/test_bios.cpp
@@ -1381,11 +1845,118 @@ index 613ca08..4be3859 100644
    bios->drainPendingCallbacks();
    EXPECT_EQ(g_dispatchedCallbacks.size(), 1u);
    EXPECT_EQ(audio.snapshot().clockSamplesPending, 0u);
+diff --git a/engine/ps1Test/runtime/test_mgs_asset_cache.cpp b/engine/ps1Test/runtime/test_mgs_asset_cache.cpp
+index aa45967..2f830b3 100644
+--- a/engine/ps1Test/runtime/test_mgs_asset_cache.cpp
++++ b/engine/ps1Test/runtime/test_mgs_asset_cache.cpp
+@@ -769,13 +769,16 @@ TEST(MgsAssetCacheTest,
+             packet.vertices[0].provenance.dmaNodeSource);
+   EXPECT_FALSE(fallback.vertices[0].provenance.has(
+       gpu::replay::ReplayVertexProjectionEventExact));
+-  // One guessed corner: the surface alone goes back to native coordinates. The
+-  // renderer refuses it otherwise, and the whole frame with it.
++  // One guessed corner: it takes the console's place, and all corners keep their
++  // depth. The renderer refuses it otherwise, and the whole frame with it.
+   auto exact = packet;
+   exact.opcode = 0x20;
+   exact.route = gpu::replay::PacketRoute::Projected3D;
+   exact.validMask = 15;
+   exact.fallbackReason = gpu::replay::PacketFallbackReason::None;
++  exact.textured = false;
++  exact.indexCount = 6;
++  exact.triangleIndices = {0, 1, 2, 1, 2, 3};
+   for (auto &v : exact.vertices) {
+     v.x = v.nativeX + 0.25;
+     v.w = v.rawDepth = 100;
+@@ -784,18 +787,34 @@ TEST(MgsAssetCacheTest,
+   auto guessed = exact;
+   guessed.vertices[2].reconciledX = true;
+   guessed.vertices[2].preciseX = guessed.vertices[2].preciseXY = false;
++  auto shallow = guessed;
++  shallow.vertices[1].rawDepthValid = false;
++  auto huge = exact;
++  huge.vertices[3].nativeX = huge.vertices[2].nativeX + 1024;
+   const auto exactBefore = exact;
+   adaptMeshReplayPacket(exact);
+   EXPECT_EQ(exact, exactBefore);
+   adaptMeshReplayPacket(guessed);
+-  EXPECT_EQ(guessed.validMask, 0);
+-  EXPECT_EQ(guessed.fallbackReason,
+-            gpu::replay::PacketFallbackReason::MissingPrecisionPacketAtomic);
++  EXPECT_EQ(guessed.fallbackReason, gpu::replay::PacketFallbackReason::None);
++  EXPECT_DOUBLE_EQ(guessed.vertices[2].x, guessed.vertices[2].nativeX);
++  EXPECT_DOUBLE_EQ(guessed.vertices[1].x, guessed.vertices[1].nativeX + 0.25);
+   for (const auto &v : guessed.vertices) {
++    EXPECT_TRUE(v.preciseXY && !v.reconciledX);
++    EXPECT_DOUBLE_EQ(v.w, 100);
++  }
++  // Without a depth the surface alone goes back to the console's picture.
++  adaptMeshReplayPacket(shallow);
++  EXPECT_EQ(shallow.validMask, 0);
++  EXPECT_EQ(shallow.fallbackReason,
++            gpu::replay::PacketFallbackReason::MissingPrecisionPacketAtomic);
++  for (const auto &v : shallow.vertices) {
+     EXPECT_DOUBLE_EQ(v.x, v.nativeX);
+     EXPECT_FALSE(v.preciseXY || v.reconciledX);
+     EXPECT_DOUBLE_EQ(v.w, gpu::replay::CRASH_REPLAY_FALLBACK_W);
+   }
++  // The console draws no triangle wider than 1023 pixels: here the second.
++  adaptMeshReplayPacket(huge);
++  EXPECT_EQ(huge.triangleIndices, (std::array<uint8_t, 6>{0, 1, 2, 0, 0, 0}));
+   ASSERT_TRUE(replaceMeshReplayPacket(packet));
+   EXPECT_EQ(packet.vertices[0].provenance.projectionId, 0u);
+   EXPECT_TRUE(packet.vertices[0].provenance.has(
+@@ -1194,6 +1213,20 @@ TEST_F(MgsSourceMeshTest, CompleteFaceUsesSourceWithoutNativeProjectionGate) {
+   EXPECT_FALSE(result->meshes.front().visible);
+ }
+ 
++// A flat picture hung on a wall lies in the wall's own plane and flickered. It
++// is drawn a little nearer along the line of sight, at the same place on screen.
++TEST_F(MgsSourceMeshTest, AFlatPictureLiesInFrontOfTheWallBehindIt) {
++  link();
++  const auto result = recover();
++  ASSERT_TRUE(result);
++  ASSERT_EQ(result->meshes.size(), 1u);
++  const auto &draw = result->meshes.front().draw;
++  const auto &rows = draw.originalMesh->viewRows;
++  const float depth = float(int32_t(memory.read32(object + 72 + 28)));
++  EXPECT_NEAR(rows[2][3], depth * (1 - 2 / 1500.f), depth * 1e-5f);
++  EXPECT_LT(rows[2][3], depth);
++}
++
+ TEST_F(MgsSourceMeshTest, RuntimeGeneratedLaserUsesIndexedVerticesNormalsAndExactOwner) {
+   cache=AssetCache::decode(fixture(true,true,true));setSceneAssetCache(&cache);
+   constexpr uint32_t actor=0x80018000,name=0x80018400,head=0x800af390+5*68;
 diff --git a/engine/ps1Test/runtime/test_mgs_hd_model.cpp b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
-index 4a6a1ac..1f2d224 100644
+index 4a6a1ac..57be547 100644
 --- a/engine/ps1Test/runtime/test_mgs_hd_model.cpp
 +++ b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
-@@ -127,6 +127,36 @@ TEST(MgsHdModel, FollowsTheLiveJointsAndBlendsBetweenThem) {
+@@ -4,6 +4,8 @@
+ #include <cstring>
+ #include <filesystem>
+ #include <fstream>
++#include <random>
++#include <string>
+ 
+ using namespace ps1;
+ using namespace ps1::games;
+@@ -54,8 +56,14 @@ Bytes body(uint32_t asset, uint8_t lastPart = 1, int16_t steps = 0) {
+   file.insert(file.end(), b.begin(), b.end());
+   return file;
+ }
++// One name for each run: several of them may work side by side.
++const std::filesystem::path &bodyPath() {
++  static const auto path = std::filesystem::path(testing::TempDir()) /
++                           ("body-" + std::to_string(std::random_device{}()) + ".mgshd");
++  return path;
++}
+ bool load(const Bytes &file, mgs::AssetCache &cache) {
+-  const auto path = std::filesystem::path(testing::TempDir()) / "body.mgshd";
++  const auto path = bodyPath();
+   std::ofstream(path, std::ios::binary)
+       .write(reinterpret_cast<const char *>(file.data()), file.size());
+   environment(path.string().c_str());
+@@ -127,6 +135,36 @@ TEST(MgsHdModel, FollowsTheLiveJointsAndBlendsBetweenThem) {
    EXPECT_TRUE(mgs::poseHdModel(scene, instance).empty());
  }
  
@@ -1422,7 +1993,7 @@ index 4a6a1ac..1f2d224 100644
  TEST(MgsHdModel, LargeBodiesChooseTheirOwnStep) {
    auto cache = realCache();
    if (cache.bytes().empty())
-@@ -175,7 +205,7 @@ TEST(MgsHdModel, OneFileHoldsSeveralOutfitsForSeveralOriginals) {
+@@ -175,7 +213,7 @@ TEST(MgsHdModel, OneFileHoldsSeveralOutfitsForSeveralOriginals) {
    EXPECT_TRUE(mgs::hasHdModel(7));
    EXPECT_FALSE(mgs::hasHdModel(6));
    mgs::SceneSnapshot scene;
@@ -1431,7 +2002,7 @@ index 4a6a1ac..1f2d224 100644
    mgs::SceneInstance instance;
    instance.models.resize(2);
    for (auto &m : instance.models)
-@@ -226,7 +256,7 @@ TEST(MgsHdModel, OneSidedBodiesHideTheFacesTurnedAway) {
+@@ -226,7 +264,7 @@ TEST(MgsHdModel, OneSidedBodiesHideTheFacesTurnedAway) {
    if (cache.bytes().empty())
      GTEST_SKIP() << "needs the local asset cache";
    mgs::SceneSnapshot scene;
@@ -1440,7 +2011,7 @@ index 4a6a1ac..1f2d224 100644
    mgs::SceneInstance instance;
    instance.models.resize(2);
    for (auto &m : instance.models)
-@@ -251,6 +281,55 @@ TEST(MgsHdModel, OneSidedBodiesHideTheFacesTurnedAway) {
+@@ -251,6 +289,55 @@ TEST(MgsHdModel, OneSidedBodiesHideTheFacesTurnedAway) {
    EXPECT_EQ(drawn(false, false), 1u);
    EXPECT_EQ(drawn(false, true), 1u);
    EXPECT_EQ(drawn(true, false) + drawn(true, true), 1u) << "only one of its two sides";
@@ -1496,6 +2067,15 @@ index 4a6a1ac..1f2d224 100644
  }
  
  TEST(MgsHdModel, GlassAndHairAreToldApart) {
+@@ -296,7 +383,7 @@ TEST(MgsHdModel, StaysOutWhenTheDeviceCannotHoldIt) {
+   const size_t before = cache.bytes().size();
+   ASSERT_TRUE(load(body(0), cache));
+   const size_t with = cache.bytes().size();
+-  const auto path = std::filesystem::path(testing::TempDir()) / "body.mgshd";
++  const auto path = bodyPath();
+   environment(path.string().c_str());
+   auto fresh = realCache();
+   mgs::loadHdModel(fresh, before + 100);
 diff --git a/engine/ps1Test/runtime/test_spu.cpp b/engine/ps1Test/runtime/test_spu.cpp
 index 614f9d4..5566bc8 100644
 --- a/engine/ps1Test/runtime/test_spu.cpp

@@ -33,7 +33,7 @@ settings (it shows only when the model file is there) and press **Save settings*
 - Stealth camouflage and thermal goggles show the original bodies.
 - This PC already has the file. On the Deck, put `builds\steam-deck\characters.mgshd` in the same folder as the
   AppImage and keep its name; the old `snake.mgshd` can be deleted. **Always copy both files together:** the model file of 2026-12-24, late evening,
-  needs Deck candidate 12. It is game data from your own disc: do not share it.
+  needs Deck candidate 12 or later. It is game data from your own disc: do not share it.
 
 ## Steam Deck
 1. In Desktop Mode, copy `builds\steam-deck\MGS-Recomp-x86_64.AppImage` and the two folders
@@ -47,6 +47,8 @@ settings (it shows only when the model file is there) and press **Save settings*
 If the AppImage does not start, the Windows ZIP can be tried through Proton in the same way.
 
 ### Deck checklist
+- [ ] New in candidate 13: no blue-grey surfaces or flashes in the films, guards with normal hips. Is the speed right? If not, try without **ambient
+  occlusion** in the settings, and send the newest `session-...log` from the `logs` folder: it holds the speed of every minute.
 - [ ] New in candidate 12: music and effects at the right speed and pitch, Snake free in the pod, eyes of the guards, light on the submarine,
   screens that do not flicker, no old model for a moment.
 Upstream has never tested on a real Deck, so each answer is new information.

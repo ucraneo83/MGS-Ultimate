@@ -38,6 +38,6 @@ builds/ patches/ backups/   (git-ignored)                  documentation/  the d
 `CHANGELOG.md`, `KNOWN_ISSUES.md`, `BUILD_INSTRUCTIONS.md`.
 
 ## Next steps
-1. Branch B: Windows candidate 12 and Steam Deck candidate 12 are built, with HD people who talk in the films, animals, machines, weapons and objects. Next: play-test (`documentation/PLAYING.md`).
+1. Branch B: Windows candidate 12 and Steam Deck candidate 13 are built, with HD people who talk in the films, animals, machines, weapons and objects. Next: play-test (`documentation/PLAYING.md`).
 2. After the play test: fix what it shows.
 3. Get Twin Snakes disc 2, then build `mgs-snakes` (Branch C).
