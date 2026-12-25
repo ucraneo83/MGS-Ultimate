@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 2026-12-25 - First results of the film audit (Windows candidate 13, Steam Deck candidate 14, patch 0013 grown)
+40 of 59 runs with their true story values, every picture searched for flashes and compared with the console's own. Fixed:
+- **Cyan flashes at explosions, hard cuts:** the console bleaches all colours for one frame but mixes in the picture before. That mixing had been
+  left out in films against double outlines. It is back where the whole view changes at once (flash, cut), not where things only move.
+- **Grey-blue see-through panes in snow:** a flake right before the lens grew without limit. One or two pixels at most now, as on the console.
+- **Explosions inside a tank** burst out of the armour, by up to their own radius; tanks and REX are drawn before them.
+- **Otacon's camouflage:** the HD body stays until half of it is covered; the rest of the old model no longer shows for a few frames.
+- Checked and right: the shaking head in the pod, white fades, Mantis's visions, one DARPA chief in the cell.
+- Not looked at yet: 19 runs from their story values (mostly disc 2) and 35 films which the test has to start by itself.
+- SHA-256 of `characters.mgshd`: 3cb0e05e...
+
 ## 2026-12-24, night - Blue-grey surfaces and flashes, the guards' shape (Steam Deck candidate 13, patch 0013 grown)
 From the owner's second test on the Deck ("bluish, grayish textures appear", "their butts are too big", "slightly slower").
 - **A blurry blue-grey surface over the whole picture** in the film of the lift to the heliport: the camera stands behind a wall of the HD lift. The

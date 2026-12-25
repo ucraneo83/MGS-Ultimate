@@ -192,6 +192,11 @@ MACHINES = {
     'jeep parked': M((15111,), [('2:demo51a', 0x0A13D0D2, dict(like=(15112, PARKED)))], 'move', scale=.83, shift=(0, 387, -110),
                      part=0, tint=(1.5, 1.45, 1.27), partial=PARKED),
 }
+# Drawn before everything else in the scene, so that explosions and smoke, which know their distance, come out on top of them.
+DRAWN_FIRST = {
+    'tank', 'parked tank', 'parked tank hull', 'tank drum', 'dome', 'dome shot off', 'tracks left', 'tracks right', 'burst drum',
+    'rex', 'rex left leg', 'rex right leg', 'open cockpit', 'left wheel', 'right wheel', 'nose wheels',
+}
 # The originals never draw a face from behind; a film's camera may stand behind the wall of a lift and look through it. These
 # closed bodies do the same (shown from 26 sides, less than 3% of them would be missing); the lift is a cage in both games.
 ONE_SIDED = {
@@ -577,6 +582,6 @@ def build(name, cache, disc, picture, pack):
     used[np.array(F)] = True
     where = np.cumsum(used) - 1
     V, N, UV, P, F = V[used], N[used], UV[used], P[used], [[int(where[i]) for i in f] for f in F]
-    chunk = pack(m['assets'][0], joints, V, N, UV, P, F, T, pictures, m.get('first', False), 'inside' in m or name in ONE_SIDED)
+    chunk = pack(m['assets'][0], joints, V, N, UV, P, F, T, pictures, m.get('first', False) or name in DRAWN_FIRST, 'inside' in m or name in ONE_SIDED)
     print(f'{name:20} {m["assets"]}: {len(F)} triangles, {m["way"]} ' + ' '.join(note), flush=True)
     return chunk, (V[np.array(F)], UV[np.array(F)], N[np.array(F)], [pictures[t] for t in T], faces, m['assets'][0])

@@ -1,0 +1,4 @@
+# hdrun.sh <name> <model or -> <launch_check options>: short dock run with the new build
+cd /d/ClaudeCode/MGS-Ultimate/builds/windows; n=$1; m=$2; shift 2; rm -rf tests/hd_$n; H=(); [ $m = - ] || H=(--env PS1_MGS_HD_SNAKE=D:/ClaudeCode/MGS-Ultimate/assets-local/derived/hd/$m)
+MGS-Recomp/python/python.exe -X utf8 ../../tests/launch_check.py MGS-Recomp tests/hd_$n --runtime MGS-Recomp/bin/${RT:-mgs-runtime.exe} --height 1080 --env PS1RECOMP_VULKAN_SHADER_DIR=D:/ClaudeCode/MGS-Ultimate/builds/windows/tests/shaders-new "${H[@]}" "$@" > tests/hd_$n.txt 2>&1
+echo "$n: $(grep exit= tests/hd_$n.txt) $(grep -oE 'm[01]_[a-z_]*": [0-9]+' tests/hd_$n/metrics.json 2>/dev/null | tr '\n' ' ') $(grep -oE '"mgs.hd[^,]*' tests/hd_$n/metrics.json 2>/dev/null | tr '\n' ' ')"; grep -a "NOT loaded\|frame failed\|xception" tests/hd_$n/runtime.log | head -4

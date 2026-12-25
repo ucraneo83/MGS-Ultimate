@@ -148,15 +148,52 @@ index bb15625..088dd2f 100644
 +
  } // namespace ps1::timing
 diff --git a/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl b/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
-index 9d99035..04e6450 100644
+index 9d99035..a7c4be9 100644
 --- a/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
 +++ b/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
-@@ -241,7 +241,27 @@ vec3 mgs_screen_effect(float scale) {
+@@ -153,6 +153,24 @@ vec3 mgs_crt_reconstruct(vec2 p,float scale,float x,bool cinematic,bool red) {
    }
-   // Films mix in the picture before this one. A soft trail at 320 pixels, but a
-   // second submarine beside the first one when both are sharp.
+   return mgs_crt_encode(emission+glare*(cinematic ? (red ? 0.16 : 0.28) : 0.10));
+ }
++// Films mix in the picture before this one. Where things only move, that is a
++// second outline and is left out. Where the whole view changes at once, at a cut
++// or when an explosion bleaches every colour for one frame, the mixing is what
++// makes it soft: without it the bare flash hits the eye.
++vec3 mgs_dissolve(vec3 current, vec2 p, float scale, float x, float top, float bottom, float amount) {
++  float px = 320.0 - x, change = 0.0, light = 0.0;
++  for (int i = 0; i < 24; ++i) {
++    vec2 at = vec2(14.0 + 53.0 * float(i % 6), mix(top, bottom, (float(i / 6) + 0.5 + 0.2 * float(i % 3 - 1)) / 4.0));
++    vec3 here = mgs_screen_sample(at + vec2(x, 0.0), scale, x, top, bottom);
++    vec3 before = mgs_screen_sample(at + vec2(px, 0.0), scale, px, top, bottom);
++    change += mgs_luminance(abs(here - before));
++    light += max(mgs_luminance(here), mgs_luminance(before));
++  }
++  float whole = smoothstep(0.40, 0.70, change / max(light, 0.35));
++  if (whole <= 0.0) return current;
++  vec3 last = mgs_screen_sample(p + vec2(px - x, 0.0), scale, px, top, bottom);
++  return mix(current, last, amount * whole);
++}
+ vec3 mgs_screen_effect(float scale) {
+   vec2 p = gl_FragCoord.xy / scale;
+   float x = u_draw.mgs_projection.y;
+@@ -219,7 +237,7 @@ vec3 mgs_screen_effect(float scale) {
+     // The same in films: the plain blur is left out, and the zooming ones take
+     // their trails from this picture instead of the one before.
+     bool film = u_draw.mgs_view_rows[1].x != 0.0;
+-    if (film && uint(parameters.x) == 0u) return current;
++    if (film && uint(parameters.x) == 0u) return mgs_dissolve(current, p, scale, x, 0.0, 224.0, 0.5);
+     float previousX = film ? x : 320.0 - x;
+     float top = clamp(parameters.z, 0.0, 223.0);
+     float bottom = clamp(parameters.w, top + 1.0, 224.0);
+@@ -239,9 +257,28 @@ vec3 mgs_screen_effect(float scale) {
+     float amount = uint(parameters.x) == 3u ? 0.25 : 0.5;
+     return clamp(mix(current, shutter/total, amount), vec3(0.0), vec3(1.0));
+   }
+-  // Films mix in the picture before this one. A soft trail at 320 pixels, but a
+-  // second submarine beside the first one when both are sharp.
 -  if (kind == 5u && parameters.y != 0.0) return current;
-+  if (kind == 5u && parameters.y == 1.0) return current;
++  if (kind == 5u && parameters.y == 1.0) // a second submarine beside the first one, otherwise
++    return mgs_dissolve(current, p, scale, x, 24.0, 184.0, clamp(parameters.x * 1.10, 0.0, 0.65));
 +  if (kind == 5u && parameters.y == 2.0) { // under water: soft, never a second outline
 +    float px = 320.0 - x;
 +    vec2 q = p + vec2(px - x, 0.0);
@@ -180,6 +217,22 @@ index 9d99035..04e6450 100644
    if (kind == 5u) {
      float previousX = 320.0 - x;
      vec2 previousP = p + vec2(previousX - x, 0.0);
+diff --git a/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl b/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl
+index 24f7261..22d6570 100644
+--- a/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl
++++ b/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl
+@@ -66,6 +66,11 @@ float mgs_particle_intersection(int kind,vec2 p,float sceneDepth,float centerDep
+     // front of the entire volume occludes it even with raise=2000.
+     vec2 radii=u_draw.mgs_surface_effect[2].yz;
+     float radius=sqrt(max(0.0,radii.x*radii.y));
++    // An emitter inside a tank bursts out of the armour on the console, by the
++    // raise of its primitive. Half of that thought is kept: the scene counts as
++    // farther by up to the blast's own radius, so what stands well before it
++    // still hides it.
++    sceneDepth+=min(max(0.0,u_draw.mgs_surface_effect[2].x),radius);
+     float halfDepth=radius*sqrt(max(0.0,1.0-dot(p,p)));
+     float front=centerDepth-halfDepth,back=centerDepth+halfDepth;
+     if(radius>1.0 && u_draw.mgs_projection.w!=0.0) {
 diff --git a/engine/ps1Runtime/src/bios/bios.cpp b/engine/ps1Runtime/src/bios/bios.cpp
 index de45a03..99304a9 100644
 --- a/engine/ps1Runtime/src/bios/bios.cpp
@@ -454,7 +507,7 @@ index c7cd995..34cea01 100644
        for (const uint32_t v : triangle)
          batch->vertices.push_back(posed[v]);
 diff --git a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
-index b2f2091..3588dc9 100644
+index b2f2091..a0f1ecf 100644
 --- a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 @@ -98,7 +98,22 @@ struct RecoveryFace {
@@ -488,7 +541,7 @@ index b2f2091..3588dc9 100644
    uint32_t orderingTable = 0;
    std::vector<RecoveryFace> faces;
    std::vector<HdBody> hd;
-@@ -245,14 +261,105 @@ void applySourceGeometry(gpu::replay::DrawPacket &packet, const Face &face) {
+@@ -245,21 +261,112 @@ void applySourceGeometry(gpu::replay::DrawPacket &packet, const Face &face) {
    packet.state.depth.compare = gpu::replay::DepthCompare::Always;
    packet.state.depth.invalidateOnAccepted = packet.state.blend.enabled;
  }
@@ -595,9 +648,36 @@ index b2f2091..3588dc9 100644
    body.instance = uint32_t(own.front().sourceFace >> 32);
    body.parts = hdModelParts(instance.asset);
    uint8_t nearest = 255, farthest = 0;
-@@ -298,11 +405,25 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+   std::array<uint32_t, 3> paint{};
+   // Stealth, thermal vision and the like change the whole body: the original
+   // shows them. Single special faces, such as glowing eyes, do not count.
+-  size_t special = 0, count = 0;
++  size_t special = 0, count = 0, camo = 0;
+   std::array<uint32_t, 4> why{};
+   const bool pane = hdModelIsGlass(instance.asset); // see-through on purpose
+   // The snowmobile's windshield reflects the sky in the original, and the
+@@ -283,6 +390,7 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+     for (unsigned k = 0; k < 4; ++k)
+       why[k] += odd[k], any |= odd[k];
+     special += any;
++    camo += draw.surfaceEffect.kind == gpu::replay::MgsSurfaceKind::Camo;
+     if (face.visible)
+       nearest = std::min(nearest, face.bucket),
+       farthest = std::max(farthest, face.bucket);
+@@ -296,13 +404,35 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+       std::printf("[MGS HD] special %u: %zu of %zu faces, opcode %u thermal %u texture %u effect %u\n",
+                   instance.asset, special, count, why[0], why[1], why[2], why[3]);
    }
-   if (!count || special * 4 > count) {
+-  if (!count || special * 4 > count) {
++  // Stealth spreads over the body piece by piece. The HD body stays up to the
++  // half; then only the pieces under stealth remain, never the old model's rest.
++  const bool stealth = camo && camo * 2 >= special;
++  if (!count || special * (stealth ? 2 : 4) > count) {
++    if (stealth && special < count)
++      for (auto &face : out.faces)
++        if (uint32_t(face.sourceFace >> 32) == body.instance && body.replaces(face) &&
++            face.draw.surfaceEffect.kind != gpu::replay::MgsSurfaceKind::Camo)
++          face.visible = false;
      metrics::count("mgs.hd.special_look");
 +    auditHd(scene.vblank, instance.asset, count ? "special" : "nofaces",
 +            uint64_t(why[0]) << 48 | uint64_t(why[1]) << 32 | uint64_t(why[2]) << 16 | why[3], count);
@@ -623,7 +703,7 @@ index b2f2091..3588dc9 100644
    // The table is drawn far to near and see-through surfaces have no depth test.
    // Entering at the nearest slot keeps the body above its own ground shadow.
    body.bucket = hdModelDrawnFirst(instance.asset) ? farthest : nearest;
-@@ -310,12 +431,17 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -310,12 +440,17 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
      return body.replaces(face) && (pane || face.draw.opcode == 0x3c) && !face.draw.originalMesh->runtimeTexture &&
             plainSurface(face.draw);
    });
@@ -643,7 +723,7 @@ index b2f2091..3588dc9 100644
    for (const auto &part : draws) {
      auto draw = plain->draw;
      if (pane) { // the mixing is done by its own pipeline, not as on the console
-@@ -347,6 +473,7 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -347,6 +482,7 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
    if (!panes.draws.empty())
      out.hd.push_back(std::move(panes));
    metrics::count("mgs.hd.prepared_bodies");
@@ -651,7 +731,7 @@ index b2f2091..3588dc9 100644
  }
  void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
                               RecoverySource &out) {
-@@ -360,6 +487,7 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -360,6 +496,7 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
    if (u16(ptr(scene.channel + 8)) != 8 || !table || !range(table, 257 * 4))
      return;
    out.capture = scene.sequence;
@@ -659,7 +739,7 @@ index b2f2091..3588dc9 100644
    out.orderingTable = table & 0x1fffffffu;
    uint32_t completeInstances = 0, visibleInstances = 0, visibleFaces = 0;
    for (const auto &instance : scene.instances) {
-@@ -368,6 +496,7 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -368,6 +505,7 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
      ++visibleInstances;
      if (instance.asset == ~0u) {
        metrics::count("mgs.source.unmapped_instances");
@@ -667,7 +747,7 @@ index b2f2091..3588dc9 100644
        continue;
      }
      const uint32_t total = instance.models.size();
-@@ -398,6 +527,8 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -398,6 +536,8 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
      }
      if (!valid) {
        metrics::count("mgs.source.invalid_ownership");
@@ -676,7 +756,7 @@ index b2f2091..3588dc9 100644
        continue;
      }
      bool complete = true;
-@@ -466,6 +597,9 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -466,6 +606,9 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
          out.faces.push_back(std::move(face));
        }
      }
@@ -686,7 +766,7 @@ index b2f2091..3588dc9 100644
      completeInstances += complete;
      const char *log = std::getenv("PS1_MGS_HD_LOG"); // 1: twelve parts or more, 2: everything
      if (log && total >= (std::strcmp(log, "2") == 0 ? 1u : 12u)) {
-@@ -480,6 +614,8 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -480,6 +623,8 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
          std::fflush(stdout);
        }
      }
@@ -695,7 +775,7 @@ index b2f2091..3588dc9 100644
      if (complete && hasHdModel(instance.asset)) {
        // The game hides a part (Snake's head under the gas mask) with one packet
        // left and DG_OBJ.raise = -30000: behind everything.
-@@ -523,6 +659,7 @@ void prepareRecoverySources(const SceneSnapshot &scene, const Memory &memory,
+@@ -523,6 +668,7 @@ void prepareRecoverySources(const SceneSnapshot &scene, const Memory &memory,
    if (u16(ptr(scene.channel + 8)) != 8 || !table || !range(table, 257 * 4))
      return;
    out.capture = scene.sequence;
@@ -703,7 +783,7 @@ index b2f2091..3588dc9 100644
    out.orderingTable = table & 0x1fffffffu;
    const auto texture = [&](uint16_t id) -> const uint8_t * {
      const uint32_t address = findSourceTexture(memory, id);
-@@ -1433,9 +1570,14 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+@@ -1433,9 +1579,14 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
        selected = buffer;
      }
    }
@@ -719,7 +799,7 @@ index b2f2091..3588dc9 100644
    std::unordered_set<uint64_t> represented;
    for (uint32_t node : nodes) {
      const auto face = faces[selected].find(node);
-@@ -1493,6 +1635,15 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+@@ -1493,6 +1644,15 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
        if (changed || !submitted) {
          metrics::count(changed ? "mgs.hd.changed_packets"
                                 : "mgs.hd.not_submitted");
@@ -735,7 +815,7 @@ index b2f2091..3588dc9 100644
          continue;
        }
        replaced.emplace(body.instance, &body);
-@@ -1500,6 +1651,7 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+@@ -1500,6 +1660,7 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
        slot.insert(slot.end(), body.draws.begin(), body.draws.end());
        recovered += body.draws.size();
        metrics::count("mgs.hd.drawn_bodies");
@@ -743,7 +823,7 @@ index b2f2091..3588dc9 100644
      }
      for (const auto &face : source.faces) {
        const auto hd = replaced.find(uint32_t(face.sourceFace >> 32));
-@@ -1616,25 +1768,61 @@ bool bindRecoveredSceneDraw(gpu::replay::DrawPacket &packet,
+@@ -1616,25 +1777,61 @@ bool bindRecoveredSceneDraw(gpu::replay::DrawPacket &packet,
           (packet.surfaceEffect.kind==gpu::replay::MgsSurfaceKind::Camo &&
            packet.state.texturePage.depth==gpu::replay::TextureDepth::Direct15);
  }
@@ -859,19 +939,21 @@ index b5c9039..b3f945d 100644
              add(p + 116 + b * 20, 20, 1, 1, e);
              add(p + 156 + b * 20, 20, 1, 0, e);
 diff --git a/engine/ps1Runtime/src/games/mgs_surface_effects.cpp b/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
-index 2c1a0fc..f366142 100644
+index 2c1a0fc..6169027 100644
 --- a/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
-@@ -302,7 +302,11 @@ void primitive(const Ram &m, uint32_t actor, uint32_t p, SurfaceKind kind,
+@@ -302,7 +302,13 @@ void primitive(const Ram &m, uint32_t actor, uint32_t p, SurfaceKind kind,
          }
          for(unsigned k=0;k<4;++k) {
            auto &v=bound.view[k];v=points[line ? k/2 : 0];
 -          const double halfWidth=std::max(width,v[2]/scene->projection*(tile ? 0.6 : 0.7));
 +          // The console enlarges nothing more than twofold: nearer than half the
-+          // projection distance its division saturates. Without that limit one
-+          // bubble drifting past the camera flashes over the whole picture.
-+          const double halfWidth=std::max(width*std::min(1.0,2*v[2]/scene->projection),
-+                                          v[2]/scene->projection*(tile ? 0.6 : 0.7));
++          // projection distance its division saturates. A snowflake or a spark's
++          // line is one or two pixels there however near it is: without a limit one
++          // flake before the lens is a grey pane over the whole picture.
++          const double pixel=v[2]/scene->projection;
++          double halfWidth=std::max(width*std::min(1.0,2*pixel),pixel*(tile ? 0.6 : 0.7));
++          if(!billboard) halfWidth=std::min(halfWidth,pixel*2.2);
            const double side=k&1 ? 1 : -1;
            v[0]+=nx*halfWidth*side;
            v[1]+=ny*halfWidth*side;
