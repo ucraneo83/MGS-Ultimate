@@ -1,16 +1,17 @@
 diff --git a/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h b/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
-index 3be79fb..ce7cff5 100644
+index 3be79fb..718dbd3 100644
 --- a/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
 +++ b/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
-@@ -2,6 +2,7 @@
+@@ -2,6 +2,8 @@
  #include "runtime/games/mgs_scene.h"
  #include "runtime/gpu/modern_replay.h"
  #include <memory>
 +#include <optional>
++#include <span>
  #include <vector>
  
  namespace ps1::games::mgs {
-@@ -14,6 +15,16 @@ namespace ps1::games::mgs {
+@@ -14,6 +16,16 @@ namespace ps1::games::mgs {
  // `limit` is the most the device can bind at once: beyond it nothing is loaded
  // and the originals show, rather than the game not starting.
  void loadHdModel(AssetCache &cache, uint64_t limit = ~uint64_t(0));
@@ -27,7 +28,7 @@ index 3be79fb..ce7cff5 100644
  bool hasHdModel(uint32_t asset);
  // How far the mouth of a speaker is open, wide and round at this moment of a
  // film, each 0 to 1. Worked out beforehand from the voices; nothing moves in
-@@ -27,6 +38,9 @@ uint64_t hdModelParts(uint32_t asset);
+@@ -27,6 +39,9 @@ uint64_t hdModelParts(uint32_t asset);
  bool hdModelDrawnFirst(uint32_t asset);
  // Nothing but glass, like the originals it replaces: a canopy, a windshield.
  bool hdModelIsGlass(uint32_t asset);
@@ -37,14 +38,26 @@ index 3be79fb..ce7cff5 100644
  // A pattern of light on the hull of another model, moved by the original's projection.
  bool hdModelIsLight(uint32_t asset);
  // One batch per texture in eye space, or nothing if the pose is unusable.
-@@ -38,6 +52,7 @@ struct HdDraw {
+@@ -38,6 +53,10 @@ struct HdDraw {
    // come twice: what is solid first, then their soft edges like glass.
    enum class Look { Solid, HairCore, Glass } look = Look::Solid;
    bool single = false; // the picture ends at its border instead of repeating
 +  bool lying = false; // see-through and on a surface: paint, snow
++  // Of a room: its place in the game's order from far to near. What has no depth
++  // of its own, such as smoke, is hidden by the surfaces which come after it.
++  uint8_t slot = 0;
  };
  // `hidden` has a bit for each original part which the game does not draw, such
  // as Snake's head under the gas mask (a model of its own).
+@@ -45,5 +64,7 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+                                 const SceneInstance &instance,
+                                 uint64_t hidden = 0,
+                                 // world position to texel across, for lights
+-                                const std::array<float, 4> *projection = nullptr);
++                                const std::array<float, 4> *projection = nullptr,
++                                // how much nearer the game puts each part of a room
++                                std::span<const int16_t> raises = {});
+ } // namespace ps1::games::mgs
 diff --git a/engine/ps1Runtime/include/runtime/gpu/mgs_asset_cache_vulkan.h b/engine/ps1Runtime/include/runtime/gpu/mgs_asset_cache_vulkan.h
 index b490aae..28cc38a 100644
 --- a/engine/ps1Runtime/include/runtime/gpu/mgs_asset_cache_vulkan.h
@@ -92,7 +105,7 @@ index c4d7902..2ecb784 100644
    float length2 = dot(v_mgs_world_normal, v_mgs_world_normal);
    vec3 normal = length2 > 1e-12
 diff --git a/engine/ps1Runtime/src/games/mgs_hd_model.cpp b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
-index 34cea01..e465f8e 100644
+index 34cea01..441fdc0 100644
 --- a/engine/ps1Runtime/src/games/mgs_hd_model.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
 @@ -1,12 +1,16 @@
@@ -473,7 +486,36 @@ index 34cea01..e465f8e 100644
  bool hdModelIsGlass(uint32_t asset) {
    const Model *model = asset == ~0u ? nullptr : find(asset);
    return model && std::all_of(model->glass.begin(), model->glass.end(),
-@@ -398,7 +603,7 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+@@ -350,7 +555,8 @@ bool hdModelIsGlass(uint32_t asset) {
+ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+                                 const SceneInstance &instance,
+                                 uint64_t hidden,
+-                                const std::array<float, 4> *projection) {
++                                const std::array<float, 4> *projection,
++                                std::span<const int16_t> raises) {
+   const Model *found = instance.asset == ~0u ? nullptr : find(instance.asset);
+   if (!found || instance.models.size() != found->joints.size())
+     return {};
+@@ -386,6 +592,18 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+           return {};
+     }
+   }
++  // A room stands still as a whole, and the game leaves the matrix of a part
++  // empty which it has not needed yet: any other one tells the place of all.
++  if (model.room) {
++    const auto placed = std::find_if(parts.begin(), parts.end(), [](const Part &part) {
++      const auto &w = part.world;
++      return std::abs(w[0][0]) + std::abs(w[0][1]) + std::abs(w[0][2]) > .5f;
++    });
++    if (placed == parts.end())
++      return {};
++    const Part whole = *placed;
++    std::fill(parts.begin(), parts.end(), whole);
++  }
+   std::vector<std::array<float, 8>> posed(model.vertices.size());
+   std::vector<std::array<float, 3>> mouth; // where the speech carries each point
+   if (const auto shape = mouthOf(model.speaker, scene.film); shape[0] + shape[1] + shape[2] > 0) {
+@@ -398,7 +616,7 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
    }
    for (size_t i = 0; i < posed.size(); ++i) {
      const auto &v = model.vertices[i];
@@ -482,7 +524,7 @@ index 34cea01..e465f8e 100644
      float x = v.position[0] * unit, y = v.position[1] * unit, z = v.position[2] * unit;
      if (!mouth.empty())
        x += mouth[i][0], y += mouth[i][1], z += mouth[i][2];
-@@ -420,6 +625,11 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+@@ -420,6 +638,11 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
      if (projection) // it lies exactly on the hull: a hair nearer along the line of sight
        for (float &value : eye)
          value *= 1.f - 1.f / 1500.f;
@@ -494,7 +536,7 @@ index 34cea01..e465f8e 100644
      const float length = std::sqrt(normal[0] * normal[0] + normal[1] * normal[1] +
                                     normal[2] * normal[2]);
      const float inverse = length > 1e-6f ? 1.f / length : 0.f;
-@@ -482,6 +692,21 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+@@ -482,7 +705,59 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
      inside = std::abs(around) > 0.6 * 12.566370614359172;
      metrics::count(inside ? "mgs.hd.camera_inside" : "mgs.hd.camera_close");
    }
@@ -514,9 +556,47 @@ index 34cea01..e465f8e 100644
 +  };
 +  const bool cull = model.room && scene.projection > 0;
    std::vector<HdDraw> out;
++  if (model.room) {
++    // The slots of the game's table are 256 units deep, and a face goes by the
++    // middle of its depth. Far away several share one batch, at the far end.
++    // Paint and snow go by their nearest corner, after what they lie on.
++    const auto place = [&](const std::array<uint32_t, 3> &t, bool lying) {
++      const auto &a = posed[t[0]], &b = posed[t[1]], &c = posed[t[2]];
++      const unsigned part = model.vertices[t[0]].part[0];
++      float depth = lying ? std::min({a[2], b[2], c[2]}) - 768
++                            : (std::max(a[2], 0.f) + std::max(b[2], 0.f) + std::max(c[2], 0.f)) / 3;
++      depth -= part < raises.size() ? raises[part] : 0;
++      unsigned slot = unsigned(std::clamp(depth / 256, 0.f, 254.f));
++      if (!lying && slot > 16)
++        slot = std::min(254u, slot | (slot > 64 ? 7u : slot > 32 ? 3u : 1u));
++      return uint8_t(slot);
++    };
++    for (size_t t = 0; t < model.textures.size(); ++t) {
++      std::array<std::shared_ptr<gpu::replay::HdMeshBatch>, 255> batches;
++      const bool lying = model.lying[t] != 0;
++      for (const auto &triangle : model.triangles[t]) {
++        if ((cull && beside(triangle)) || (oneSided && turnedAway(triangle)))
++          continue;
++        auto &batch = batches[place(triangle, lying)];
++        if (!batch)
++          batch = std::make_shared<gpu::replay::HdMeshBatch>();
++        for (const uint32_t v : triangle)
++          batch->vertices.push_back(posed[v]);
++      }
++      for (unsigned slot = 0; slot < batches.size(); ++slot)
++        if (batches[slot])
++          out.push_back({std::move(batches[slot]), model.textures[t],
++                         model.glass[t] ? HdDraw::Look::Glass : HdDraw::Look::Solid,
++                         model.single[t] != 0, lying, uint8_t(slot)});
++    }
++    std::stable_partition(out.begin(), out.end(),
++                          [](const HdDraw &draw) { return draw.look != HdDraw::Look::Glass; });
++    return out;
++  }
    for (size_t t = 0; t < model.textures.size(); ++t) {
      auto batch = std::make_shared<gpu::replay::HdMeshBatch>();
-@@ -492,6 +717,8 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+     batch->vertices.reserve(model.triangles[t].size() * 3);
+@@ -492,6 +767,8 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
              return hidden >> model.vertices[v].part[0] & 1;
            }))
          continue;
@@ -525,7 +605,7 @@ index 34cea01..e465f8e 100644
        if (oneSided && turnedAway(triangle))
          continue;
        if (inside && close(triangle[0]) && close(triangle[1]) && close(triangle[2]))
-@@ -507,7 +734,7 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+@@ -507,7 +784,7 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
                         model.single[t] != 0});
        out.push_back({std::move(batch), model.textures[t],
                       model.glass[t] ? Look::Glass : Look::Solid,
@@ -535,10 +615,10 @@ index 34cea01..e465f8e 100644
    }
    // Glass shows what is behind it, so the rest of the body has to be there.
 diff --git a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
-index f35315b..7dc6f3c 100644
+index f35315b..93c8826 100644
 --- a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
-@@ -154,7 +154,10 @@ uint64_t lastAudited = 0;
+@@ -154,9 +154,13 @@ uint64_t lastAudited = 0;
  struct HdBody {
    uint32_t asset = 0;
    uint32_t instance = 0; // high word of its source face ids
@@ -548,17 +628,21 @@ index f35315b..7dc6f3c 100644
 +  bool room = false;
    uint64_t parts = ~uint64_t(0); // of the original, which it replaces
    std::vector<gpu::replay::DrawPacket> draws;
++  std::vector<uint8_t> slots; // of a room: a place in the table for each draw
    bool replaces(const RecoveryFace &face) const {
-@@ -443,7 +446,7 @@ bool keepsOriginalInShot(uint32_t asset, const FilmMoment &film) {
+     return uint32_t(face.sourceFace >> 32) == instance &&
+            (face.part > 63 || parts >> face.part & 1);
+@@ -443,7 +447,8 @@ bool keepsOriginalInShot(uint32_t asset, const FilmMoment &film) {
  // Special looks (stealth, thermal, see-through, effects) keep the original.
  void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
                     std::span<const RecoveryFace> own, uint64_t hidden,
 -                   RecoverySource &out) {
-+                   RecoverySource &out, const RecoveryFace *borrowed = nullptr) {
++                   RecoverySource &out, std::span<const int16_t> raises,
++                   const RecoveryFace *borrowed = nullptr) {
    if (own.empty() || !hasHdModel(instance.asset))
      return;
    if (keepsOriginalInShot(instance.asset, scene.film))
-@@ -455,6 +458,7 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -455,6 +460,7 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
    HdBody body;
    body.asset = instance.asset;
    body.instance = uint32_t(own.front().sourceFace >> 32);
@@ -566,7 +650,7 @@ index f35315b..7dc6f3c 100644
    body.parts = hdModelParts(instance.asset);
    uint8_t nearest = 255, farthest = 0;
    std::array<uint32_t, 3> paint{};
-@@ -474,6 +478,8 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -474,6 +480,8 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
    for (const auto &face : own) {
      if (!body.replaces(face))
        continue;
@@ -575,7 +659,7 @@ index f35315b..7dc6f3c 100644
      ++count;
      const auto &draw = face.draw;
      const std::array<bool, 4> odd{
-@@ -501,7 +507,8 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -501,7 +509,8 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
    // Stealth spreads over the body piece by piece. The HD body stays up to the
    // half; then only the pieces under stealth remain, never the old model's rest.
    const bool stealth = camo && camo * 2 >= special;
@@ -585,25 +669,23 @@ index f35315b..7dc6f3c 100644
      if (stealth && special < count)
        for (auto &face : out.faces)
          if (uint32_t(face.sourceFace >> 32) == body.instance && body.replaces(face) &&
-@@ -522,25 +529,36 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -522,25 +531,35 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
          projected = true;
          break;
        }
 -  const auto draws = poseHdModel(scene, instance, hidden, projected ? &projection : nullptr);
-+  const auto draws = poseHdModel(scene, instance, room ? 0 : hidden, projected ? &projection : nullptr);
++  const auto draws = poseHdModel(scene, instance, room ? 0 : hidden, projected ? &projection : nullptr, raises);
    if (draws.empty()) {
      auditHd(scene.vblank, instance.asset, "nopose");
      return;
    }
    // The table is drawn far to near and see-through surfaces have no depth test.
    // Entering at the nearest slot keeps the body above its own ground shadow.
--  body.bucket = hdModelDrawnFirst(instance.asset) ? farthest : nearest;
++  // A room has a slot for each of its draws instead, but none at the very end:
++  // some effects lay the last picture down there, first of all.
+   body.bucket = hdModelDrawnFirst(instance.asset) ? farthest : nearest;
 -  const auto plain = std::find_if(own.begin(), own.end(), [&](const auto &face) {
 -    return body.replaces(face) && (pane || face.draw.opcode == 0x3c) && !face.draw.originalMesh->runtimeTexture &&
-+  // A room comes before all that stands in it, but after the last picture which
-+  // some effects lay down first of all, at the very end of the table.
-+  body.bucket = room ? (nearest > farthest ? 254 : std::min<uint8_t>(farthest, 254))
-+                : hdModelDrawnFirst(instance.asset) ? farthest : nearest;
 +  body.room = room;
 +  const auto found = std::find_if(own.begin(), own.end(), [&](const auto &face) {
 +    return body.replaces(face) && face.draw.originalMesh && (pane || face.draw.opcode == 0x3c) && !face.draw.originalMesh->runtimeTexture &&
@@ -627,7 +709,7 @@ index f35315b..7dc6f3c 100644
    panes.parts = body.parts;
    // After everything which can be seen through it. Light also after the hull
    // it falls on, whose own nearest part is nearer than the light's.
-@@ -558,7 +576,13 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -558,7 +577,13 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
      mesh.hd = part.batch;
      mesh.temporalIdentity = {};
      mesh.projection[3] = 0.5f; // eye-space vertices, see mgs_original_mesh.glsl
@@ -642,28 +724,31 @@ index f35315b..7dc6f3c 100644
        mesh.lighting = {};
        for (unsigned c = 0; c < 3; ++c)
          mesh.lighting.ambient[c] = float(paint[c]) / count;
-@@ -569,7 +593,7 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -569,7 +594,9 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
      const bool glass = part.look == HdDraw::Look::Glass;
      draw.originalTexture->origin = {
          0, part.single ? 1 : 0, 4, glass ? 1 : part.look == HdDraw::Look::HairCore ? 2 : 0};
 -    (glass ? panes : body).draws.push_back(std::move(draw));
-+    (glass && !part.lying ? panes : body).draws.push_back(std::move(draw));
++    if (room)
++      body.slots.push_back(part.slot);
++    (glass && !room ? panes : body).draws.push_back(std::move(draw));
    }
    if (!body.draws.empty())
      out.hd.push_back(std::move(body));
-@@ -593,6 +617,11 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -593,6 +620,12 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
    out.vblank = scene.vblank;
    out.orderingTable = table & 0x1fffffffu;
    uint32_t completeInstances = 0, visibleInstances = 0, visibleFaces = 0, shortFaces = 0;
 +  struct RoomPiece {
 +    const SceneInstance *instance;
 +    size_t first, count;
++    std::vector<int16_t> raises;
 +  };
 +  std::vector<RoomPiece> shownRooms, otherRooms;
    for (const auto &instance : scene.instances) {
      if (!instance.visible)
        continue;
-@@ -636,8 +665,10 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -636,8 +669,10 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
      }
      const bool levelWithGround = lowCameraShot(scene);
      const bool insideBody = instance.asset == 4929 && keepsOriginalInShot(4929, scene.film);
@@ -676,16 +761,21 @@ index f35315b..7dc6f3c 100644
      bool complete = true;
      const size_t firstFace = out.faces.size();
      for (uint32_t model = 0; model < total; ++model) {
-@@ -759,10 +790,31 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -759,10 +794,35 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
            std::printf("[MGS HD] hidden parts of %u: %llx\n", instance.asset,
                        static_cast<unsigned long long>(hidden));
        }
 +      const size_t bodies = out.hd.size();
++      std::vector<int16_t> raises;
++      if (hdModelIsRoom(instance.asset))
++        for (uint32_t model = 0; model < total; ++model)
++          raises.push_back(int16_t(u16(ptr(instance.models[owners[model]].guestAddress + 80))));
        prepareHdBody(scene, instance, std::span(out.faces).subspan(firstFace),
-                     hidden, out);
+-                    hidden, out);
++                    hidden, out, raises);
 +      if (hdModelIsRoom(instance.asset))
 +        (out.hd.size() > bodies ? shownRooms : otherRooms)
-+            .push_back({&instance, firstFace, out.faces.size() - firstFace});
++            .push_back({&instance, firstFace, out.faces.size() - firstFace, raises});
      }
    }
 +  // The new surfaces lie nearest to the piece they belong to, but reach further.
@@ -703,12 +793,12 @@ index f35315b..7dc6f3c 100644
 +          plain = &face;
 +    if (plain)
 +      for (const auto &piece : otherRooms)
-+        prepareHdBody(scene, *piece.instance, own(piece), 0, out, plain);
++        prepareHdBody(scene, *piece.instance, own(piece), 0, out, piece.raises, plain);
 +  }
    metrics::setState("mgs.source.complete_instances", completeInstances);
    metrics::count("mgs.source.visible_instance_captures", visibleInstances);
    metrics::count("mgs.source.complete_instance_captures", completeInstances);
-@@ -1762,9 +1814,10 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+@@ -1762,9 +1822,10 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
          for (const auto id : changedFaces)
            changed |= uint32_t(id >> 32) == body.instance;
          for (const auto &[id, native] : nativeFaces)
@@ -721,6 +811,22 @@ index f35315b..7dc6f3c 100644
          metrics::count(changed ? "mgs.hd.changed_packets"
                                 : "mgs.hd.not_submitted");
          if (changed) {
+@@ -1779,8 +1840,13 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+         continue;
+       }
+       replaced.emplace(body.instance, &body);
+-      auto &slot = result->buckets[body.bucket];
+-      slot.insert(slot.end(), body.draws.begin(), body.draws.end());
++      if (body.room) {
++        for (size_t d = 0; d < body.draws.size(); ++d)
++          result->buckets[body.slots[d]].push_back(body.draws[d]);
++      } else {
++        auto &slot = result->buckets[body.bucket];
++        slot.insert(slot.end(), body.draws.begin(), body.draws.end());
++      }
+       recovered += body.draws.size();
+       metrics::count("mgs.hd.drawn_bodies");
+       auditHd(source.vblank, body.asset, "drawn");
 diff --git a/engine/ps1Runtime/src/games/mgs_scene.cpp b/engine/ps1Runtime/src/games/mgs_scene.cpp
 index 99486ab..1b48692 100644
 --- a/engine/ps1Runtime/src/games/mgs_scene.cpp
@@ -821,7 +927,7 @@ index 0fa3cb8..9180bde 100644
      consumeReplayDiagnosticReadback(frame);
      if (frame.replayCommit != nullptr) {
 diff --git a/engine/ps1Test/runtime/test_mgs_hd_model.cpp b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
-index d003693..49707c7 100644
+index d003693..aa754e1 100644
 --- a/engine/ps1Test/runtime/test_mgs_hd_model.cpp
 +++ b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
 @@ -12,11 +12,11 @@ using namespace ps1;
@@ -839,7 +945,7 @@ index d003693..49707c7 100644
  #endif
  }
  struct Bytes : std::vector<uint8_t> {
-@@ -495,3 +495,147 @@ TEST(MgsHdModel, OnlyTheSpeakerOfTheFilmMovesTheMouth) {
+@@ -495,3 +495,162 @@ TEST(MgsHdModel, OnlyTheSpeakerOfTheFilmMovesTheMouth) {
    cut.resize(cut.size() - 4);
    EXPECT_FALSE(load(cut, cache));
  }
@@ -937,6 +1043,21 @@ index d003693..49707c7 100644
 +  EXPECT_EQ(draws[0].batch->vertices[0][5], 40.f) << "the light, not a normal";
 +  EXPECT_EQ(draws[0].texture[0], first->offset);
 +
++  // Its place in the game's table: 1000 units away, and as far back as the game
++  // puts the part of the original which it belongs to.
++  EXPECT_EQ(draws[0].slot, 1000 / 256);
++  const std::array<int16_t, 2> raises{-1000, 0};
++  draws = mgs::poseHdModel(scene, instance, 0, nullptr, raises);
++  ASSERT_EQ(draws.size(), 1u);
++  EXPECT_EQ(draws[0].slot, 2000 / 256);
++  // The game leaves the matrix of a part empty until it needs it: the others
++  // tell where the room stands.
++  const auto corner = draws[0].batch->vertices[0];
++  instance.models[0].presentationWorld = {};
++  draws = mgs::poseHdModel(scene, instance);
++  ASSERT_EQ(draws.size(), 1u);
++  EXPECT_NEAR(draws[0].batch->vertices[0][2], corner[2], 1e-3);
++  instance.models[0].presentationWorld = instance.models[1].presentationWorld;
 +  // Beside the picture nothing is drawn, whichever side it is.
 +  const auto shown = scene.view;
 +  scene.projection = 320;

@@ -9,7 +9,7 @@
 - **HD rooms:** where Twin Snakes moved or changed something, what one sees and what one bumps into differ a little (crates, some rails). Not yet
   new: the roof of the helicopter fight (its floor has other holes there), the stairs of the towers, the lift between them, the jeep chase. Pictures which
   change on the original's walls (some screens, water inside the room model) stand still. With night-vision goggles the new rooms are a little darker.
-  A wide pipe can hide more than on the console (blast furnace).
+  A wide pipe can hide more than on the console (blast furnace); a small part of its lower floor may flicker. Lamps in some ceilings are not lit.
 - The game window itself is fine on Windows. Earlier black captures were of a dark part of the intro.
 - **Fixed by us (patch 0005): the second half of the opening ran at about 73% speed.** Two causes:
   1. The game recorded about 7,000 single 8x8 texture tiles per picture, and each was copied, checked and moved several

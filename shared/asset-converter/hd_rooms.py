@@ -394,8 +394,11 @@ def build(stage, scripts, cache, discs, state):
     old = Original(scripts, cache, state, how.get('zones', ()))
     both = lambda a: np.concatenate([a[:, [0, 1, 2]], a[:, [0, 2, 3]]])
     V, UV, F, T, images = [], [], [], [], {}
+    before = []  # triangles up to the end of each piece
     for model, archive, shift in pieces(how, discs, both(old.quads)):
         images.update(tts_model.textures(archive))
+        if len(how['of']) > 1:  # rooms which overlap in part: floors of the later ones a hair lower, or they would flicker
+            shift = shift - [0, 5 * len(before), 0]
         for g in model.groups:
             if not g['triangles']:
                 continue
@@ -404,6 +407,7 @@ def build(stage, scripts, cache, discs, state):
             UV += [c['uv'] for c in g['corners']]
             F += [[first + i for i in t] for t in g['triangles']]
             T += [(g['textures'][1], bool(g['flags'] & 0x1000), bool(g['flags'] & 0x5000))] * len(g['triangles'])
+        before.append(len(F))
     V, UV, F = np.array(V, float), np.array(UV, float), np.array(F)
     # what shines there is drawn a second time with a black picture: only for Twin Snakes' own light
     def bare(ident):
@@ -413,6 +417,11 @@ def build(stage, scripts, cache, discs, state):
     layer = np.array([t[2] for t in T])
     out = np.zeros(len(F), bool)
     out[black] = resting(V[F][black], V[F][~black & ~layer], 15)
+    solid, number = ~black & ~layer, np.searchsorted(before, np.arange(len(F)), side='right')
+    for n in range(1, len(before)):  # where two pieces have the same surface, one is enough: they would flicker
+        own = np.flatnonzero(solid & (number == n))
+        if len(own):
+            out[own] = resting(V[F][own], V[F][solid & (number < n) & ~out], 2)
     # Black lids cover what its cameras never see, and some ceilings can be seen from above. The original shows what is below:
     # its camera looks into the rooms from there. The top of a lid is all that goes; from inside, nothing changes.
     t = V[F]

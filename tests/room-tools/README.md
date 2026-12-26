@@ -5,4 +5,5 @@ Working scripts, kept as they were used.
 - Making them: `../room_states.sh` for the states, then `mk.sh <stage> ...` and `jn.sh` (`shared/asset-converter/hd_rooms.py make` and `join`).
 - Looking at them without the game: `shared/model-validator/room_view.py`; `ovw.py`: one stage and raw models from high above.
 - In the game: `spots.py` (places on the floor), `play.sh <1|2> <stage:story> ...` (jump there), `pv.py`, `seq.py` (pictures with the console's below),
-  `dark.py` (parts of the picture which are black though the console shows something), `floors.py` (floors at another height than the original's).
+  `dark.py` (parts of the picture which are black though the console shows something), `floors.py` (floors at another height than the original's), `owners.py` (floors which belong to a model
+  the game may hide), `double.py` (surfaces in the same place, which would flicker), `film.sh` (films from their start).
