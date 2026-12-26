@@ -1,5 +1,25 @@
 # CHANGELOG
 
+## 2026-12-25, 23:00 - Water, walls and lights (Windows candidate 19, Steam Deck candidate 20, patch 0015, both model files new)
+From the owner's play test of Deck candidate 19: the opening, the dock and the helicopter film.
+- **The waves under water are back** (submarine, leaving the pod, the swim up). The original takes every row of the picture from up to four rows above or below, by a sine
+  which rolls on once a second. The recompiler had put a still version in its place, which moved by less than one pixel and darkened the picture. Now the
+  original's own movement at full resolution, and its colours: the console rounds dark water down by 13 of 255 steps, bright water not at all.
+- **The light at the surface** was a flat pale wedge because of the same darkening. It glows as on the console.
+- The submarine's hull is as dark as the original's (it was twice as light, hidden by the darkening); so are the crew's blue uniforms, which popped up in the fade.
+- **The garbled picture in the submarine's control room** was the big map screen, seen from inside as the camera flies through it. The original hides that behind a white
+  flash, which its trail adds up to full white within a quarter of the fade. Ours stayed half clear. Now it covers the screen, too.
+- **Snake disappeared in walls** (found beside the dock's lift). Twin Snakes has thicker pillars and walls in many places, and the game lets one lean on the
+  original's wall inside them: 2 to 30% of the walls of a room. Such walls now count as far away as the original's when it is decided what is in
+  front; where they are in the picture does not change. One spare byte for each corner in `rooms.mgshd`; older programs ignore it.
+- **The blue rag** beside Snake's diving gear, and a black corner beside his fins, were their shadows, drawn as solid pictures. Soft shadows now.
+- **The see-through helicopter:** the picture before was mixed in at half strength whenever the camera shook hard. Now only when the whole view becomes lighter or darker at once.
+- **Square edges in the helipad's searchlights:** the light did not fall on parts of the painted H and circle, and its rim was made of steps. Paint is cut along the slabs it lies
+  on and drawn with them; the rim is soft.
+- Checked beside the console's picture: the opening, the dock's lift from Snake's place, taking off the gear, the helicopter film, both searchlights.
+  Unit tests: 1,399 passed, 0 failed; mgsController 25 of 25. Not checked: the real Deck, leaning on walls in every room.
+- SHA-256: Windows runtime b6e17bc9..., AppImage 5f63d71f..., `characters.mgshd` f89e48ad..., `rooms.mgshd` eb538990... (214.9 MB). **Copy all three files.**
+
 ## 2026-12-25, late night - The last rooms: tower stairs, lift, jeep tunnel, helicopter roof (only `rooms.mgshd` is new)
 Asked for by the owner. 62 stages now have the new rooms. The program is the same: Windows candidate 18 and Steam Deck candidate 19 read the new file.
 - `rooms.mgshd`: 211.8 MB, SHA-256 2cd7f3fa..., still at most 13 MB of pictures at a time.

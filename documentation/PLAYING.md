@@ -52,6 +52,8 @@ Walls to bump into, guards and cameras are the original's, so here and there a c
 If the AppImage does not start, the Windows ZIP can be tried through Proton in the same way.
 
 ### Deck checklist
+- [ ] New in candidate 20 (**copy all three files**: AppImage, `characters.mgshd`, `rooms.mgshd`, and allow running as a program again): waves under water, the light at the surface, the
+  control room of the submarine, the shadow of the diving gear, the helicopter film, the helipad's searchlights. Lean on walls everywhere: is Snake always fully visible?
 - [ ] New on 2026-12-25, late night (**only `rooms.mgshd` is new**; AppImage and `characters.mgshd` stay): stairs of both towers, the lift, the jeep chase, the roof of the
   helicopter fight. Do Snake's feet stand on the steps, all the way up? Does something flicker on the roof?
 - [ ] New in candidate 19 (**the AppImage and the new file `rooms.mgshd`**; `characters.mgshd` stays): the rooms of The Twin Snakes. Is the speed still right? Does

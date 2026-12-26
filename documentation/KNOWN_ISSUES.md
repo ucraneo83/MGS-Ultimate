@@ -6,7 +6,8 @@
   (Intel UHD Graphics 27.20.100.8280). The launcher now asks for Direct3D 11.
 - **Fixed by us (patch 0004): the AppImage crashed at start** ("Failed loading SDL3 library"). The packager left out
   SDL3, which today's SDL2 loads while running. System libraries now come first and ours fill the gaps.
-- **HD rooms:** where Twin Snakes moved or changed something, what one sees and what one bumps into differ a little (crates, some rails). Still
+- **HD rooms:** where Twin Snakes moved or changed something, what one sees and what one bumps into differ a little (crates, some rails). Walls which stand out are drawn
+  behind Snake since Windows candidate 19 and Deck candidate 20, so he can seem to stand before a pillar he leans on. Still
   original: parts of the helicopter fight's roof (gratings, tanks, beams, duct, door wall), the lift's cage as it arrives in tower B, and two pieces of the
   film stage `d11c` which were not in the state it was made from. Lamps which pass by do not light the new rooms (lift shaft). Pictures which
   change on the original's walls (some screens, water inside the room model) stand still. With night-vision goggles the new rooms are a little darker.
@@ -80,6 +81,7 @@
   mouth follows the sound, not the letters; under loud music or noise it can open a little wrongly. Speakers were assigned from the script
   and checked against the voices (90% agreement by voice alone; the rest judged by the text), so a single line may have the wrong mouth.
   Eyes and brows do not move yet. Seen in the game: Meryl and Snake in the ending and under the jeep, Raven before his fight.
+- **Open:** some doorways of the new rooms are wider than the game's doors, so black slits show beside a closed door (seen in `s03a`, the film with Johnny).
 - **Flat layer in 4:3:** radar, life bar and item windows now stand further in from the edges. Not seen yet: pause menu, scope, camera,
   disc change, results, a video clip inside a film.
 - The 24 original models packed several to a file in `s11a`, `s11c` and `s14e` are rooms, not parts of the helicopter as noted here before: 18 floors

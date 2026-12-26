@@ -389,6 +389,68 @@ def split(V, UV, L, F, T, light, low, high):
     return np.array(V), np.array(UV), np.array(L), np.array(done), done_kinds
 
 
+def cut_paint(V, UV, L, F, T):
+    """Paint and snow in pieces, one for each triangle they lie on. The game draws by depth, whole triangles at a time: a long bar of paint
+    over several slabs would be drawn after the last of them, and a searchlight on the first would not fall on it."""
+    lying = np.array([bool(t[2]) for t in T])
+    solid = np.flatnonzero([not t[1] for t in T])
+    if not lying.any() or not len(solid):
+        return V, UV, L, F, T
+    unit = lambda n: n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9)
+    S = V[F[solid]]
+    way, low, high = unit(np.cross(S[:, 1] - S[:, 0], S[:, 2] - S[:, 0])), S.min(1) - 45, S.max(1) + 45
+    V, UV, L = list(V), list(UV), list(L)
+    out, kinds = [], []
+    for f, t, l in zip(F, T, lying):
+        P = np.array([V[i] for i in f])
+        if not l:
+            out.append(tuple(f)); kinds.append(t)
+            continue
+        n = np.cross(P[1] - P[0], P[2] - P[0])
+        area = np.linalg.norm(n) / 2
+        n = unit(n)
+        under = np.flatnonzero((P.min(0) < high).all(1) & (P.max(0) > low).all(1) & (way @ n > .97) & (np.abs(((P.mean(0) - S[:, 0]) * way).sum(1)) < 45))
+        if len(under) < 2:
+            out.append(tuple(f)); kinds.append(t)
+            continue
+        x = unit(P[1] - P[0]); y = np.cross(n, x)
+        flat = lambda p: np.column_stack([(p - P[0]) @ x, (p - P[0]) @ y])
+        base = np.linalg.inv(np.column_stack([flat(P), np.ones(3)]).T)  # place in the plane to shares of the corners
+        pieces, covered = [], 0
+        for u in under:
+            poly, clip = flat(P), flat(S[u])
+            for k in range(3):
+                a, d = clip[k], clip[(k + 1) % 3] - clip[k]
+                side = (poly - a) @ np.array([-d[1], d[0]])
+                new = []
+                for i in range(len(poly)):
+                    j = (i + 1) % len(poly)
+                    if side[i] >= 0:
+                        new.append(poly[i])
+                    if side[i] * side[j] < 0:
+                        new.append(poly[i] + (poly[j] - poly[i]) * side[i] / (side[i] - side[j]))
+                poly = np.array(new)
+                if len(poly) < 3:
+                    break
+            if len(poly) >= 3:
+                size = abs(sum(np.cross(poly[i] - poly[0], poly[i + 1] - poly[0]) for i in range(1, len(poly) - 1))) / 2
+                if size > 400:
+                    pieces.append(poly)
+                covered += size
+        if len(pieces) < 2 or not .97 < covered / area < 1.03:  # not all of it lies on something, or slabs overlap
+            out.append(tuple(f)); kinds.append(t)
+            continue
+        for poly in pieces:
+            share = np.column_stack([poly, np.ones(len(poly))]) @ base.T
+            first = len(V)
+            for w in share:
+                V.append(w @ P); UV.append(w @ np.array([UV[i] for i in f])); L.append(w @ np.array([L[i] for i in f]))
+            for i in range(1, len(poly) - 1):
+                out.append((first, first + i, first + i + 1)); kinds.append(t)
+    print(f'  paint: {lying.sum()} triangles in {sum(bool(t[2]) for t in kinds)} pieces', flush=True)
+    return np.array(V), np.array(UV), np.array(L), np.array(out), kinds
+
+
 def resting(tri, on, reach):
     """Which triangles lie on others, no further above or below them than this."""
     unit = lambda t: (lambda n: n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9))(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]))
@@ -521,6 +583,73 @@ def beside(model, tri, boxes, cell=250.):
         for low, high in boxes:
             floor |= ((t.mean(1) > low) & (t.mean(1) < high)).all(1)
         g['triangles'] = [f for f, a, b in zip(g['triangles'], share, floor) if a > .7 and not b]
+
+
+def standing_out(V, F, tri):
+    """For each corner how far it stands out before a wall of the original, as one byte: direction of the wall (3 bits, steps of 45 degrees
+    from +x to +z) and depth in 32 units (5 bits). One can walk there, so whoever leans on the original's wall stands inside the new one.
+    The program sorts these corners as if they lay on the wall; where they are in the picture does not change."""
+    out = np.zeros(len(V), np.uint8)
+    unit = lambda n: n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+    n = np.cross(V[F][:, 1] - V[F][:, 0], V[F][:, 2] - V[F][:, 0])
+    N = np.zeros_like(V)
+    for k in range(3):
+        np.add.at(N, F[:, k], n)
+    N = unit(N)
+    which, w, _ = points(tri, 120.)
+    at, way = np.einsum('ij,ijk->ik', w, tri[which]), -unit(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]))[which]
+    cell = lambda p: (np.floor(p / 400).astype(np.int64) + 1000) @ np.array([1, 4096, 4096 ** 2])
+    lowest = {}  # the original's floors, by place
+    for x, z, y in at[way[:, 1] > .9][:, [0, 2, 1]]:
+        key = int(x // 400), int(z // 400)
+        lowest[key] = min(lowest.get(key, 1e9), y)
+    before = at + way * 350
+    free = np.array([lowest.get((int(x // 400), int(z // 400)), 1e9) < y + 100 for x, y, z in np.column_stack([before[:, 0], at[:, 1], before[:, 2]])], bool)
+    flat = np.abs(way[:, 1]) < .3
+    # Only walls which go up from the floor to well above a man: not the sides of a fork-lift or a crate.
+    column = np.column_stack([np.floor(at[:, [0, 2]] / 400), np.round(np.degrees(np.arctan2(way[:, 2], way[:, 0])) / 45) % 8]).astype(int)
+    _, column = np.unique(column, axis=0, return_inverse=True)
+    column = column.ravel()
+    low, high = np.full(column.max() + 1, 1e9), np.full(column.max() + 1, -1e9)
+    np.minimum.at(low, column[flat], at[flat, 1])
+    np.maximum.at(high, column[flat], at[flat, 1])
+    free &= (high - low)[column] > 2300
+    groups = {}
+    for name, use in (('wall', flat), ('flat', ~flat), ('free', flat & free)):
+        order = np.argsort(cell(at[use]), kind='stable')
+        a, b = at[use][order], way[use][order]
+        keys, first = np.unique(cell(a), return_index=True)
+        groups[name] = a, b, free[use][order], dict(zip(keys.tolist(), zip(first.tolist(), np.append(first[1:], len(a)).tolist())))
+    offsets = np.array(np.meshgrid(*[range(-3, 4), (0,), range(-3, 4)])).reshape(3, -1).T
+    near = np.array(np.meshgrid(*[(-1, 0, 1)] * 3)).reshape(3, -1).T
+    def around(kind, p, steps):
+        a, b, c, index = groups[kind]
+        base = np.floor(p / 400).astype(np.int64) + 1000
+        found = [index[k] for k in ((base + steps) @ np.array([1, 4096, 4096 ** 2])).tolist() if k in index]
+        pick = np.concatenate([np.arange(*f) for f in found]) if found else np.zeros(0, int)
+        return a[pick], b[pick], c[pick]
+    done = {}
+    for i in range(len(V)):
+        lies = abs(N[i, 1]) > .7
+        key = (*np.round(V[i]).astype(int), *np.round(N[i]).astype(int))
+        if key not in done:
+            done[key] = 0
+            a, b, c = around('free', V[i], offsets)
+            if not len(a):
+                continue
+            d = ((V[i] - a) * b).sum(1)
+            aside = np.linalg.norm(V[i] - a - d[:, None] * b, axis=1)
+            good = c & (d > 60) & (d < 950) & (aside < 170)
+            if good.any():
+                there, facing, _ = around('flat' if lies else 'wall', V[i], near)
+                if len(there) and ((((there - V[i]) ** 2).sum(1) < 100 ** 2) & (facing @ N[i] > .5)).any():
+                    continue  # the original has the same surface
+                k = np.flatnonzero(good)[d[good].argmin()]
+                turn = int(round(np.arctan2(b[k][2], b[k][0]) / (np.pi / 4))) % 8
+                done[key] = turn << 5 | int(np.clip(round((d[k] - 40 - .08 * d[k]) / 32), 0, 31))
+                done[key] = done[key] if done[key] & 31 else 0
+        out[i] = done[key]
+    return out
 
 
 def build(stage, scripts, cache, discs, state):
@@ -690,6 +819,7 @@ def dress(stage, how, old, discs):
 
     first = len(F)
     V, UV, L, F, T = split(V, UV, lamp(V, N), F, T, lamp, low + 3500, high - 3500)
+    V, UV, L, F, T = cut_paint(V, UV, L, F, T)
     if 'deep' in how:
         L = np.where((V[:, 1] < how['deep'][0])[:, None], L * how['deep'][1], L)
     which = np.array([kinds.index(x) for x in T])
@@ -805,6 +935,7 @@ def dress(stage, how, old, discs):
             also[n][-2 * len(keep):] = False
     if keep:
         whose[-2 * len(keep):] = np.repeat(old.owner[keep], 2)
+    out_by = standing_out(V, F, both(old.quads))
     names = [hashlib.sha1(repr(a.shape).encode() + a.tobytes()).digest() for a in pictures]
     chunks = []
     for n in replaced:
@@ -822,6 +953,7 @@ def dress(stage, how, old, discs):
         light_ = np.round(L[used] / 2).astype(np.uint8)  # stored at half
         for i, c in enumerate(light_):
             chunk[head + i * 28 + 16:head + i * 28 + 19] = c.tobytes()
+            chunk[head + i * 28 + 19] = out_by[used[i]]
         at = head + len(used) * 28 + len(mine) * 16
         for i, p in enumerate(pics):
             if getattr(p, 'lying', False):
@@ -829,7 +961,7 @@ def dress(stage, how, old, discs):
                 struct.pack_into('<I', chunk, at + i * 16 + 12, flags | FLAT)
         chunks.append((old.assets[n], bytes(chunk[:at + 16 * len(pics)]), at, [names[i] for i in kinds_]))
     print(f'{stage:6} {len(V)} corners, {len(F)} triangles (from {first}), {len(pictures)} pictures, {sum(a.nbytes for a in pictures) / 1e6:.1f} MB; '
-          f'original {len(q)} faces, {len(keep)} of them stay; light {(L / 2).mean(0).round().tolist()} of 128', flush=True)
+          f'original {len(q)} faces, {len(keep)} of them stay; light {(L / 2).mean(0).round().tolist()} of 128; {(out_by > 0).mean():.2f} stand out', flush=True)
     return chunks, {n: np.asarray(p) for n, p in zip(names, pictures)}
 
 

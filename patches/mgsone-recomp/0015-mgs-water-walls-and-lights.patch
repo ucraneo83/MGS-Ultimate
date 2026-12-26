@@ -1,0 +1,433 @@
+diff --git a/engine/ps1Runtime/include/runtime/games/mgs_screen_effects.h b/engine/ps1Runtime/include/runtime/games/mgs_screen_effects.h
+index 261c1d2..6ace61e 100644
+--- a/engine/ps1Runtime/include/runtime/games/mgs_screen_effects.h
++++ b/engine/ps1Runtime/include/runtime/games/mgs_screen_effects.h
+@@ -28,6 +28,8 @@ void captureWaterEffects(std::span<const uint8_t> ram);
+ void bindWaterEffect(gpu::replay::DrawPacket &packet, uint32_t commandAddress);
+ // Snapshot read-only actor ownership at each ordering-table submission. No
+ // pointers into RAM survive the producer queue or savestate restoration.
++// How white a film with a trail is at this point of a white fade (0 to 1).
++float whiteWithTrail(float fade);
+ void captureScreenEffects(std::span<const uint8_t> ram);
+ void bindScreenEffect(gpu::replay::DrawPacket &packet, uint32_t commandAddress);
+ 
+diff --git a/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl b/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
+index 720d0c6..ec01642 100644
+--- a/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
++++ b/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
+@@ -176,22 +176,24 @@ vec3 mgs_without_light(vec3 seen, out float known) {
+   return max((seen - 0.75 * light - 0.25 * (vec3(1) - e)) / (0.75 + 0.25 * e), vec3(0));
+ }
+ // Films mix in the picture before this one. Where things only move, that is a
+-// second outline and is left out. Where the whole view changes at once, at a cut
+-// or when an explosion bleaches every colour for one frame, the mixing is what
+-// makes it soft: without it the bare flash hits the eye.
++// second outline and is left out. Where the whole view becomes lighter or darker
++// at once, at a cut or when an explosion bleaches every colour for one frame, the
++// mixing is what makes it soft: without it the bare flash hits the eye. The light
++// of the whole view decides, not the change at each place: a camera which shakes
++// changes every place, and would show the helicopter through itself.
+ vec3 mgs_dissolve(vec3 current, vec2 p, float scale, float x, float top, float bottom, float amount) {
+   // A white fade is soft by itself; the picture before is mostly burnt out then.
+   if (u_draw.mgs_view_rows[1].y > 0.0) return current;
+-  float px = 320.0 - x, change = 0.0, light = 0.0, known = 0.0, sure;
++  float px = 320.0 - x, now = 0.0, then = 0.0, known = 0.0, sure;
+   for (int i = 0; i < 24; ++i) {
+     vec2 at = vec2(14.0 + 53.0 * float(i % 6), mix(top, bottom, (float(i / 6) + 0.5 + 0.2 * float(i % 3 - 1)) / 4.0));
+     vec3 here = mgs_screen_sample(at + vec2(x, 0.0), scale, x, top, bottom);
+     vec3 before = mgs_without_light(mgs_screen_sample(at + vec2(px, 0.0), scale, px, top, bottom), sure);
+     known += sure / 24.0;
+-    change += mgs_luminance(abs(here - before));
+-    light += max(mgs_luminance(here), mgs_luminance(before));
++    now += mgs_luminance(here);
++    then += mgs_luminance(before);
+   }
+-  float whole = smoothstep(0.40, 0.70, change / max(light, 0.35)) * smoothstep(0.75, 0.95, known);
++  float whole = smoothstep(0.35, 0.60, abs(now - then) / max(max(now, then), 0.6)) * smoothstep(0.75, 0.95, known);
+   if (whole <= 0.0) return current;
+   vec3 last = mgs_without_light(mgs_screen_sample(p + vec2(px - x, 0.0), scale, px, top, bottom), sure);
+   return mix(current, last, amount * whole);
+@@ -356,7 +358,6 @@ vec3 mgs_water_color(vec2 p, float scale, out vec2 refracted) {
+   float time = u_draw.mgs_projection.x / 30.0;
+   vec2 local = vec2((p.x-x)/320.0,p.y/224.0);
+   vec2 q = local*vec2(1.7777778,1.0);
+-  vec2 drift = vec2(time*0.065,-time*0.047);
+   if (u_draw.mgs_view_rows[4].x != 0.0) {
+     // Hot air rises; no blue grade, water caustics or large underwater swells.
+     // A smooth 2D flow field replaces the shared wt_view strip mechanism.
+@@ -367,43 +368,19 @@ vec3 mgs_water_color(vec2 p, float scale, out vec2 refracted) {
+                          (detail-0.5)*0.9) * envelope;
+     return mgs_screen_sample(refracted, scale, x, 6.0, 218.0);
+   }
+-  vec2 eddies = vec2(mgs_flow_noise(q*3.1+drift),mgs_flow_noise(q*3.7-drift+7.2));
+-  vec2 warped = q+(eddies-0.5)*0.19;
+-  float a = dot(warped,vec2(8.0,5.5))+time*1.20;
+-  float b = dot(warped,vec2(-5.2,10.0))-time*0.83;
+-  float c = dot(warped,vec2(16.0,-8.2))+time*0.49;
+-  float edge = smoothstep(6.0,18.0,p.y)*(1.0-smoothstep(206.0,218.0,p.y));
+-  // Only the ripples calm down towards the sides. The colour of the water has
+-  // to reach the border, or a lighter stripe is left there.
+-  float grade = edge;
+-  edge *= smoothstep(0.0,9.0,p.x-x)*(1.0-smoothstep(311.0,320.0,p.x-x));
+-  // At most 0.70 native pixel of displacement (~7 UHD pixels), with a
+-  // slow two-dimensional flow. Preserve silhouettes instead of bending them.
+-  vec2 current = vec2(0.27*cos(a)-0.18*sin(b)+0.065*cos(c),
+-                      0.38*sin(a)+0.22*cos(b)+0.075*sin(c));
+-  refracted = p+current*edge;
+-  // Dispersion grows in stronger currents, instead of coloring every edge
+-  // equally. Each channel still samples the actual high-resolution scene.
+-  vec2 dispersion = current*edge*0.10;
+-  vec3 color = mgs_screen_sample(refracted,scale,x,6.0,218.0);
+-  color.r = mgs_screen_sample(refracted+dispersion,scale,x,6.0,218.0).r;
+-  color.b = mgs_screen_sample(refracted-dispersion,scale,x,6.0,218.0).b;
+-  // Deep-water absorption and shadow contrast, with no additive veil or
+-  // screen-space caustics lifting the authored blacks. The original intro
+-  // has a very dark seabed; retain continuous RGB8 gradients in those shadows.
+-  color=pow(max(color,vec3(0)),vec3(mix(1.0,1.22,grade)));
+-  color *= mix(vec3(1),vec3(0.80,0.82,0.88),grade);
+-  // Beer-Lambert extinction in camera-space scene units. The underwater
+-  // medium is dark blue: distant detail fades without a milky global veil.
+-  // HUD/unpositioned pixels have no physical depth and remain unaffected.
+-  float depth=mgs_screen_depth(refracted,scale);
+-  if(depth>0.0) {
+-    float distance=max(0.0,depth-2500.0);
+-    vec3 transmission=exp(-distance*vec3(0.000060,0.000045,0.000033));
+-    vec3 fogged=color*transmission+vec3(0.004,0.012,0.020)*(vec3(1)-transmission);
+-    color=mix(color,fogged,grade);
+-  }
+-  return clamp(color,vec3(0),vec3(1));
++  // wt_view.c: every second row of the picture comes from up to four rows further
++  // up or down, by a sine of 32 steps which goes on by one step each game frame.
++  // The same here for every row of the large picture. The colour of the strips
++  // (r 100, g 128, b 120 of 128 if nothing else is asked for) is laid on by the caller.
++  float turn = (u_draw.mgs_projection.x + (p.y - 6.0) * 0.5) * (6.2831853 / 32.0);
++  // At the upper and lower border there is nothing beyond to take rows from.
++  float edge = smoothstep(6.0, 14.0, p.y) * (1.0 - smoothstep(210.0, 218.0, p.y));
++  refracted = p + vec2(0.0, 4.0 * sin(turn) * edge);
++  vec3 color = mgs_screen_sample(refracted, scale, x, 6.0, 218.0);
++  // The console kept 32 steps of each colour and rounded down each time the strips
++  // and the trail were laid on: dark water lost 13 of 255, bright water nothing
++  // (measured in the films of the submarine and of the swim).
++  return color - 0.055 * color / (color + 0.05) * (1.0 - color);
+ }
+ 
+ bool mgs_screen_texel(vec2 uv, vec3 shade, out uvec3 color, out bool stp,
+diff --git a/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl b/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl
+index f318a99..29394e5 100644
+--- a/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl
++++ b/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl
+@@ -193,6 +193,20 @@ bool mgs_surface_texel(vec2 uv, vec3 shade, out uvec3 color,
+ #ifdef MGS_ORIGINAL_TEXTURE_AVAILABLE
+   // Codec portraits are composed into the full-interface CRT pass.
+   if(kind==42) return false;
++  if(kind==39) {
++    // The rim of a searchlight's spot is a row of texels, a metre wide each on
++    // the ground: little stairs in a large picture. Blended over about two.
++    vec4 rim=vec4(0),artwork;float held=0.0;bool mask,known=true;
++    for(int i=0;i<4;++i) {
++      vec2 off=vec2((i&1)==0 ? -0.6 : 0.6,(i&2)==0 ? -0.6 : 0.6);
++      known=known && mgs_original_filtered(clamp(uv+off-0.5,u_draw.uv_domain.xy,u_draw.uv_domain.zw),artwork,mask);
++      rim+=artwork*0.25;if(mask) held+=0.25;
++    }
++    if(known) {
++      color=uvec3(round(clamp(rim.rgb*mgs_lighting(shade)/128.0,vec3(0),vec3(255))));
++      stp=held>0.0;visible=rim.a>0.004;return true;
++    }
++  }
+   if(kind==25) {
+     vec4 artwork;
+     if(mgs_original_filtered(mgs_surface_uv(uv),artwork,stp)) {
+diff --git a/engine/ps1Runtime/src/games/mgs_hd_model.cpp b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
+index 441fdc0..b058fbf 100644
+--- a/engine/ps1Runtime/src/games/mgs_hd_model.cpp
++++ b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
+@@ -51,6 +51,7 @@ struct Model {
+   std::vector<std::vector<std::array<uint32_t, 3>>> triangles; // per texture
+   std::vector<std::array<uint32_t, 4>> textures; // byte, levels, width, height
+   std::vector<uint8_t> single, lying; // per texture
++  std::map<std::array<uint32_t, 3>, std::vector<std::array<uint32_t, 3>>> rests; // a room: what paint lies on
+   bool light = false; // a moving pattern of light, laid over the hull of another model
+   std::vector<uint8_t> glass; // per texture: 1 glass, 2 hair
+   bool first = false, oneSided = false, room = false;
+@@ -149,6 +150,84 @@ std::vector<uint8_t> halve(const std::vector<uint8_t> &from, uint32_t w,
+     }
+   return out;
+ }
++// Paint and snow of a room, and the surfaces they lie on: the same plane, and
++// one covers a part of the other. Both are drawn together, so that what comes after them, a
++// searchlight's spot on the ground, falls on both.
++void findRests(Model &model) {
++  struct Flat {
++    std::array<float, 3> low, high, normal, at;
++    std::array<std::array<float, 3>, 3> corner;
++    const std::array<uint32_t, 3> *triangle;
++  };
++  const auto flat = [&](const std::array<uint32_t, 3> &t) {
++    Flat out{};
++    std::array<std::array<float, 3>, 3> p;
++    for (unsigned k = 0; k < 3; ++k) {
++      const auto &v = model.vertices[t[k]];
++      const float unit = v.steps < 0 ? -float(v.steps) : 1.f / (v.steps ? v.steps : 16);
++      for (unsigned a = 0; a < 3; ++a)
++        p[k][a] = v.position[a] * unit;
++    }
++    float u[3], w[3], length = 0;
++    for (unsigned a = 0; a < 3; ++a) {
++      out.low[a] = std::min({p[0][a], p[1][a], p[2][a]});
++      out.high[a] = std::max({p[0][a], p[1][a], p[2][a]});
++      out.at[a] = (p[0][a] + p[1][a] + p[2][a]) / 3;
++      u[a] = p[1][a] - p[0][a], w[a] = p[2][a] - p[0][a];
++    }
++    for (unsigned a = 0; a < 3; ++a)
++      out.normal[a] = u[(a + 1) % 3] * w[(a + 2) % 3] - u[(a + 2) % 3] * w[(a + 1) % 3], length += out.normal[a] * out.normal[a];
++    for (float &n : out.normal)
++      n /= std::max(std::sqrt(length), 1e-6f);
++    out.corner = p;
++    out.triangle = &t;
++    return out;
++  };
++  // Seen from straight above, one covers a part of the other: no edge of either
++  // has the two on different sides, a few units aside.
++  const auto covers = [](const Flat &a, const Flat &b) {
++    const auto &n = a.normal;
++    const unsigned drop = std::abs(n[0]) > std::abs(n[1]) ? (std::abs(n[0]) > std::abs(n[2]) ? 0 : 2)
++                                                          : (std::abs(n[1]) > std::abs(n[2]) ? 1 : 2);
++    const unsigned x = (drop + 1) % 3, y = (drop + 2) % 3;
++    for (const auto *one : {&a, &b})
++      for (unsigned k = 0; k < 3; ++k) {
++        const auto &p = one->corner[k], &q = one->corner[(k + 1) % 3];
++        const float ex = p[y] - q[y], ey = q[x] - p[x], size = std::max(std::hypot(ex, ey), 1e-3f);
++        float lowA = 1e9f, highA = -1e9f, lowB = 1e9f, highB = -1e9f;
++        for (unsigned i = 0; i < 3; ++i) {
++          const float u = (a.corner[i][x] * ex + a.corner[i][y] * ey) / size,
++                      v = (b.corner[i][x] * ex + b.corner[i][y] * ey) / size;
++          lowA = std::min(lowA, u), highA = std::max(highA, u);
++          lowB = std::min(lowB, v), highB = std::max(highB, v);
++        }
++        if (highA < lowB + 4 || highB < lowA + 4)
++          return false;
++      }
++    return true;
++  };
++  std::vector<Flat> solid;
++  for (size_t t = 0; t < model.triangles.size(); ++t)
++    if (!model.lying[t] && !model.glass[t])
++      for (const auto &triangle : model.triangles[t])
++        solid.push_back(flat(triangle));
++  for (size_t t = 0; t < model.triangles.size(); ++t)
++    for (size_t i = 0; model.lying[t] && i < model.triangles[t].size(); ++i) {
++      const Flat own = flat(model.triangles[t][i]);
++      auto &rests = model.rests[model.triangles[t][i]];
++      for (const auto &s : solid) {
++        float facing = 0, above = 0;
++        bool touch = true;
++        for (unsigned a = 0; a < 3; ++a) {
++          facing += own.normal[a] * s.normal[a];
++          above += (own.at[a] - s.at[a]) * s.normal[a];
++          touch = touch && own.low[a] < s.high[a] + 45 && s.low[a] < own.high[a] + 45;
++        }
++        if (touch && facing > .97f && std::abs(above) < 45 && covers(own, s))
++          rests.push_back(*s.triangle);
++      }
++    }
++}
+ bool parseBody(const std::vector<uint8_t> &file, uint32_t assetCount,
+                std::vector<uint8_t> &pixels, Stored &stored, Model &next,
+                std::ifstream *shared = nullptr) {
+@@ -227,6 +306,8 @@ bool parseBody(const std::vector<uint8_t> &file, uint32_t assetCount,
+     }
+     same->second = next.textures.back();
+   }
++  if (next.room)
++    findRests(next);
+   if (next.assets.empty())
+     next.assets = {head.asset};
+   return next.room || (head.parts <= 64 && head.textures <= 64);
+@@ -638,6 +719,29 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+     if (projection) // it lies exactly on the hull: a hair nearer along the line of sight
+       for (float &value : eye)
+         value *= 1.f - 1.f / 1500.f;
++    if (model.room && uint8_t(v.normal[3]) & 31) {
++      // This corner stands out before a wall of the original, where one can walk.
++      // Whoever leans on that wall would stand inside the new one. So it goes back
++      // along the line of sight until it reaches the wall: the picture stays the
++      // same, and all else is before or behind it as on the console.
++      const uint8_t code = uint8_t(v.normal[3]);
++      const float turn = float(code >> 5) * 0.78539816f, depth = float(code & 31) * 32.f;
++      const float way[3] = {std::cos(turn), 0, std::sin(turn)};
++      const auto &e = parts[v.part[0]].eye;
++      float wall[3], up[3], along[3];
++      for (unsigned row = 0; row < 3; ++row) {
++        wall[row] = eye[row] - depth * (e[row][0] * way[0] + e[row][2] * way[2]);
++        up[row] = e[row][1];
++        along[row] = e[row][2] * way[0] - e[row][0] * way[2];
++      }
++      const float across[3] = {up[1] * along[2] - up[2] * along[1], up[2] * along[0] - up[0] * along[2],
++                               up[0] * along[1] - up[1] * along[0]};
++      const float there = across[0] * wall[0] + across[1] * wall[1] + across[2] * wall[2],
++                  here = across[0] * eye[0] + across[1] * eye[1] + across[2] * eye[2];
++      if (here != 0 && there / here > 1)
++        for (float &value : eye)
++          value *= std::min(there / here, 4.f);
++    }
+     if (model.room) { // the light of this corner, stored at half its strength
+       posed[i] = {eye[0], eye[1], eye[2], v.uv[0], v.uv[1], uint8_t(v.normal[0]) * 2.f,
+                   uint8_t(v.normal[1]) * 2.f, uint8_t(v.normal[2]) * 2.f};
+@@ -724,8 +828,9 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+   if (model.room) {
+     // The slots of the game's table are 256 units deep, and a face goes by the
+     // middle of its depth. Far away several share one batch, at the far end.
+-    // Paint and snow go by their nearest corner, after what they lie on.
+-    const auto place = [&](const std::array<uint32_t, 3> &t, bool lying) {
++    // Paint and snow go with the nearest surface they lie on, after it; without
++    // one, by their own nearest corner.
++    const auto placeOf = [&](const std::array<uint32_t, 3> &t, bool lying) {
+       const auto &a = posed[t[0]], &b = posed[t[1]], &c = posed[t[2]];
+       const unsigned part = model.vertices[t[0]].part[0];
+       float depth = lying ? std::min({a[2], b[2], c[2]}) - 768
+@@ -736,6 +841,15 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+         slot = std::min(254u, slot | (slot > 64 ? 7u : slot > 32 ? 3u : 1u));
+       return uint8_t(slot);
+     };
++    const auto place = [&](const std::array<uint32_t, 3> &t, bool lying) {
++      const auto rests = lying ? model.rests.find(t) : model.rests.end();
++      if (rests == model.rests.end() || rests->second.empty())
++        return placeOf(t, lying);
++      uint8_t slot = 254;
++      for (const auto &below : rests->second)
++        slot = std::min(slot, placeOf(below, false));
++      return slot;
++    };
+     for (size_t t = 0; t < model.textures.size(); ++t) {
+       std::array<std::shared_ptr<gpu::replay::HdMeshBatch>, 255> batches;
+       const bool lying = model.lying[t] != 0;
+diff --git a/engine/ps1Runtime/src/games/mgs_screen_effects.cpp b/engine/ps1Runtime/src/games/mgs_screen_effects.cpp
+index 6d73c5d..e89387f 100644
+--- a/engine/ps1Runtime/src/games/mgs_screen_effects.cpp
++++ b/engine/ps1Runtime/src/games/mgs_screen_effects.cpp
+@@ -27,6 +27,12 @@ struct EffectRange {
+ std::vector<EffectRange> effectRanges;
+ } // namespace
+ 
++// On the console the trail keeps the white of a fade from picture to picture, so that it adds up: all is white at a
++// quarter of the fade already, and until the last quarter. The film of the submarine flies through a screen meanwhile.
++float whiteWithTrail(float fade) {
++  return std::pow(std::clamp(fade * 4.f, 0.f, 1.f), 1.7f);
++}
++
+ void captureScreenEffects(std::span<const uint8_t> ram) {
+   observeStage(ram);
+   captureSurfaceEffects(ram);
+@@ -598,6 +604,15 @@ void prepareActorEffects(r::VulkanReplayBakedBatch &batch) {
+           u.mgsViewRows[2][c] += light[c] * (quarter ? 0.25f : 1.f);
+     }
+   };
++  // A film which draws its trail (blurpure.c), as we leave it out there.
++  const auto trailInFilm = [&](uint32_t x) {
++    return std::any_of(groups.begin(), groups.end(), [&](const auto &entry) {
++      const auto &[key, g] = entry;
++      return std::get<3>(key) == x && Kind(uint32_t(std::get<2>(key))) == Kind::TemporalBlur && g.valid &&
++             std::get<r::VulkanReplayBakedDraw>(batch.commands[g.commands.front()].payload)
++                     .segments[0].uniforms.mgsViewRows[0][1] != 0.f;
++    });
++  };
+   std::set<size_t> removed;
+   std::map<size_t, r::VulkanReplayBakedCommand> inserted;
+   for (const auto &[key, g] : groups) {
+@@ -660,6 +675,8 @@ void prepareActorEffects(r::VulkanReplayBakedBatch &batch) {
+     u.mgsSurfaceEffect = {};
+     if (kind == Kind::TemporalBlur || kind == Kind::ZoomBlur)
+       lightAfter(g.commands.front(), s.scissor.x, u);
++    if (kind == Kind::FadeWhite && trailInFilm(s.scissor.x))
++      u.mgsViewRows[0][0] = whiteWithTrail(u.mgsViewRows[0][0]);
+     d.uniforms = u;
+     for (auto p : std::array<std::array<float, 2>, 6>{{{0, top},
+                                                        {320, top},
+diff --git a/engine/ps1Test/runtime/test_mgs_hd_model.cpp b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
+index aa754e1..0438698 100644
+--- a/engine/ps1Test/runtime/test_mgs_hd_model.cpp
++++ b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
+@@ -505,7 +505,7 @@ uint64_t stageName(const char *name) {
+ // One picture of 2x1 for all stages. Each stage has a room for one original;
+ // its light, 40 and 50 of 255 at half strength, lies in place of the normals.
+ Bytes roomFile(std::vector<std::pair<const char *, uint32_t>> stages, uint32_t picture = 0,
+-               uint32_t space = 32) {
++               uint32_t space = 32, uint8_t standsOut = 0) {
+   std::vector<Bytes> bodies;
+   uint8_t light = 20;
+   for (const auto &[name, asset] : stages) {
+@@ -516,7 +516,7 @@ Bytes roomFile(std::vector<std::pair<const char *, uint32_t>> stages, uint32_t p
+     std::memcpy(room.data() + room.size() - 8, &picture, 4);
+     std::memcpy(room.data() + room.size() - 4, &flags, 4);
+     for (unsigned v = 0; v < 3; ++v)
+-      room[32 + 24 + v * 28 + 16] = light;
++      room[32 + 24 + v * 28 + 16] = light, room[32 + 24 + v * 28 + 19] = standsOut;
+     light += 5;
+     Bytes set;
+     for (char c : std::string("MGSHD006"))
+@@ -634,6 +634,46 @@ TEST(MgsHdModel, RoomsComeAndGoWithTheirStage) {
+   EXPECT_TRUE(mgs::hasHdModel(0)) << "the people stay";
+ }
+ 
++// A new wall may stand out before the original's, where one can lean on it: then
++// it is as far away as the original's, in the same place of the picture.
++TEST(MgsHdModel, ARoomsCornerBeforeAnOldWallIsAsFarAsTheWall) {
++  auto cache = realCache();
++  if (cache.bytes().empty())
++    GTEST_SKIP() << "needs the local asset cache";
++  const auto corners = [&](uint8_t standsOut) {
++    loadWithRooms(roomFile({{"s00a", 3}}, 0, 32, standsOut), cache);
++    mgs::enterHdStage(stageName("title"), true);
++    mgs::enterHdStage(stageName("s00a"), true);
++    std::vector<std::array<float, 8>> out;
++    for (const float side : {1.f, -1.f}) {
++      mgs::SceneSnapshot scene;
++      scene.view = {side, 0, 0, 0, 0, 1, 0, 0, 0, 0, side, 0, 30, 40, 1000, 1};
++      mgs::SceneInstance instance;
++      instance.asset = 3;
++      instance.models.resize(2);
++      for (auto &m : instance.models)
++        m.presentationWorld = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
++      for (const auto &draw : mgs::poseHdModel(scene, instance))
++        for (const auto &v : draw.batch->vertices)
++          out.push_back({side, v[0], v[1], v[2]});
++    }
++    return out;
++  };
++  const auto plain = corners(0), before = corners(6 << 5 | 10), behind = corners(2 << 5 | 10);
++  ASSERT_GE(plain.size(), 3u);
++  ASSERT_EQ(before.size(), plain.size());
++  ASSERT_EQ(behind.size(), plain.size());
++  for (size_t i = 0; i < plain.size(); ++i) {
++    const bool turned = plain[i][0] < 0;
++    // Out to -z, 320 units: back by as much if one looks along +z.
++    const auto &moved = turned ? behind[i] : before[i], &same = turned ? before[i] : behind[i];
++    EXPECT_NEAR(moved[3], plain[i][3] + 320, .1);
++    EXPECT_NEAR(moved[1] / moved[3], plain[i][1] / plain[i][3], 1e-5);
++    EXPECT_NEAR(moved[2] / moved[3], plain[i][2] / plain[i][3], 1e-5);
++    EXPECT_EQ(same, plain[i]) << "seen from behind the wall it stays";
++  }
++}
++
+ TEST(MgsHdModel, DamagedRoomsLeaveTheOriginals) {
+   auto cache = realCache();
+   if (cache.bytes().empty())
+diff --git a/engine/ps1Test/runtime/test_mgs_screen_effects.cpp b/engine/ps1Test/runtime/test_mgs_screen_effects.cpp
+index 575abfd..77bc3d7 100644
+--- a/engine/ps1Test/runtime/test_mgs_screen_effects.cpp
++++ b/engine/ps1Test/runtime/test_mgs_screen_effects.cpp
+@@ -571,6 +571,14 @@ TEST(MgsScreenEffectsTest, HistoryKnowsTheVeilLaidOverItAfterwards) {
+   }
+ }
+ 
++TEST(MgsScreenEffectsTest, AWhiteFadeCoversAFilmWithATrailAtAQuarter) {
++  EXPECT_EQ(whiteWithTrail(0.f), 0.f);
++  EXPECT_NEAR(whiteWithTrail(35 / 255.f), 96 / 255.f, .05f); // measured in the film of the submarine
++  EXPECT_NEAR(whiteWithTrail(49 / 255.f), 165 / 255.f, .05f);
++  EXPECT_EQ(whiteWithTrail(.25f), 1.f);
++  EXPECT_EQ(whiteWithTrail(1.f), 1.f);
++}
++
+ TEST(MgsScreenEffectsTest, FadeUsesRenderedTileEnvelopeAndRejectsWrongBlend) {
+   ScreenActorFixture f;
+   f.install(3, "fadeio.c");

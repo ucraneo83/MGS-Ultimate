@@ -467,6 +467,7 @@ PALE, ARM = (0x86B350, 0xA12C81, 0x3DCBB7), np.array([202., 158, 131])
 RED = np.array([90., 41, 24])
 RED_HAIR = (0x7F7AD5, 0x5472DD, 0xFBA00B, 0x218FFD, 0xAC1076)
 LASHES = (0x7F7AD5, 0xFBA00B, 0x218FFD)  # these also hold her eyelashes, top right: they stay dark
+NAVY = 0xEEFD39
 NAPE = (0x842931, 0x96A758, 0xF5AF9C)  # her clothes, with a small patch of hair among them
 
 
@@ -510,6 +511,11 @@ def picture(name, images):
     if texture in SNAKE_SUITS:
         grey = np.clip(1 - (rgb[..., 0] - rgb[..., 2]) / 12, 0, 1)[..., None]
         rgb *= 1 + (np.array(SUIT_GAIN) - 1) * grey
+    if texture == NAVY:  # the crew of the submarine: twice as light as the original, and nearly without folds
+        cloth = np.clip((rgb[..., 2] - rgb[..., 0] - 4) / 10, 0, 1)[..., None]
+        tone = np.median(rgb[cloth[..., 0] > .9], 0)
+        dark = np.clip(np.array([33, 42, 58]) * np.clip(1 + (rgb @ (.3, .59, .11) / (tone @ (.3, .59, .11)) - 1) * 2.2, .3, 2.2)[..., None], 0, 255)
+        rgb = rgb + (dark - rgb) * cloth
     if texture in PALE:
         rgb = tanned(rgb)
     if texture in PALE + RED_HAIR + NAPE:

@@ -99,7 +99,7 @@ MACHINES = {
     'submarine light': M((19143,), [('demo50a', 0x0A81738B)], 'move', scale=(.97, .97, .982), shift=(0, 0, 0), part=0, drop=lambda m: m == 0,
                          light=38095),
     'submarine': M((19142,), [('demo50a', 0x0A81738B)], 'move', scale=(.97, .97, .982), shift=(0, 0, 0), parts={0: 1}, part=0,
-                   gain=1.25, repeats=.002),
+                   gain=.36, repeats=.002),
     # Only the closed pod: the films are staged for the original's cabin and hatch, and Snake goes through walls and pipes of this one.
     'pod closed': M((19154,), [('demo50a', 0x0A81738D)], 'move', scale=(5.26, 5.26, 6.25), shift=(1927.8, -565.5, 2060), part=0, gain=1.9),
     'pod far': M((19157,), [('demo50a', 0x0A81738D)], 'move', scale=(5.26, 5.26, 6.25), shift=(1927.8, -565.5, 2060), part=0, gain=1.9),
@@ -209,6 +209,21 @@ ONE_SIDED = {
     'right wheel', 'stag', 'stealth device', 'submarine', 'submarine light', 'tank', 'tank drum', 'torture machine',
     'tracks left', 'tracks right', 'wolf dog',
 }
+
+
+# Shadows on the floor which belong to a kept model: number of the picture: how dark. The original takes the first one away from the
+# floor and mixes the second one with it, half and half; as solid pictures they are a black square and a blue rag.
+FLOOR_SHADOWS = {0x3A13: .45, 0x207D: .5}
+
+
+def floor_shadow(a, dark):
+    cover = a[..., :3].max(-1).astype(float)
+    cover = cover / cover.max() if (a[..., 3] > 0).all() else (a[..., 3] > 0).astype(float)
+    cover = cover.repeat(4, 0).repeat(4, 1)
+    for axis in (0, 1):
+        for _ in range(3):
+            cover = sum(np.roll(cover, k, axis) for k in range(-3, 4)) / 7
+    return np.dstack([np.zeros((*cover.shape, 3)), cover * dark * 255]).astype(np.uint8).view(hd_weapons.KINDS[8])
 
 
 def gather(model, drop, without=()):
@@ -555,7 +570,7 @@ def build(name, cache, disc, picture, pack):
         rgb = np.clip(a[..., :3] * 1.65 + bright * (18, 32, 40), 0, 255)  # as the program draws the original skin
         # The pane pipeline shows colour * cover: the light is the cover, its hue the colour.
         most = np.maximum(rgb.max(-1, keepdims=True), 1)
-        cover = np.clip((most - 40) * .85, 2, 160)  # the dark ground of the pattern stays clear
+        cover = np.clip((most - 40) * .5, 1, 95)  # the dark ground of the pattern stays clear
         pictures = [np.dstack([rgb / most * 255, cover]).astype(np.uint8).view(hd_weapons.KINDS[64])]
         T = [0] * len(T)
         UV = np.stack([V[:, 0] / 2048 + .5, V[:, 2] / 2048], 1)
@@ -578,10 +593,12 @@ def build(name, cache, disc, picture, pack):
             if t not in slots:
                 slots[t] = len(pictures)
                 pictures.append(cache.image(m['assets'][0], t).copy())
+                if t in FLOOR_SHADOWS:
+                    pictures[-1] = floor_shadow(pictures[-1], FLOOR_SHADOWS[t])
             n = np.cross(np.subtract(q[2], q[0]), np.subtract(q[1], q[0]))
             first = len(V) + len(more[0])
             for c, u in zip(q, uv):
-                more[0].append(c); more[1].append(n); more[2].append(u); more[3].append(np.eye(len(joints))[p])
+                more[0].append(np.add(c, (0, 4, 0)) if t in FLOOR_SHADOWS else c); more[1].append(n); more[2].append(u); more[3].append(np.eye(len(joints))[p])
             F += [[first, first + 2, first + 1], [first, first + 3, first + 2]]
             T += [slots[t]] * 2
         V, N, UV, P = (np.concatenate([a, np.array(b)]) for a, b in zip((V, N, UV, P), more))

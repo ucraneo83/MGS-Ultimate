@@ -4,6 +4,7 @@ Working scripts, kept as they were used.
   Snakes), `fft.py` (best place by correlation, also turned and moved), `fine.py`, `icp.py` (the exact shift), `extra.py` (smaller pieces which fit).
 - Rooms of repeated pieces (stairs, tunnel): `zm.py` (models packed in one file), `tile.py` (which piece is which), `steps.py` (flights of stairs), `double_tiles.py`.
 - Standing somewhere in a saved state: `tele.py <state> <new> x y z <zone 1, 2 or 4>`, then `st_run.sh <state> ...`. Without the zone the game shows nothing.
+- After a play test: `front.py` (new surfaces before walls one can lean on), `big.py` and `zz.py` (a few moments large beside the console's), `acts.py` (which actors are alive in a state).
 - Making them: `../room_states.sh` for the states, then `mk.sh <stage> ...` and `jn.sh` (`shared/asset-converter/hd_rooms.py make` and `join`).
 - Looking at them without the game: `shared/model-validator/room_view.py`; `ovw.py`: one stage and raw models from high above.
 - In the game: `spots.py` (places on the floor), `play.sh <1|2> <stage:story> ...` (jump there), `pv.py`, `seq.py` (pictures with the console's below),
