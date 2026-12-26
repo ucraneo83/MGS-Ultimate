@@ -1,0 +1,8 @@
+# Finding and checking the HD rooms (2026-12-25, with the paths of this computer)
+Working scripts, kept as they were used.
+- Which Twin Snakes model belongs to which stage: `objs.py`, `objs2.py`, `scan.py` (the original's rooms in saved states), `ttsg.py` (all rooms of Twin
+  Snakes), `fft.py` (best place by correlation, also turned and moved), `fine.py`, `icp.py` (the exact shift), `extra.py` (smaller pieces which fit).
+- Making them: `../room_states.sh` for the states, then `mk.sh <stage> ...` and `jn.sh` (`shared/asset-converter/hd_rooms.py make` and `join`).
+- Looking at them without the game: `shared/model-validator/room_view.py`; `ovw.py`: one stage and raw models from high above.
+- In the game: `spots.py` (places on the floor), `play.sh <1|2> <stage:story> ...` (jump there), `pv.py`, `seq.py` (pictures with the console's below),
+  `dark.py` (parts of the picture which are black though the console shows something), `floors.py` (floors at another height than the original's).

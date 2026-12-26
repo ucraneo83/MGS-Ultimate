@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 2026-12-25, evening - The rooms of The Twin Snakes (Windows candidate 18, Steam Deck candidate 19, patch 0014, new file `rooms.mgshd`)
+Asked for by the owner. 56 stages have the new rooms: every area with a room of its own but the helicopter fight, the stairs of the two towers,
+the lift between them and the jeep chase. Five film stages and the ending are among them. The originals show wherever there is no new room.
+- **A second file,** `rooms.mgshd` (190.6 MB, SHA-256 4c504e08...), beside `characters.mgshd`. Only the rooms of the current stage are kept, at most
+  13 MB of pictures; they are read beside the game while it loads its own. A damaged file or stage leaves the originals. `PS1_MGS_HD_ROOMS` names
+  another file.
+- **Where they lie:** found by comparing the shape of every room of both games. Most lie at the very same place, the others are moved as a whole.
+  In 15 of 17 stages measured 85 to 97% of the original's floor has a new floor at the same height (dock and cave base: less, by water and beams).
+- **Light and mood are the original's,** read from the memory of the game in each stage and carried over by region.
+- Left out on purpose: Twin Snakes' second, black drawing of shining surfaces; plain volumes in which something happens; tops of ceilings which hide the floor from
+  the original's camera; the built-in copies of the lifts, which would stay behind when the lift moves. The dead soldiers and the blood of the
+  corridor before the Ninja are part of the original's room and stay.
+- See-through paint, snow and glass are mixed softly. Surfaces beside the picture are not sent to the graphics card.
+- Films with motion blur painted over the new room at first: a room is drawn after the last picture which such effects lay down.
+- Checked: nearly every room as pictures from eight places beside the original, about 20 stages in the game beside the console's picture, both goggles, gas mask, sniper
+  rifle. Not checked: a playthrough, every film, the real Deck.
+- Twin Snakes disc 2: a complete copy came from the owner. Rooms, models and films are the same as on the damaged one, only sounds were missing there.
+
 ## 2026-12-25, afternoon - Play test of Deck candidate 17: stutter, lamps, title, Codec (Windows candidate 17, Steam Deck candidate 18, patch 0013 grown)
 All from the owner's play test. `characters.mgshd` is unchanged (e4b1aeab...).
 - **Films stood still for up to a second at a time** (seen: the helicopter film at the heliport). The game's drive library asks for the time while it waits

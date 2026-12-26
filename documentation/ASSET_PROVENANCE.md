@@ -17,7 +17,7 @@ How each image was dumped is not recorded; the Twin Snakes image inside its arch
 |---|---|---|
 | B | MGS1 US v1.0 disc 1 + 2, exact hashes | yes, both match mgsone-recomp's required SHA-256 |
 | C | Twin Snakes disc 1, revision 0 | yes: GGSEA4, disc 1, revision 0, NKit v01 |
-| C | Twin Snakes disc 2, revision 0 | damaged: GGSEA4, disc 2, RVZ; models complete, some sound missing |
+| C | Twin Snakes disc 2, revision 0 | yes, since 2026-12-25: GGSEA4, disc 2, RVZ, every block sound |
 
 ## Provenance log (SHA-256)
 ```
@@ -26,15 +26,20 @@ d213ea8be0379c823d176ca3d23d59b9a3e1defe4ddf2c55d79a6753caaaba94  mgs-psx/disc2/
 e3580d6471a6930995ad633c10f96f6d41a5ee96477daeba994c5ca5ddc55870  twin-snakes/disc1/...The Twin Snakes (USA) (Disc 1).nkit.iso  1,304,332,288
 b953baece48fb410d210eefe42fc3fb918a0ba2de4fcab6790e1a3f75e104f7b  incoming: Metal Gear Solid (USA) (Disc 1).zip
 aa25db27a170c43d39e0c4e7ca17b317e6c9357116f9ab74a0ed70a62f535a53  incoming: Metal Gear Solid (USA) (Disc 2).zip
-5c49b51d6bead0b6ff61e5a0d155d18be7f9484d2f25323b8abbcd0ccdba52af  twin-snakes/disc2/...The Twin Snakes (USA) (Disc 2).rvz  1,296,455,148
+5c49b51d6bead0b6ff61e5a0d155d18be7f9484d2f25323b8abbcd0ccdba52af  twin-snakes/disc2-damaged/...The Twin Snakes (USA) (Disc 2).rvz  1,296,455,148
+3eb664830b9236da4db9c41e0be1a6278d2d61f1a3dbd4b558368f3578b3080f  twin-snakes/disc2/...The Twin Snakes (USA) (Disc 2).rvz (complete)  1,295,677,896
+63aae4740b041d823e3d91802efe5aaab029ea5aaa6982733fbe82ae1ca3f0aa  incoming: ...The Twin Snakes (USA) (Disc 2).zip
 f6af6fc1148ab7adb6066d71bf817599c127759f37cac6c70da7bfd82fba1ebe  incoming: Metal Gear Solid_ The Twin Snakes.zip.7z
 ```
 Derived, local only: `derived/hd/characters.mgshd`, SHA-256
 e4b1aeab0c4f89c1b400229d58643940ee5603d2fad09d12cfeb35c82a909afd, made by `hd_cast.py`
 from Twin Snakes discs 1 and 2 (groups and model numbers in its tables `CAST`, `MACHINES`, `WEAPONS`, `POSED` and `LIMBS`) and MGS1 disc 1 (joints, and a few kept pieces).
 
-Disc 2 of Twin Snakes came from the owner's Drive on 2026-12-24. The file there has the same gap (fetched twice); a good
-copy is to follow. `derived/twin-snakes-disc2.iso` is unpacked from it with `rvz_to_iso.py`, fillers and damaged blocks as zeros.
+Derived, local only: `derived/hd/rooms.mgshd`, SHA-256 4c504e0866fd559ffc966c1c751889206686d1619e0127fc9eba1c9ab58a2783, made by `hd_rooms.py` from Twin Snakes discs 1 and 2
+and saved states of MGS1 disc 1 (light, a few kept surfaces).
+
+Disc 2 of Twin Snakes came from the owner's Drive on 2026-12-24 with a gap, and whole on 2026-12-25; `stage.dat`, `demo.dat`, `movie.dat`, `vox.dat`,
+`codec.dat` and `face.dat` are the same in both. `derived/twin-snakes-disc2.iso` is unpacked from it with `rvz_to_iso.py`, fillers and damaged blocks as zeros.
 MGS1 discs 1 and 2 hold the same 859 models, so disc 2 adds no original model that still needs an HD version.
 
 Extracted images are marked read-only. Everything derived from them goes to `assets-local/derived/`.

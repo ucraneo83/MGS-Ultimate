@@ -1,8 +1,33 @@
 diff --git a/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h b/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
-index 3be79fb..25d8344 100644
+index 3be79fb..ce7cff5 100644
 --- a/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
 +++ b/engine/ps1Runtime/include/runtime/games/mgs_hd_model.h
-@@ -27,6 +27,9 @@ uint64_t hdModelParts(uint32_t asset);
+@@ -2,6 +2,7 @@
+ #include "runtime/games/mgs_scene.h"
+ #include "runtime/gpu/modern_replay.h"
+ #include <memory>
++#include <optional>
+ #include <vector>
+ 
+ namespace ps1::games::mgs {
+@@ -14,6 +15,16 @@ namespace ps1::games::mgs {
+ // `limit` is the most the device can bind at once: beyond it nothing is loaded
+ // and the originals show, rather than the game not starting.
+ void loadHdModel(AssetCache &cache, uint64_t limit = ~uint64_t(0));
++// Rooms lie in a second file, rooms.mgshd beside the first or PS1_MGS_HD_ROOMS,
++// and only those of the current stage are kept. The scene capture tells the name
++// of the stage each time; they are read beside the game while it loads its own.
++// The renderer fetches the pictures before its next frame.
++void enterHdStage(uint64_t stage, bool wait = false);
++struct HdRoomPixels {
++  uint32_t offset = 0; // in the asset storage
++  std::vector<uint8_t> bytes;
++};
++std::optional<HdRoomPixels> takeHdRoomPixels();
+ bool hasHdModel(uint32_t asset);
+ // How far the mouth of a speaker is open, wide and round at this moment of a
+ // film, each 0 to 1. Worked out beforehand from the voices; nothing moves in
+@@ -27,6 +38,9 @@ uint64_t hdModelParts(uint32_t asset);
  bool hdModelDrawnFirst(uint32_t asset);
  // Nothing but glass, like the originals it replaces: a canopy, a windshield.
  bool hdModelIsGlass(uint32_t asset);
@@ -12,6 +37,36 @@ index 3be79fb..25d8344 100644
  // A pattern of light on the hull of another model, moved by the original's projection.
  bool hdModelIsLight(uint32_t asset);
  // One batch per texture in eye space, or nothing if the pose is unusable.
+@@ -38,6 +52,7 @@ struct HdDraw {
+   // come twice: what is solid first, then their soft edges like glass.
+   enum class Look { Solid, HairCore, Glass } look = Look::Solid;
+   bool single = false; // the picture ends at its border instead of repeating
++  bool lying = false; // see-through and on a surface: paint, snow
+ };
+ // `hidden` has a bit for each original part which the game does not draw, such
+ // as Snake's head under the gas mask (a model of its own).
+diff --git a/engine/ps1Runtime/include/runtime/gpu/mgs_asset_cache_vulkan.h b/engine/ps1Runtime/include/runtime/gpu/mgs_asset_cache_vulkan.h
+index b490aae..28cc38a 100644
+--- a/engine/ps1Runtime/include/runtime/gpu/mgs_asset_cache_vulkan.h
++++ b/engine/ps1Runtime/include/runtime/gpu/mgs_asset_cache_vulkan.h
+@@ -2,6 +2,7 @@
+ #include "runtime/games/mgs_asset_cache.h"
+ #include <vulkan/vulkan.h>
+ #include <memory>
++#include <span>
+ 
+ namespace ps1::gpu {
+ // Device-local lifetime is independent of the swapchain, stage and savestate.
+@@ -12,6 +13,9 @@ public:
+       VkDevice device, VkQueue queue, VkCommandPool pool,
+       games::mgs::AssetCache cache, bool verifyReadback);
+   ~MgsAssetGpuCache();
++  // Replaces some of the appended data. No picture on its way may still use it.
++  void replace(VkPhysicalDevice physical, VkQueue queue, VkCommandPool pool, uint32_t offset,
++               std::span<const uint8_t> bytes);
+   MgsAssetGpuCache(const MgsAssetGpuCache &) = delete;
+   MgsAssetGpuCache &operator=(const MgsAssetGpuCache &) = delete;
+   VkBuffer buffer() const { return buffer_; }
 diff --git a/engine/ps1Runtime/include/runtime/gpu/modern_replay.h b/engine/ps1Runtime/include/runtime/gpu/modern_replay.h
 index 355f798..66a5292 100644
 --- a/engine/ps1Runtime/include/runtime/gpu/modern_replay.h
@@ -37,21 +92,53 @@ index c4d7902..2ecb784 100644
    float length2 = dot(v_mgs_world_normal, v_mgs_world_normal);
    vec3 normal = length2 > 1e-12
 diff --git a/engine/ps1Runtime/src/games/mgs_hd_model.cpp b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
-index 34cea01..b7c28e7 100644
+index 34cea01..e465f8e 100644
 --- a/engine/ps1Runtime/src/games/mgs_hd_model.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
-@@ -28,7 +28,8 @@ struct FileTriangle {
+@@ -1,12 +1,16 @@
+ #include "runtime/games/mgs_hd_model.h"
+ #include "runtime/metrics.h"
+ #include <algorithm>
++#include <chrono>
+ #include <cmath>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
+ #include <fstream>
++#include <filesystem>
++#include <future>
+ #include <map>
++#include <mutex>
+ #include <string>
+ 
+ namespace ps1::games::mgs {
+@@ -18,7 +22,7 @@ struct FileHeader {
+ };
+ struct FileVertex {
+   int16_t position[3]; // rest pose x steps
+-  int16_t steps;       // per unit; 0 means 16, machines use fewer
++  int16_t steps;       // per unit; 0 means 16, machines use fewer; below 0: units per step
+   float uv[2];
+   int8_t normal[4]; // inward, like the original normals
+   uint8_t part[4], weight[4];
+@@ -28,7 +32,10 @@ struct FileTriangle {
  };
  struct FileTexture {
    uint32_t width, height, offset, flags; // 1: cut-out, 2: body drawn first, 4: one-sided, 8: glass, 16: hair,
 -                                           // 32: does not repeat
 +                                           // 32: does not repeat, 64: moving light,
-+                                           // 128: a room, colours in place of normals
++                                           // 128: a room, colours in place of normals,
++                                           // 256: offset is the number of a picture of the rooms' file,
++                                           // 512: see-through and lying on a surface
  };
  struct FileMove { // a point which goes with the mouth
    uint32_t vertex;
-@@ -46,7 +47,7 @@ struct Model {
-   std::vector<uint8_t> single; // per texture
+@@ -43,10 +50,10 @@ struct Model {
+   std::vector<FileVertex> vertices;
+   std::vector<std::vector<std::array<uint32_t, 3>>> triangles; // per texture
+   std::vector<std::array<uint32_t, 4>> textures; // byte, levels, width, height
+-  std::vector<uint8_t> single; // per texture
++  std::vector<uint8_t> single, lying; // per texture
    bool light = false; // a moving pattern of light, laid over the hull of another model
    std::vector<uint8_t> glass; // per texture: 1 glass, 2 hair
 -  bool first = false, oneSided = false;
@@ -59,7 +146,71 @@ index 34cea01..b7c28e7 100644
    uint64_t replaces = ~uint64_t(0); // parts of the original
  };
  std::vector<Model> models;
-@@ -111,7 +112,7 @@ bool parseBody(const std::vector<uint8_t> &file, uint32_t assetCount,
+@@ -63,13 +70,52 @@ size_t textureBytes = 0;
+ // Outfits of one character repeat many textures; each is stored once.
+ using Stored = std::map<std::string, std::array<uint32_t, 4>>;
+ 
+-const Model *find(uint32_t asset) {
+-  for (const auto &model : models)
++// Rooms come from a file of their own, those of one stage at a time: all of them
++// together would be several hundred megabytes. Their pictures lie behind the
++// other data on the graphics device, in two places which take turns: what is
++// still being drawn of the stage before keeps its own.
++struct RoomFile {
++  struct Picture {
++    uint32_t width = 0, height = 0;
++    uint64_t offset = 0;
++  };
++  struct Stage {
++    uint64_t name = 0, offset = 0;
++    uint32_t bytes = 0;
++  };
++  std::string path;
++  std::vector<Picture> pictures;
++  std::vector<Stage> stages;
++  uint32_t space = 0, assetCount = 0;
++  std::array<uint32_t, 2> place{};
++  unsigned turn = 0;
++  uint64_t entered = 0;
++  std::vector<Model> now, before;
++};
++struct LoadedRoom {
++  bool good = false;
++  std::vector<Model> bodies;
++  std::vector<uint8_t> pixels;
++};
++RoomFile rooms;
++std::future<LoadedRoom> roomOnItsWay;
++std::mutex roomPixelsMutex;
++std::vector<HdRoomPixels> roomPixels; // on their way to the graphics device
++
++const Model *findIn(const std::vector<Model> &list, uint32_t asset) {
++  for (const auto &model : list)
+     if (std::find(model.assets.begin(), model.assets.end(), asset) !=
+         model.assets.end())
+       return &model;
+   return nullptr;
+ }
++const Model *find(uint32_t asset) {
++  if (const auto *room = findIn(rooms.now, asset))
++    return room;
++  if (const auto *room = findIn(rooms.before, asset))
++    return room;
++  return findIn(models, asset);
++}
+ 
+ template <typename T>
+ bool take(std::vector<T> &out, uint64_t count, const std::vector<uint8_t> &in,
+@@ -104,14 +150,15 @@ std::vector<uint8_t> halve(const std::vector<uint8_t> &from, uint32_t w,
+   return out;
+ }
+ bool parseBody(const std::vector<uint8_t> &file, uint32_t assetCount,
+-               std::vector<uint8_t> &pixels, Stored &stored, Model &next) {
++               std::vector<uint8_t> &pixels, Stored &stored, Model &next,
++               std::ifstream *shared = nullptr) {
+   FileHeader head;
+   if (file.size() < sizeof(head))
+     return false;
    std::memcpy(&head, file.data(), sizeof(head));
    if (std::memcmp(head.magic, "MGSHD001", 8) != 0 ||
        head.bytes != file.size() - sizeof(head) || head.parts == 0 ||
@@ -68,15 +219,49 @@ index 34cea01..b7c28e7 100644
        head.asset >= assetCount)
      return false;
    size_t at = sizeof(head);
-@@ -139,6 +140,7 @@ bool parseBody(const std::vector<uint8_t> &file, uint32_t assetCount,
+@@ -138,21 +185,36 @@ bool parseBody(const std::vector<uint8_t> &file, uint32_t assetCount,
+     next.first |= (t.flags & 2) != 0;
      next.oneSided |= (t.flags & 4) != 0;
      next.single.push_back((t.flags & 32) != 0);
++    next.lying.push_back((t.flags & 512) != 0);
      next.light |= (t.flags & 64) != 0;
 +    next.room |= (t.flags & 128) != 0;
      next.glass.push_back(t.flags & 8 ? 1 : t.flags & 16 ? 2 : 0);
      const uint64_t size = uint64_t(t.width) * t.height * 4;
-     if (!t.width || !t.height || t.width > 4096 || t.height > 4096 ||
-@@ -167,7 +169,7 @@ bool parseBody(const std::vector<uint8_t> &file, uint32_t assetCount,
+-    if (!t.width || !t.height || t.width > 4096 || t.height > 4096 ||
+-        t.offset > file.size() - at || size > file.size() - at - t.offset)
++    const bool elsewhere = shared && (t.flags & 256);
++    if (!t.width || !t.height || t.width > 4096 || t.height > 4096)
++      return false;
++    if (elsewhere ? t.offset >= rooms.pictures.size() ||
++                        rooms.pictures[t.offset].width != t.width ||
++                        rooms.pictures[t.offset].height != t.height
++                  : t.offset > file.size() - at || size > file.size() - at - t.offset)
+       return false;
+-    std::vector<uint8_t> level(file.begin() + at + t.offset,
+-                               file.begin() + at + t.offset + size);
++    std::vector<uint8_t> level;
++    if (!elsewhere)
++      level.assign(file.begin() + at + t.offset, file.begin() + at + t.offset + size);
+     const auto [same, fresh] = stored.try_emplace(
+-        std::to_string(t.width) + "x" + std::string(level.begin(), level.end()),
++        elsewhere ? "#" + std::to_string(t.offset)
++                  : std::to_string(t.width) + "x" + std::string(level.begin(), level.end()),
+         std::array<uint32_t, 4>{uint32_t(pixels.size()), 0, t.width, t.height});
+     if (!fresh) {
+       next.textures.push_back(same->second);
+       continue;
+     }
++    if (elsewhere) {
++      level.resize(size);
++      shared->seekg(std::streamoff(rooms.pictures[t.offset].offset));
++      if (!shared->read(reinterpret_cast<char *>(level.data()), std::streamsize(size)))
++        return false;
++    }
+     next.textures.push_back(same->second);
+     for (uint32_t w = t.width, h = t.height;;) {
+       pixels.insert(pixels.end(), level.begin(), level.end());
+@@ -167,7 +229,7 @@ bool parseBody(const std::vector<uint8_t> &file, uint32_t assetCount,
    }
    if (next.assets.empty())
      next.assets = {head.asset};
@@ -85,7 +270,199 @@ index 34cea01..b7c28e7 100644
  }
  // MGSHD003 only tells older builds that a body may use its own steps per unit;
  // MGSHD004 adds which parts of the original each body replaces; MGSHD005 tells
-@@ -342,6 +344,10 @@ bool hdModelIsLight(uint32_t asset) {
+@@ -208,12 +270,10 @@ bool parseSpeech(const std::vector<uint8_t> &file, size_t at, std::vector<Film>
+ }
+ // One body, or a set: several outfits in one file, each with the originals it
+ // stands for. Nothing is kept unless every body is sound.
+-bool parse(const std::vector<uint8_t> &file, AssetCache &cache, uint64_t limit) {
+-  const uint32_t assetCount = cache.section(AssetCache::Assets).count;
+-  std::vector<uint8_t> pixels;
++bool parseAll(const std::vector<uint8_t> &file, uint32_t assetCount,
++              std::vector<uint8_t> &pixels, std::vector<Model> &loaded,
++              std::vector<Film> &speech, std::ifstream *shared = nullptr) {
+   Stored stored;
+-  std::vector<Model> loaded;
+-  std::vector<Film> speech;
+   const auto word = [&](size_t at) {
+     uint32_t value = 0;
+     std::memcpy(&value, file.data() + at, 4);
+@@ -256,7 +316,7 @@ bool parse(const std::vector<uint8_t> &file, AssetCache &cache, uint64_t limit)
+       const std::vector<uint8_t> body(file.begin() + at,
+                                       file.begin() + at + size);
+       at += size;
+-      if (!parseBody(body, assetCount, pixels, stored, next))
++      if (!parseBody(body, assetCount, pixels, stored, next, shared))
+         return false;
+       if (talks) {
+         if (file.size() - at < 8)
+@@ -279,6 +339,14 @@ bool parse(const std::vector<uint8_t> &file, AssetCache &cache, uint64_t limit)
+       return false;
+     loaded.push_back(std::move(next));
+   }
++  return true;
++}
++bool parse(const std::vector<uint8_t> &file, AssetCache &cache, uint64_t limit) {
++  std::vector<uint8_t> pixels;
++  std::vector<Model> loaded;
++  std::vector<Film> speech;
++  if (!parseAll(file, cache.section(AssetCache::Assets).count, pixels, loaded, speech))
++    return false;
+   if (uint64_t(cache.bytes().size()) + pixels.size() + 256 > limit) {
+     std::printf("[MGS HD] %.1f MB of textures are too much for this graphics device\n",
+                 pixels.size() / 1e6);
+@@ -293,11 +361,133 @@ bool parse(const std::vector<uint8_t> &file, AssetCache &cache, uint64_t limit)
+   films = std::move(speech);
+   return true;
+ }
++// MGSROOM1: counts of stages and pictures, the most space the pictures of one
++// stage need with their smaller copies, then the lists of both. A stage is a set
++// of bodies like those above; a picture is stored once for all stages.
++bool openRooms(const std::string &path, AssetCache &cache, uint64_t limit) {
++  std::ifstream f(path, std::ios::binary | std::ios::ate);
++  const uint64_t size = f ? uint64_t(f.tellg()) : 0;
++  struct {
++    char magic[8];
++    uint32_t stages, pictures, space, none;
++  } head;
++  f.seekg(0);
++  if (!f.read(reinterpret_cast<char *>(&head), sizeof(head)) ||
++      std::memcmp(head.magic, "MGSROOM1", 8) != 0 || head.stages > 256 ||
++      head.pictures > 65536 || head.space > 128u << 20)
++    return false;
++#pragma pack(push, 1)
++  struct FileStage {
++    uint64_t name, offset;
++    uint32_t bytes, none;
++  };
++  struct FilePicture {
++    uint32_t width, height;
++    uint64_t offset;
++  };
++#pragma pack(pop)
++  std::vector<FileStage> stages(head.stages);
++  std::vector<FilePicture> pictures(head.pictures);
++  if (!f.read(reinterpret_cast<char *>(stages.data()), std::streamsize(stages.size() * sizeof(FileStage))) ||
++      !f.read(reinterpret_cast<char *>(pictures.data()),
++              std::streamsize(pictures.size() * sizeof(FilePicture))))
++    return false;
++  RoomFile next;
++  for (const auto &s : stages) {
++    if (s.offset > size || s.bytes > size - s.offset)
++      return false;
++    next.stages.push_back({s.name, s.offset, s.bytes});
++  }
++  for (const auto &p : pictures) {
++    if (!p.width || !p.height || p.width > 4096 || p.height > 4096 || p.offset > size ||
++        uint64_t(p.width) * p.height * 4 > size - p.offset)
++      return false;
++    next.pictures.push_back({p.width, p.height, p.offset});
++  }
++  if (uint64_t(cache.bytes().size()) + 2ull * head.space + 256 > limit)
++    return false;
++  next.path = path;
++  next.space = head.space;
++  next.assetCount = cache.section(AssetCache::Assets).count;
++  for (auto &place : next.place)
++    place = cache.append(std::vector<uint8_t>(head.space));
++  rooms = std::move(next);
++  return true;
++}
++} // namespace
++
++namespace {
++// Runs beside the game: reading and halving the pictures can take a while from
++// a memory card. It only looks at the lists of the file, which do not change.
++LoadedRoom loadRoom(const RoomFile &from, RoomFile::Stage entry) {
++  LoadedRoom room;
++  std::ifstream f(from.path, std::ios::binary);
++  std::vector<uint8_t> file(entry.bytes);
++  std::vector<Film> none;
++  f.seekg(std::streamoff(entry.offset));
++  room.good = f.read(reinterpret_cast<char *>(file.data()), std::streamsize(file.size())) &&
++              parseAll(file, from.assetCount, room.pixels, room.bodies, none, &f) &&
++              room.pixels.size() <= from.space;
++  return room;
++}
++void placeRoom(LoadedRoom room) {
++  if (room.good) {
++    const uint32_t base = rooms.place[rooms.turn ^= 1];
++    for (auto &model : room.bodies)
++      for (auto &t : model.textures)
++        t[0] += base;
++    metrics::count("mgs.hd.rooms_entered");
++    std::lock_guard lock(roomPixelsMutex);
++    std::erase_if(roomPixels, [&](const auto &p) { return p.offset == base; });
++    roomPixels.push_back({base, std::move(room.pixels)});
++  } else {
++    std::printf("[MGS HD] the rooms of stage %.8s are damaged, the originals are used\n",
++                reinterpret_cast<const char *>(&rooms.entered));
++    metrics::count("mgs.hd.rooms_damaged");
++    room.bodies.clear();
++  }
++  rooms.before = std::move(rooms.now);
++  rooms.now = std::move(room.bodies);
++}
+ } // namespace
+ 
++void enterHdStage(uint64_t stage, bool wait) {
++  if (rooms.path.empty())
++    return;
++  if (stage != rooms.entered) {
++    if (roomOnItsWay.valid()) // the player went on before it was there
++      placeRoom(roomOnItsWay.get());
++    rooms.entered = stage;
++    const auto entry = std::find_if(rooms.stages.begin(), rooms.stages.end(),
++                                    [&](const auto &s) { return s.name == stage; });
++    if (entry == rooms.stages.end()) {
++      rooms.before = std::move(rooms.now);
++      rooms.now.clear();
++      return;
++    }
++    roomOnItsWay = std::async(std::launch::async, loadRoom, std::cref(rooms), *entry);
++  }
++  if (roomOnItsWay.valid() &&
++      (wait || roomOnItsWay.wait_for(std::chrono::seconds(0)) == std::future_status::ready))
++    placeRoom(roomOnItsWay.get());
++}
++std::optional<HdRoomPixels> takeHdRoomPixels() {
++  std::lock_guard lock(roomPixelsMutex);
++  if (roomPixels.empty())
++    return std::nullopt;
++  auto next = std::move(roomPixels.front());
++  roomPixels.erase(roomPixels.begin());
++  return next;
++}
++
+ void loadHdModel(AssetCache &cache, uint64_t limit) {
+   models.clear();
+   films.clear();
++  if (roomOnItsWay.valid())
++    roomOnItsWay.get();
++  rooms = {};
++  while (takeHdRoomPixels())
++    ;
+   const char *path = std::getenv("PS1_MGS_HD_SNAKE");
+   if (!path || !*path)
+     return;
+@@ -309,6 +499,17 @@ void loadHdModel(AssetCache &cache, uint64_t limit) {
+                 models.size(), textureBytes / 1e6, films.size(), path);
+   else
+     std::printf("[MGS HD] NOT loaded, the original is used: %s\n", path);
++  const char *own = std::getenv("PS1_MGS_HD_ROOMS");
++  const auto beside = own ? std::filesystem::path(own)
++                          : std::filesystem::path(path).parent_path() / "rooms.mgshd";
++  std::error_code none;
++  if (beside.empty() || !std::filesystem::exists(beside, none))
++    return;
++  if (openRooms(beside.string(), cache, limit))
++    std::printf("[MGS HD] rooms for %zu stages, %zu pictures, at most %.1f MB at a time: %s\n",
++                rooms.stages.size(), rooms.pictures.size(), rooms.space / 1e6, beside.string().c_str());
++  else
++    std::printf("[MGS HD] rooms NOT loaded, the originals are used: %s\n", beside.string().c_str());
+ }
+ std::array<float, 3> mouthOf(uint32_t speaker, const FilmMoment &now) {
+   if (!speaker || !now.frames)
+@@ -342,6 +543,10 @@ bool hdModelIsLight(uint32_t asset) {
    const Model *model = asset == ~0u ? nullptr : find(asset);
    return model && model->light;
  }
@@ -96,7 +473,16 @@ index 34cea01..b7c28e7 100644
  bool hdModelIsGlass(uint32_t asset) {
    const Model *model = asset == ~0u ? nullptr : find(asset);
    return model && std::all_of(model->glass.begin(), model->glass.end(),
-@@ -420,6 +426,11 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+@@ -398,7 +603,7 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+   }
+   for (size_t i = 0; i < posed.size(); ++i) {
+     const auto &v = model.vertices[i];
+-    const float unit = 1.f / (v.steps > 0 ? v.steps : 16);
++    const float unit = v.steps < 0 ? -float(v.steps) : 1.f / (v.steps ? v.steps : 16);
+     float x = v.position[0] * unit, y = v.position[1] * unit, z = v.position[2] * unit;
+     if (!mouth.empty())
+       x += mouth[i][0], y += mouth[i][1], z += mouth[i][2];
+@@ -420,6 +625,11 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
      if (projection) // it lies exactly on the hull: a hair nearer along the line of sight
        for (float &value : eye)
          value *= 1.f - 1.f / 1500.f;
@@ -108,19 +494,79 @@ index 34cea01..b7c28e7 100644
      const float length = std::sqrt(normal[0] * normal[0] + normal[1] * normal[1] +
                                     normal[2] * normal[2]);
      const float inverse = length > 1e-6f ? 1.f / length : 0.f;
+@@ -482,6 +692,21 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+     inside = std::abs(around) > 0.6 * 12.566370614359172;
+     metrics::count(inside ? "mgs.hd.camera_inside" : "mgs.hd.camera_close");
+   }
++  // Most of a room lies behind the camera or beside the picture (320 by 224 on
++  // the console, and some more here). A triangle which has all its corners
++  // beyond the same edge cannot be seen.
++  const float across = float(scene.projection) / 200, along = float(scene.projection) / 150;
++  const auto beside = [&](const std::array<uint32_t, 3> &t) {
++    unsigned all = 31;
++    for (const uint32_t v : t) {
++      const auto &p = posed[v];
++      all &= unsigned(p[2] < 1) | unsigned(p[0] * across > p[2]) << 1 |
++             unsigned(-p[0] * across > p[2]) << 2 | unsigned(p[1] * along > p[2]) << 3 |
++             unsigned(-p[1] * along > p[2]) << 4;
++    }
++    return all != 0;
++  };
++  const bool cull = model.room && scene.projection > 0;
+   std::vector<HdDraw> out;
+   for (size_t t = 0; t < model.textures.size(); ++t) {
+     auto batch = std::make_shared<gpu::replay::HdMeshBatch>();
+@@ -492,6 +717,8 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+             return hidden >> model.vertices[v].part[0] & 1;
+           }))
+         continue;
++      if (cull && beside(triangle))
++        continue;
+       if (oneSided && turnedAway(triangle))
+         continue;
+       if (inside && close(triangle[0]) && close(triangle[1]) && close(triangle[2]))
+@@ -507,7 +734,7 @@ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+                        model.single[t] != 0});
+       out.push_back({std::move(batch), model.textures[t],
+                      model.glass[t] ? Look::Glass : Look::Solid,
+-                     model.single[t] != 0});
++                     model.single[t] != 0, model.lying[t] != 0});
+     }
+   }
+   // Glass shows what is behind it, so the rest of the body has to be there.
 diff --git a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
-index f35315b..8ed0a34 100644
+index f35315b..7dc6f3c 100644
 --- a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
-@@ -155,6 +155,7 @@ struct HdBody {
+@@ -154,7 +154,10 @@ uint64_t lastAudited = 0;
+ struct HdBody {
    uint32_t asset = 0;
    uint32_t instance = 0; // high word of its source face ids
++  uint32_t witness = 0;  // the one which has to be in the picture: itself, or for a
++                         // piece of a room any other piece
    uint8_t bucket = 0;
 +  bool room = false;
    uint64_t parts = ~uint64_t(0); // of the original, which it replaces
    std::vector<gpu::replay::DrawPacket> draws;
    bool replaces(const RecoveryFace &face) const {
-@@ -474,6 +475,8 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -443,7 +446,7 @@ bool keepsOriginalInShot(uint32_t asset, const FilmMoment &film) {
+ // Special looks (stealth, thermal, see-through, effects) keep the original.
+ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+                    std::span<const RecoveryFace> own, uint64_t hidden,
+-                   RecoverySource &out) {
++                   RecoverySource &out, const RecoveryFace *borrowed = nullptr) {
+   if (own.empty() || !hasHdModel(instance.asset))
+     return;
+   if (keepsOriginalInShot(instance.asset, scene.film))
+@@ -455,6 +458,7 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+   HdBody body;
+   body.asset = instance.asset;
+   body.instance = uint32_t(own.front().sourceFace >> 32);
++  body.witness = body.instance;
+   body.parts = hdModelParts(instance.asset);
+   uint8_t nearest = 255, farthest = 0;
+   std::array<uint32_t, 3> paint{};
+@@ -474,6 +478,8 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
    for (const auto &face : own) {
      if (!body.replaces(face))
        continue;
@@ -129,17 +575,17 @@ index f35315b..8ed0a34 100644
      ++count;
      const auto &draw = face.draw;
      const std::array<bool, 4> odd{
-@@ -501,7 +504,8 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -501,7 +507,8 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
    // Stealth spreads over the body piece by piece. The HD body stays up to the
    // half; then only the pieces under stealth remain, never the old model's rest.
    const bool stealth = camo && camo * 2 >= special;
 -  if (!count || special * (stealth ? 2 : 4) > count) {
 +  const bool room = hdModelIsRoom(instance.asset);
-+  if (!count || !room && special * (stealth ? 2 : 4) > count) {
++  if (!count && !(room && borrowed) || !room && special * (stealth ? 2 : 4) > count) {
      if (stealth && special < count)
        for (auto &face : out.faces)
          if (uint32_t(face.sourceFace >> 32) == body.instance && body.replaces(face) &&
-@@ -522,16 +526,17 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+@@ -522,25 +529,36 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
          projected = true;
          break;
        }
@@ -152,15 +598,36 @@ index f35315b..8ed0a34 100644
    // The table is drawn far to near and see-through surfaces have no depth test.
    // Entering at the nearest slot keeps the body above its own ground shadow.
 -  body.bucket = hdModelDrawnFirst(instance.asset) ? farthest : nearest;
-+  body.bucket = room ? 255 : hdModelDrawnFirst(instance.asset) ? farthest : nearest;
-+  body.room = room;
-   const auto plain = std::find_if(own.begin(), own.end(), [&](const auto &face) {
+-  const auto plain = std::find_if(own.begin(), own.end(), [&](const auto &face) {
 -    return body.replaces(face) && (pane || face.draw.opcode == 0x3c) && !face.draw.originalMesh->runtimeTexture &&
++  // A room comes before all that stands in it, but after the last picture which
++  // some effects lay down first of all, at the very end of the table.
++  body.bucket = room ? (nearest > farthest ? 254 : std::min<uint8_t>(farthest, 254))
++                : hdModelDrawnFirst(instance.asset) ? farthest : nearest;
++  body.room = room;
++  const auto found = std::find_if(own.begin(), own.end(), [&](const auto &face) {
 +    return body.replaces(face) && face.draw.originalMesh && (pane || face.draw.opcode == 0x3c) && !face.draw.originalMesh->runtimeTexture &&
             plainSurface(face.draw);
    });
-   if (plain == own.end()) {
-@@ -558,7 +563,13 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+-  if (plain == own.end()) {
++  const RecoveryFace *plain = found == own.end() ? nullptr : &*found;
++  if (!plain && room && borrowed) {
++    plain = borrowed;
++    body.witness = uint32_t(borrowed->sourceFace >> 32);
++  }
++  if (!plain) {
+     auditHd(scene.vblank, instance.asset, "noplain");
+     return;
+   }
+   HdBody panes;
+   panes.asset = body.asset;
+   panes.instance = body.instance;
++  panes.witness = body.witness;
++  panes.room = room;
+   panes.parts = body.parts;
+   // After everything which can be seen through it. Light also after the hull
+   // it falls on, whose own nearest part is nearer than the light's.
+@@ -558,7 +576,13 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
      mesh.hd = part.batch;
      mesh.temporalIdentity = {};
      mesh.projection[3] = 0.5f; // eye-space vertices, see mgs_original_mesh.glsl
@@ -175,7 +642,28 @@ index f35315b..8ed0a34 100644
        mesh.lighting = {};
        for (unsigned c = 0; c < 3; ++c)
          mesh.lighting.ambient[c] = float(paint[c]) / count;
-@@ -636,8 +647,10 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+@@ -569,7 +593,7 @@ void prepareHdBody(const SceneSnapshot &scene, const SceneInstance &instance,
+     const bool glass = part.look == HdDraw::Look::Glass;
+     draw.originalTexture->origin = {
+         0, part.single ? 1 : 0, 4, glass ? 1 : part.look == HdDraw::Look::HairCore ? 2 : 0};
+-    (glass ? panes : body).draws.push_back(std::move(draw));
++    (glass && !part.lying ? panes : body).draws.push_back(std::move(draw));
+   }
+   if (!body.draws.empty())
+     out.hd.push_back(std::move(body));
+@@ -593,6 +617,11 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+   out.vblank = scene.vblank;
+   out.orderingTable = table & 0x1fffffffu;
+   uint32_t completeInstances = 0, visibleInstances = 0, visibleFaces = 0, shortFaces = 0;
++  struct RoomPiece {
++    const SceneInstance *instance;
++    size_t first, count;
++  };
++  std::vector<RoomPiece> shownRooms, otherRooms;
+   for (const auto &instance : scene.instances) {
+     if (!instance.visible)
+       continue;
+@@ -636,8 +665,10 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
      }
      const bool levelWithGround = lowCameraShot(scene);
      const bool insideBody = instance.asset == 4929 && keepsOriginalInShot(4929, scene.film);
@@ -188,9 +676,44 @@ index f35315b..8ed0a34 100644
      bool complete = true;
      const size_t firstFace = out.faces.size();
      for (uint32_t model = 0; model < total; ++model) {
-@@ -1764,7 +1777,8 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+@@ -759,10 +790,31 @@ void prepareFullSourceMeshes(const SceneSnapshot &scene, const Memory &memory,
+           std::printf("[MGS HD] hidden parts of %u: %llx\n", instance.asset,
+                       static_cast<unsigned long long>(hidden));
+       }
++      const size_t bodies = out.hd.size();
+       prepareHdBody(scene, instance, std::span(out.faces).subspan(firstFace),
+                     hidden, out);
++      if (hdModelIsRoom(instance.asset))
++        (out.hd.size() > bodies ? shownRooms : otherRooms)
++            .push_back({&instance, firstFace, out.faces.size() - firstFace});
+     }
+   }
++  // The new surfaces lie nearest to the piece they belong to, but reach further.
++  // A piece of the original which is not in the picture draws its new ones too.
++  if (!shownRooms.empty() && !otherRooms.empty()) {
++    const auto own = [&](const RoomPiece &piece) {
++      return std::span<const RecoveryFace>(out.faces).subspan(piece.first, piece.count);
++    };
++    const RecoveryFace *plain = nullptr;
++    for (const auto &piece : shownRooms)
++      for (const auto &face : own(piece))
++        if (!plain && face.draw.originalMesh && face.draw.opcode == 0x3c &&
++            !face.draw.originalMesh->runtimeTexture &&
++            face.draw.surfaceEffect.kind == gpu::replay::MgsSurfaceKind::None)
++          plain = &face;
++    if (plain)
++      for (const auto &piece : otherRooms)
++        prepareHdBody(scene, *piece.instance, own(piece), 0, out, plain);
++  }
+   metrics::setState("mgs.source.complete_instances", completeInstances);
+   metrics::count("mgs.source.visible_instance_captures", visibleInstances);
+   metrics::count("mgs.source.complete_instance_captures", completeInstances);
+@@ -1762,9 +1814,10 @@ recoverSceneReplay(uint32_t listStart, std::span<const uint8_t> ram) {
+         for (const auto id : changedFaces)
+           changed |= uint32_t(id >> 32) == body.instance;
          for (const auto &[id, native] : nativeFaces)
-           submitted |= uint32_t(id >> 32) == body.instance;
+-          submitted |= uint32_t(id >> 32) == body.instance;
++          submitted |= uint32_t(id >> 32) == body.witness;
        }
 -      if (changed || !submitted) {
 +      // Lamps and pictures of a room change all the time; it stays the new one.
@@ -198,6 +721,73 @@ index f35315b..8ed0a34 100644
          metrics::count(changed ? "mgs.hd.changed_packets"
                                 : "mgs.hd.not_submitted");
          if (changed) {
+diff --git a/engine/ps1Runtime/src/games/mgs_scene.cpp b/engine/ps1Runtime/src/games/mgs_scene.cpp
+index 99486ab..1b48692 100644
+--- a/engine/ps1Runtime/src/games/mgs_scene.cpp
++++ b/engine/ps1Runtime/src/games/mgs_scene.cpp
+@@ -1,5 +1,6 @@
+ #include "runtime/games/mgs_scene.h"
+ #include "runtime/cpu_context.h"
++#include "runtime/games/mgs_hd_model.h"
+ #include "runtime/games/mgs_mesh_replay.h"
+ #include "runtime/games/mgs_profile.h"
+ #include "runtime/games/mgs_surface_effects.h"
+@@ -403,6 +404,7 @@ void captureSceneBeforeBounds(recomp_context *ctx) {
+     ++sceneEpoch;
+     instanceLifetimes.clear();
+   }
++  enterHdStage(stage);
+   snap->epoch = sceneEpoch;
+   snap->sequence = ++sequence;
+   snap->vblank = psyq::psyq_state().vsyncCounter.load();
+diff --git a/engine/ps1Runtime/src/gpu/mgs_asset_cache_vulkan.cpp b/engine/ps1Runtime/src/gpu/mgs_asset_cache_vulkan.cpp
+index 8b0aa30..5ce926a 100644
+--- a/engine/ps1Runtime/src/gpu/mgs_asset_cache_vulkan.cpp
++++ b/engine/ps1Runtime/src/gpu/mgs_asset_cache_vulkan.cpp
+@@ -131,4 +131,43 @@ std::unique_ptr<MgsAssetGpuCache> MgsAssetGpuCache::upload(VkPhysicalDevice phys
+       verifyReadback ? ", readback verified" : "");
+   return result;
+ }
++void MgsAssetGpuCache::replace(VkPhysicalDevice physical, VkQueue queue, VkCommandPool pool,
++                               uint32_t offset, std::span<const uint8_t> bytes) {
++  if (bytes.empty() || offset > cache_.bytes().size() || bytes.size() > cache_.bytes().size() - offset)
++    return;
++  Buffer staging(device_);
++  staging.create(physical, bytes.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
++                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
++  staging.map();
++  std::memcpy(staging.mapped, bytes.data(), bytes.size());
++  Command command{device_, pool};
++  VkCommandBufferAllocateInfo allocate{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
++  allocate.commandPool = pool;
++  allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
++  allocate.commandBufferCount = 1;
++  checked(vkAllocateCommandBuffers(device_, &allocate, &command.buffer), "allocate command");
++  VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
++  begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
++  checked(vkBeginCommandBuffer(command.buffer, &begin), "begin update");
++  const VkBufferCopy copy{0, offset, bytes.size()};
++  vkCmdCopyBuffer(command.buffer, staging.buffer, buffer_, 1, &copy);
++  VkBufferMemoryBarrier barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
++  barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
++  barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
++  barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++  barrier.buffer = buffer_;
++  barrier.offset = offset;
++  barrier.size = bytes.size();
++  vkCmdPipelineBarrier(command.buffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
++      VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
++      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
++      0, 0, nullptr, 1, &barrier, 0, nullptr);
++  checked(vkEndCommandBuffer(command.buffer), "end update");
++  VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
++  submit.commandBufferCount = 1;
++  submit.pCommandBuffers = &command.buffer;
++  checked(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE), "submit update");
++  checked(vkQueueWaitIdle(queue), "wait update");
++  metrics::count("mgs.asset_cache.updates");
++}
+ } // namespace ps1::gpu
 diff --git a/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp b/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp
 index 851302e..a62adf8 100644
 --- a/engine/ps1Runtime/src/gpu/modern_replay_vulkan_bake.cpp
@@ -215,3 +805,185 @@ index 851302e..a62adf8 100644
            (byCorners || !packet.originalMesh->lighting.pointLights.empty())) {
          std::vector<OriginalPointLight> own;
          if (byCorners)
+diff --git a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+index 0fa3cb8..9180bde 100644
+--- a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
++++ b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+@@ -27668,6 +27668,10 @@ struct RendererVulkan::Impl {
+       timing::SpeedLog::graphicsWaitNs += uint64_t(
+           std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - before).count());
+     }
++    if (mgsAssetCache)
++      while (const auto pixels = games::mgs::takeHdRoomPixels())
++        mgsAssetCache->replace(physicalDevice, graphicsQueue, commandPool,
++                               pixels->offset, pixels->bytes);
+     consumeGpuTimings(frame);
+     consumeReplayDiagnosticReadback(frame);
+     if (frame.replayCommit != nullptr) {
+diff --git a/engine/ps1Test/runtime/test_mgs_hd_model.cpp b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
+index d003693..49707c7 100644
+--- a/engine/ps1Test/runtime/test_mgs_hd_model.cpp
++++ b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
+@@ -12,11 +12,11 @@ using namespace ps1;
+ using namespace ps1::games;
+ 
+ namespace {
+-void environment(const char *value) {
++void environment(const char *value, const char *name = "PS1_MGS_HD_SNAKE") {
+ #ifdef _WIN32
+-  _putenv_s("PS1_MGS_HD_SNAKE", value);
++  _putenv_s(name, value);
+ #else
+-  setenv("PS1_MGS_HD_SNAKE", value, 1);
++  setenv(name, value, 1);
+ #endif
+ }
+ struct Bytes : std::vector<uint8_t> {
+@@ -495,3 +495,147 @@ TEST(MgsHdModel, OnlyTheSpeakerOfTheFilmMovesTheMouth) {
+   cut.resize(cut.size() - 4);
+   EXPECT_FALSE(load(cut, cache));
+ }
++
++namespace {
++uint64_t stageName(const char *name) {
++  uint64_t value = 0;
++  std::memcpy(&value, name, std::strlen(name));
++  return value;
++}
++// One picture of 2x1 for all stages. Each stage has a room for one original;
++// its light, 40 and 50 of 255 at half strength, lies in place of the normals.
++Bytes roomFile(std::vector<std::pair<const char *, uint32_t>> stages, uint32_t picture = 0,
++               uint32_t space = 32) {
++  std::vector<Bytes> bodies;
++  uint8_t light = 20;
++  for (const auto &[name, asset] : stages) {
++    auto room = body(asset);
++    room.resize(room.size() - 8); // its pixels lie elsewhere
++    const uint32_t length = uint32_t(room.size()) - 32, flags = 4 | 128 | 256;
++    std::memcpy(room.data() + 28, &length, 4);
++    std::memcpy(room.data() + room.size() - 8, &picture, 4);
++    std::memcpy(room.data() + room.size() - 4, &flags, 4);
++    for (unsigned v = 0; v < 3; ++v)
++      room[32 + 24 + v * 28 + 16] = light;
++    light += 5;
++    Bytes set;
++    for (char c : std::string("MGSHD006"))
++      set << c;
++    set << 1u << 1u << asset << uint64_t(0) << uint32_t(room.size());
++    set.insert(set.end(), room.begin(), room.end());
++    set << 0u << 0u;
++    bodies.push_back(set);
++  }
++  Bytes file;
++  for (char c : std::string("MGSROOM1"))
++    file << c;
++  file << uint32_t(stages.size()) << 1u << space << 0u;
++  uint64_t at = 24 + 24 * stages.size() + 16;
++  for (size_t i = 0; i < stages.size(); ++i) {
++    file << stageName(stages[i].first) << at << uint32_t(bodies[i].size()) << 0u;
++    at += bodies[i].size();
++  }
++  file << 2u << 1u << at;
++  for (const auto &b : bodies)
++    file.insert(file.end(), b.begin(), b.end());
++  file << 0xff0000ffu << 0xff00ff00u;
++  return file;
++}
++void loadWithRooms(const Bytes &file, mgs::AssetCache &cache) {
++  static const auto path = std::filesystem::path(testing::TempDir()) /
++                           ("rooms-" + std::to_string(std::random_device{}()) + ".mgshd");
++  std::ofstream(path, std::ios::binary)
++      .write(reinterpret_cast<const char *>(file.data()), std::streamsize(file.size()));
++  environment(path.string().c_str(), "PS1_MGS_HD_ROOMS");
++  EXPECT_TRUE(load(body(0), cache));
++  environment("", "PS1_MGS_HD_ROOMS");
++}
++} // namespace
++
++TEST(MgsHdModel, RoomsComeAndGoWithTheirStage) {
++  auto cache = realCache();
++  if (cache.bytes().empty())
++    GTEST_SKIP() << "needs the local asset cache";
++  loadWithRooms(roomFile({{"s00a", 3}, {"s01a", 3}, {"s02a", 4}}), cache);
++  EXPECT_FALSE(mgs::hasHdModel(3)) << "no stage yet";
++  mgs::enterHdStage(stageName("s00a"), true);
++  ASSERT_TRUE(mgs::hasHdModel(3));
++  EXPECT_TRUE(mgs::hdModelIsRoom(3));
++  EXPECT_FALSE(mgs::hdModelIsRoom(0)) << "a body, not a room";
++  const auto first = mgs::takeHdRoomPixels();
++  ASSERT_TRUE(first);
++  EXPECT_FALSE(mgs::takeHdRoomPixels()) << "only once";
++  EXPECT_EQ(first->bytes.size(), 12u) << "2x1 and its smaller copy";
++  EXPECT_LE(first->offset + first->bytes.size(), cache.bytes().size());
++
++  mgs::SceneSnapshot scene;
++  scene.view = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1000, 1};
++  mgs::SceneInstance instance;
++  instance.asset = 3;
++  instance.models.resize(2);
++  for (auto &m : instance.models)
++    m.presentationWorld = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
++  // One-sided, and which side is seen depends on the triangle: look from both.
++  const auto look = [&] {
++    auto draws = mgs::poseHdModel(scene, instance);
++    if (draws.empty()) {
++      scene.view[0] = scene.view[10] = -1;
++      draws = mgs::poseHdModel(scene, instance);
++    }
++    return draws;
++  };
++  auto draws = look();
++  ASSERT_EQ(draws.size(), 1u);
++  EXPECT_EQ(draws[0].batch->vertices[0][5], 40.f) << "the light, not a normal";
++  EXPECT_EQ(draws[0].texture[0], first->offset);
++
++  // Beside the picture nothing is drawn, whichever side it is.
++  const auto shown = scene.view;
++  scene.projection = 320;
++  EXPECT_EQ(mgs::poseHdModel(scene, instance).size(), 1u);
++  for (const auto &[axis, value] : {std::pair{12, 900.f}, {12, -900.f}, {13, 900.f}, {13, -900.f}, {14, -50.f}}) {
++    scene.view = shown;
++    scene.view[axis] = value;
++    EXPECT_TRUE(mgs::poseHdModel(scene, instance).empty()) << axis << " " << value;
++  }
++  scene.view = shown;
++  scene.projection = 0;
++
++  mgs::enterHdStage(stageName("s01a"), true);
++  const auto second = mgs::takeHdRoomPixels();
++  ASSERT_TRUE(second);
++  EXPECT_NE(second->offset, first->offset) << "the stage before may still be on its way";
++  draws = look();
++  ASSERT_EQ(draws.size(), 1u);
++  EXPECT_EQ(draws[0].batch->vertices[0][5], 50.f);
++  mgs::enterHdStage(stageName("s01a"), true);
++  EXPECT_FALSE(mgs::takeHdRoomPixels()) << "the same stage again";
++
++  mgs::enterHdStage(stageName("s02a"), true);
++  EXPECT_TRUE(mgs::hasHdModel(4));
++  EXPECT_TRUE(mgs::hasHdModel(3)) << "until the picture has changed";
++  mgs::enterHdStage(stageName("title"), true);
++  EXPECT_FALSE(mgs::hasHdModel(3));
++  EXPECT_TRUE(mgs::hasHdModel(0)) << "the people stay";
++}
++
++TEST(MgsHdModel, DamagedRoomsLeaveTheOriginals) {
++  auto cache = realCache();
++  if (cache.bytes().empty())
++    GTEST_SKIP() << "needs the local asset cache";
++  loadWithRooms(roomFile({{"s00a", 3}}, 7), cache);
++  mgs::enterHdStage(stageName("s00a"), true);
++  EXPECT_FALSE(mgs::hasHdModel(3)) << "a picture which does not exist";
++  EXPECT_FALSE(mgs::takeHdRoomPixels());
++  loadWithRooms(roomFile({{"s00a", 3}}, 0, 8), cache);
++  mgs::enterHdStage(stageName("s00a"), true);
++  EXPECT_FALSE(mgs::hasHdModel(3)) << "more pixels than announced";
++  auto cutShort = roomFile({{"s00a", 3}});
++  cutShort.pop_back();
++  loadWithRooms(cutShort, cache);
++  mgs::enterHdStage(stageName("s00a"), true);
++  EXPECT_FALSE(mgs::hasHdModel(3));
++  EXPECT_TRUE(mgs::hasHdModel(0));
++  loadWithRooms({}, cache);
++  EXPECT_TRUE(mgs::hasHdModel(0));
++}

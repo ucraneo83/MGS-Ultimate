@@ -57,12 +57,10 @@ Studied, first room in work. Facts:
   over to the new surfaces.
 - One file for each room, loaded with its stage: all of them at once would not fit into memory.
 
-**State 2026-12-25, evening: the dock works in the game** (`shared/asset-converter/hd_rooms.py`, patch 0014). Not in a release yet: Windows candidate 17 and Steam Deck
-candidate 18 are built from patches 0001 to 0013.
-- Light: read from the memory of a saved state (the game's own corner light), carried over by region; long triangles get corners where the light changes.
-  7,900 triangles become 16,700, 6.7 MB of pictures, 25 seconds to make.
-- Speed at 720p on this PC: 30 of 30 pictures a second with and without it, about 1 ms more for each picture.
-- Under water the new floor gets less light. Walls which Twin Snakes left out (behind its cameras) stay the original's.
-- Still open here: a dark corner beside the lift from below, a thin pane left over at the forklift, a column which covers half of Snake at the lift's
-  right edge, crates which are lower than what one bumps into; the films which play in the dock.
-- Next: one file for each room, loaded with its stage; then the rooms which lie at the same coordinates; then the shifted ones.
+**Done 2026-12-25, evening:** 56 stages (`shared/asset-converter/hd_rooms.py`, table `STAGES`; patch 0014; scripts in `tests/room-tools`). Windows candidate 18 and Steam Deck
+candidate 19 have them.
+- The places which looked unclear above: s05a = area08a (y -1000), s06a = area09a (-6500, 0, -6200), s08b = area12b, s08c = area12c (2250, 0, -6000), s09a = area14a,
+  s10a = area15a (y -8100), s03b = area16a (x 6550), s11d = area17d and s11i = area17e (y -9075), s12 = area20a (y 17875), s14e = area22a, c and d together,
+  s16 = area24a/b (y 10500, 4500, 0; z -4325), s17a = area25a (x 500), s18a = area26a (z 15000), s20a = demo51a, ending = demo51b (4225, 0, -1325).
+- Open: s11h (another floor), s11a/c/e (stairs made of repeated pieces: area18a), s19b (tunnel of repeated pieces: area27b), film stage d11c; moving pictures on walls;
+  a playthrough with an eye on collisions; the real Deck.

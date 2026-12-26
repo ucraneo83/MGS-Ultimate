@@ -35,6 +35,11 @@ settings (it shows only when the model file is there) and press **Save settings*
   AppImage and keep its name; the old `snake.mgshd` can be deleted. **Always copy both files together:** the model file of 2026-12-24, late evening,
   needs Deck candidate 12 or later. It is game data from your own disc: do not share it.
 
+## HD rooms
+The rooms of The Twin Snakes in the light of the original, since Windows candidate 18 and Deck candidate 19. This PC has the file. On the Deck, put
+`builds\steam-deck\rooms.mgshd` beside `characters.mgshd` and the AppImage. Without it the original rooms show; the **HD characters** box switches both.
+Walls to bump into, guards and cameras are the original's, so here and there a crate looks lower than it is.
+
 ## Steam Deck
 1. In Desktop Mode, copy `builds\steam-deck\MGS-Recomp-x86_64.AppImage` and the two folders
    `assets-local\mgs-psx\disc1` and `disc2` (a `.cue` and a `.bin` in each, 1.4 GB together) to the Deck.
@@ -47,6 +52,8 @@ settings (it shows only when the model file is there) and press **Save settings*
 If the AppImage does not start, the Windows ZIP can be tried through Proton in the same way.
 
 ### Deck checklist
+- [ ] New in candidate 19 (**the AppImage and the new file `rooms.mgshd`**; `characters.mgshd` stays): the rooms of The Twin Snakes. Is the speed still right? Does
+  a surface flicker, hang in the air or hide Snake? Do you walk through something, or stop at nothing? The place and a photo help most.
 - [ ] New in candidate 18 (**only the AppImage is new**): the helicopter film without standstills, soft lamps at the heliport, the red lamp beside the dock's lift,
   title without stripes, the Codec in its right shape from the first picture on. Do you still see holes in the helicopter? A photo would help.
 - [ ] New in candidate 17: HD people go white with the picture in the flash of an explosion. The model file is the one of candidate 16.

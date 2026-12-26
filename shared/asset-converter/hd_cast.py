@@ -551,13 +551,13 @@ def pack(asset, joints, V, N, UV, P, F, T, pictures, first=False, one_sided=Fals
     P = np.pad(P, ((0, 0), (0, max(0, 4 - P.shape[1]))))
     order = np.argsort(-P, 1)[:, :4]
     weight = np.take_along_axis(P, order, 1)
-    steps = 16 if np.abs(V).max() < 2000 else int(32000 // np.abs(V).max())  # large machines are stored more coarsely
+    steps = 16 if np.abs(V).max() < 2000 else int(32000 // np.abs(V).max()) or -2  # large machines are stored more coarsely, a room which is too wide in steps of two
     weight = np.round(weight / weight.sum(1, keepdims=True) * 255).astype(int)
     weight[:, 0] += 255 - weight.sum(1)
     body = b''.join(struct.pack('<3f', *j) for j in joints)
     for i in range(len(V)):
         n = N[i] / max(1e-6, np.linalg.norm(N[i]))
-        body += struct.pack('<4h2f4b4B4B', *np.round(V[i] * steps).astype(int), 0 if steps == 16 else steps, *UV[i], *np.round(-n * 127).astype(int), 0,
+        body += struct.pack('<4h2f4b4B4B', *np.round(V[i] * (steps if steps > 0 else 1 / -steps)).astype(int), 0 if steps == 16 else steps, *UV[i], *np.round(-n * 127).astype(int), 0,
                             *order[i], *weight[i])
     body += b''.join(struct.pack('<4I', *f, t) for f, t in zip(F, T))
     pixels = b''

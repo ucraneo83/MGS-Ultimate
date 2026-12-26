@@ -59,3 +59,4 @@ bin/
 *.user
 .DS_Store
 Thumbs.db
+shared/model-validator/raster.so

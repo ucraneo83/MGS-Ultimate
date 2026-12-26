@@ -1,0 +1,1 @@
+python3 /mnt/d/ClaudeCode/MGS-Ultimate/shared/asset-converter/hd_rooms.py join ~/mgs/rooms /mnt/d/ClaudeCode/MGS-Ultimate/assets-local/derived/hd/rooms.mgshd; ls -t ~/mgs/rooms | head -${1:-60} | tr "\n" " "

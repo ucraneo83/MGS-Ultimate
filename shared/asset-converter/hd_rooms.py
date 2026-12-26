@@ -1,22 +1,30 @@
-"""Rooms of The Twin Snakes in the light of the original, for the HD file.
+"""Rooms of The Twin Snakes in the light of the original, for the HD file of rooms.
 
-    python3 hd_rooms.py <mgsone-recomp/scripts> <cache folder> <Twin Snakes image(s), "|" between> <state in that stage> <out.mgshd> [name]
+    python3 hd_rooms.py make <mgsone-recomp/scripts> <cache folder> <Twin Snakes images, "|" between> <folder of states> <work folder> [stage ...]
+    python3 hd_rooms.py join <work folder> <rooms.mgshd>
 
-Needs numpy; run it in WSL. The output holds game data: keep it on the owner's machines.
+Needs numpy; run it in WSL. The states lie in <folder>/rs_<stage>/states/quick_slot_0.ps1s, one in each stage (tests/room_states.sh).
+The output holds game data: keep it on the owner's machines.
 
-Twin Snakes built its rooms on the original's plan: same coordinates, same scale. Its pictures are bright and lit while the game
-runs; the original has its mood in dark pictures and in the light of each corner, which the game works out when it loads a
-stage. That light is read from the memory of a saved state, so it is the console's own. Around every new corner the mean
-colour of the original's surfaces and that of the new pictures are compared; the new light is what turns one into the other.
-Bright signs on dark walls stay bright signs: only the region counts, not the single picture.
+Twin Snakes built its rooms on the original's plan: same scale, and the same coordinates or moved as a whole. Its pictures are
+bright and lit while the game runs; the original has its mood in dark pictures and in the light of each corner, which the game
+works out when it loads a stage. That light is read from the memory of a saved state, so it is the console's own. Around every
+new corner the mean colour of the original's surfaces and that of the new pictures are compared; the new light is what turns
+one into the other. Bright signs on dark walls stay bright signs: only the region counts, not the single picture.
+
+A room of the original is made of several models. Each new triangle goes to the one it lies nearest to, so that whatever the
+game shows or leaves out, the new surfaces follow.
 """
+import hashlib
 import json
+import multiprocessing
 import os
+import pickle
 import struct
 import sys
 from pathlib import Path
 
-os.environ.setdefault('OPENBLAS_NUM_THREADS', '6')
+os.environ.setdefault('OPENBLAS_NUM_THREADS', '2')
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -25,10 +33,74 @@ import tts_extract
 import tts_model
 
 ROOM = 128  # texture flag: the vertex holds a colour in place of a normal
-# original asset, Twin Snakes group and models, shift; deep: below this height it is under water, so much light is left there
-ROOMS = {
-    'dock': dict(asset=2474, group='area01a', models=(0x0A815FAB,), shift=(0, 0, 0), deep=(-1550, .4)),
+SHARED = 256  # texture flag: the picture is stored once for all stages
+FLAT = 512  # texture flag: see-through and lying on a surface (paint, snow), not standing free (a pane)
+# stage: (Twin Snakes group, how far it is moved), ...; the largest model of a group is its room, what else fits the original comes along.
+#   deep: below this height it is under water, so much light is left there. zones: models which the state does not show.
+#   drop: things which the original has as models of their own. dead: pictures of the original which stay with all their surfaces, and those of which only the blood does.
+#   gap: as GAP, for a room with gaps in its walls.
+CORRIDOR = ((0x3554, 0x3556, 0xEA0D, 0x3555, 0x350E, 0x3553, 0xA0B7, 0xA0B6, 0xEA0E, 0xEA0F, 0x51B8, 0xCE89, 0x4671, 0x372C, 0x372B, 0x51B6, 0x51B7,
+             0x4672, 0xCCB6, 0xCCB8, 0xCCB7, 0xCCB5, 0x4673, 0x5E91, 0xA0B5, 0xD982, 0xE498, 0xE499),
+            (0x36EC, 0x36EA, 0x76FA, 0x00EB, 0x423A, 0x423D))  # the soldiers whom Gray Fox met are part of the room
+STAGES = {
+    's00a': dict(of=[('area01a', (0, 0, 0))], deep=(-1550, .4)),
+    's01a': dict(of=[('area02a', (0, 0, 0))]),
+    's02a': dict(of=[('area04a', (0, 0, 0))]),
+    's02b': dict(of=[('area04a', (0, 0, 0))]),
+    's02c': dict(of=[('area07a', (0, 0, 0))]),
+    's02d': dict(of=[('area07a', (0, 0, 0))]),
+    's02e': dict(of=[('area07a', (0, 0, 0))]),
+    's03a': dict(of=[('area05a', (0, 0, 0))]),
+    's03b': dict(of=[('area16a', (6550, 0, 0))]),
+    's03c': dict(of=[('area16a', (6550, 0, 0))]),
+    's03d': dict(of=[('area05a', (0, 0, 0))]),
+    's03e': dict(of=[('area05a', (0, 0, 0))]),
+    's04a': dict(of=[('area06a', (0, 0, 0))]),
+    's04b': dict(of=[('area06b', (0, 0, 0))]),
+    's04br': dict(of=[('area06b', (0, 0, 0))]),
+    's04c': dict(of=[('area06c', (0, 0, 0))]),
+    's05a': dict(of=[('area08a', (0, -1000, 0))]),
+    's06a': dict(of=[('area09a', (-6500, 0, -6200))]),
+    's07a': dict(of=[('area10a', (0, 0, 0))]),
+    's07b': dict(of=[('area13a', (0, 0, 0))]),
+    's07c': dict(of=[('area10a', (0, 0, 0))]),
+    's08a': dict(of=[('area11a', (0, 0, 0))]),
+    's08b': dict(of=[('area12b', (0, 0, 0))]),
+    's08br': dict(of=[('area12b', (0, 0, 0))]),
+    's08c': dict(of=[('area12c', (2250, 0, -6000))], dead=CORRIDOR, gap=250),
+    's08cr': dict(of=[('area12c', (2250, 0, -6000))], dead=CORRIDOR, gap=250),
+    's09a': dict(of=[('area14a', (0, 0, 0))], zones=(9379, 9381, 9382, 9383, 9385, 9386), drop=(0x0AD6451B,)),
+    's10a': dict(of=[('area15a', (0, -8100, -50))], more={0x0A8B6257: (1500, -8100, -24600)}),
+    's10ar': dict(of=[('area15a', (0, -8100, -50))], more={0x0A8B6257: (1500, -8100, -24600)}),
+    's11b': dict(of=[('2:area17b', (0, 0, 0))]),
+    's11d': dict(of=[('2:area17d', (-250, -9075, 0))]),
+    's11g': dict(of=[('2:area17c', (0, 0, 0))]),
+    's11i': dict(of=[('2:area17e', (225, -9075, -225))]),
+    's12a': dict(of=[('area20a', (0, 17875, 0))]),
+    's12b': dict(of=[('area20a', (0, 17875, 0))]),
+    's12c': dict(of=[('area20a', (0, 17875, 0))]),
+    's13a': dict(of=[('2:area21a', (0, 0, 0))]),
+    's14e': dict(of=[('2:area22a', (0, 0, 0)), ('2:area22c', (0, 0, 0)), ('2:area22d', (0, 0, 0))]),
+    's15a': dict(of=[('area23a', (0, 0, 0))]),
+    's15b': dict(of=[('2:area23b', (0, 0, 0))]),
+    's15c': dict(of=[('area23a', (0, 0, 0))]),
+    's16a': dict(of=[('2:area24a', (0, 10500, -4325))]),
+    's16b': dict(of=[('2:area24a', (0, 4500, -4325))]),
+    's16c': dict(of=[('2:area24a', (0, 0, -4325))]),
+    's16d': dict(of=[('2:area24b', (0, 0, -4325))]),
+    's17a': dict(of=[('area25a', (500, 0, 0))], drop=(0x0A079B6F,)),
+    's17ar': dict(of=[('area25a', (500, 0, 0))], drop=(0x0A079B6F,)),
+    's18a': dict(of=[('area26a', (0, 0, 15000))], more={0x0A7211E9: (3600, 0, 50), 0x0A81684B: (0, 0, 15000)}),
+    's19a': dict(of=[('2:area27a', (0, 0, 0))]),
+    's20a': dict(of=[('2:demo51a', (0, 0, 0))]),
+    'd00a': dict(of=[('area01a', (0, 0, 0))], deep=(-1550, .4)),
+    'd01a': dict(of=[('area02a', (0, 0, 0))]),
+    'd03a': dict(of=[('area05a', (0, 0, 0))]),
+    'd16e': dict(of=[('2:area24a', (0, 0, -4325))]),
+    'd18a': dict(of=[('area26a', (0, 0, 15000))], more={0x0A7211E9: (3600, 0, 50), 0x0A81684B: (0, 0, 15000)}),
+    'ending': dict(of=[('2:demo51b', (4225, 0, -1325))]),
 }
+REX = (0x0AE96B98, 0x0AA155F8)  # is no room
 GAP = 500.  # an original wall which mostly has nothing new nearer than this stays
 REACH = 450.  # units: how far around a corner the colours are compared
 EDGE, STEP = 1500., 26.  # an edge gets a corner in its middle if it is longer than this and the light there is off by so much
@@ -36,7 +108,7 @@ EDGE, STEP = 1500., 26.  # an edge gets a corner in its middle if it is longer t
 
 class Original:
     """The room as it lies in memory: corners, their light, pictures."""
-    def __init__(self, scripts, cache, state, asset):
+    def __init__(self, scripts, cache, state, zones=()):
         sys.path.insert(0, str(scripts))
         from mgs_assets import kmd
         self.cache = data = (cache / 'assets.mgsc').read_bytes()
@@ -47,35 +119,52 @@ class Original:
             self.sec[tag.decode()] = off
         ram = state.read_bytes()[476:476 + 0x200000]
         word = lambda a, f='I': struct.unpack_from('<' + f, ram, a & 0x1FFFFF)[0]
-        stage = ram[0xADB34:0xADB3C].split(b'\0')[0].decode()
-        self.tex = {int(o['id'], 16): man['assets'][o['asset']]['texture_index'] for o in man['occurrences']
-                    if man['assets'][o['asset']]['type'] == 'p' and o['stage'] == stage}
-        rec = struct.unpack_from('<8I', data, self.sec['ASST'] + asset * 64 + 32)
-        src = data[self.sec['SRCE'] + rec[4]:self.sec['SRCE'] + rec[4] + rec[5]]
-        parts = kmd(src, True)['models']
-        found = None
+        self.stage = stage = ram[0xADB34:0xADB3C].split(b'\0')[0].decode()
+        here = [o for o in man['occurrences'] if o['stage'] == stage]
+        self.tex = {int(o['id'], 16): man['assets'][o['asset']]['texture_index'] for o in here if man['assets'][o['asset']]['type'] == 'p'}
+        source = {}
+        for asset in {o['asset'] for o in here if man['assets'][o['asset']]['type'] == 'k'}:
+            rec = struct.unpack_from('<8I', data, self.sec['ASST'] + asset * 64 + 32)
+            source[asset] = data[self.sec['SRCE'] + rec[4]:self.sec['SRCE'] + rec[4] + rec[5]]
+        found = {}
         for i in range(word(0x800AE21C)):  # the objects which make up the stage
             objs = word(0x800B9FF8 + i * 4)
-            if word(objs + 46, 'H') == struct.unpack_from('<I', src)[0] and ram[(word(objs + 36) & 0x1FFFFF) + 8:][:24] == src[8:32]:
-                found = objs
+            for asset, src in source.items():
+                if word(objs + 46, 'H') == struct.unpack_from('<I', src)[0] and ram[(word(objs + 36) & 0x1FFFFF) + 8:][:24] == src[8:32]:
+                    found.setdefault(asset, objs)
+        words = np.frombuffer(ram, '<u4')
+        for asset in zones:  # their object is somewhere in memory, with its light
+            src, at = source[asset], -1
+            while asset not in found and (at := ram.find(src[:32], at + 1)) >= 0:
+                for i in np.flatnonzero((words & 0x9FFFFFFF) == (0x80000000 | at)):
+                    objs = int(i) * 4 - 36
+                    if objs > 0 and word(objs + 46, 'H') == struct.unpack_from('<I', src)[0] and word(objs + 72 + 68) >> 24 == 0x80:
+                        found[asset] = objs | 0x80000000
+        found = {a: o for a, o in found.items() if man['assets'][a]['faces'] > 8}
         if not found:
-            raise SystemExit(f'the room {asset} is not in this state (stage {stage})')
-        self.parts, place = len(parts), []
-        Q, L, U, K = [], [], [], []
-        for m, part in enumerate(parts):
-            base = place[part['parent']] if 0 <= part['parent'] < m else np.zeros(3)
-            place.append(base + np.array(part['translation']))
-            if not part['faces']:
-                continue
-            pos = np.array([v[:3] for v in part['positions_i16']], float) + place[-1]
-            light = word(found + 72 + m * 92 + 68)
-            n = part['faces']
-            rgb = np.frombuffer(ram, np.uint8, n * 16, light & 0x1FFFFF).reshape(n, 4, 4)[..., :3] if light else np.full((n, 4, 3), 128)
-            Q.append(pos[np.array(part['corner_vertex_indices']).reshape(n, 4)])
-            L.append(rgb.astype(float))
-            U.append(np.array(part['corner_uv_u8'], float).reshape(n, 4, 2) / 256 if part['corner_uv_u8'] else np.zeros((n, 4, 2)))
-            K += part['face_texture_ids'] or [-1] * n
-        self.quads, self.light, self.uv, self.ids = np.concatenate(Q), np.concatenate(L), np.concatenate(U), K
+            raise SystemExit(f'nothing of a room in this state (stage {stage})')
+        self.assets, self.places = list(found), []
+        Q, L, U, K, O, M = [], [], [], [], [], []
+        for number, asset in enumerate(self.assets):
+            place = []
+            for m, part in enumerate(kmd(source[asset], True)['models']):
+                base = place[part['parent']] if 0 <= part['parent'] < m else np.zeros(3)
+                place.append(base + np.array(part['translation']))
+                if not part['faces']:
+                    continue
+                pos = np.array([v[:3] for v in part['positions_i16']], float) + place[-1]
+                light = word(found[asset] + 72 + m * 92 + 68)
+                n = part['faces']
+                rgb = np.frombuffer(ram, np.uint8, n * 16, light & 0x1FFFFF).reshape(n, 4, 4)[..., :3] if light else np.full((n, 4, 3), 128)
+                Q.append(pos[np.array(part['corner_vertex_indices']).reshape(n, 4)])
+                L.append(rgb.astype(float))
+                U.append(np.array(part['corner_uv_u8'], float).reshape(n, 4, 2) / 256 if part['corner_uv_u8'] else np.zeros((n, 4, 2)))
+                K += part['face_texture_ids'] or [-1] * n
+                O += [number] * n
+                M += [m] * n
+            self.places.append(np.array(place))
+        self.quads, self.light, self.uv, self.ids, self.owner = np.concatenate(Q), np.concatenate(L), np.concatenate(U), K, np.array(O)
+        self.part = np.array(M)  # of its model
 
     def picture(self, tid):
         t = self.tex.get(tid)
@@ -201,27 +290,167 @@ def split(V, UV, L, F, T, light, low, high):
         for i in reversed(back):
             rest.append(done.pop(i)); rest_kinds.append(done_kinds.pop(i))
         todo, kinds = rest, rest_kinds
-        print(f'  {len(done) + len(todo)} triangles', flush=True)
     return np.array(V), np.array(UV), np.array(L), np.array(done), done_kinds
 
 
-def build(name, scripts, cache, discs, state):
-    how = ROOMS[name]
-    old = Original(scripts, cache, state, how['asset'])
-    files = discs.group(how['group'])
+def resting(tri, on, reach):
+    """Which triangles lie on others, no further above or below them than this."""
+    unit = lambda t: (lambda n: n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9))(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]))
+    out = np.zeros(len(tri), bool)
+    if not len(on):
+        return out
+    n, m, c = unit(on), unit(tri), tri.mean(1)
+    for a in range(0, len(tri), 64):
+        p = c[a:a + 64]
+        d = np.einsum('ijk,jk->ij', p[:, None] - on[None, :, 0], n)
+        i, j = np.nonzero((np.abs(d) < reach) & (m[a:a + 64] @ n.T > .98))
+        inside = np.ones(len(i), bool)
+        for k in range(3):
+            e, v = on[j, (k + 1) % 3] - on[j, k], p[i] - on[j, k]
+            inside &= np.einsum('ij,ij->i', np.cross(e, v), n[j]) >= -1
+        out[a + i[inside]] = True
+    return out
+
+
+def highest(where, tri):
+    """Down from each place: the first surface of these and how deep it is, or -1."""
+    out, depth = np.full(len(where), -1), np.full(len(where), np.inf)
+    for i, t in enumerate(tri):
+        box = np.flatnonzero((where[:, [0, 2]] >= t[:, [0, 2]].min(0)).all(1) & (where[:, [0, 2]] <= t[:, [0, 2]].max(0)).all(1))
+        n = np.cross(t[1] - t[0], t[2] - t[0])
+        if not len(box) or abs(n[1]) < 1e-3:
+            continue
+        p = where[box]
+        side = np.array([(t[(k + 1) % 3, 0] - t[k, 0]) * (p[:, 2] - t[k, 2]) - (t[(k + 1) % 3, 2] - t[k, 2]) * (p[:, 0] - t[k, 0]) for k in range(3)])
+        d = p[:, 1] - (t[0, 1] - ((p[:, 0] - t[0, 0]) * n[0] + (p[:, 2] - t[0, 2]) * n[2]) / n[1])
+        ok = ((side >= 0).all(0) | (side <= 0).all(0)) & (d > 1) & (d < depth[box])
+        out[box[ok]], depth[box[ok]] = i, d[ok]
+    return out, depth
+
+
+def together(tri):
+    """Number of the group for each triangle: those which touch belong together."""
+    _, corner = np.unique(np.round(tri.reshape(-1, 3) / 4).astype(int), axis=0, return_inverse=True)
+    corner = corner.reshape(-1, 3)
+    name = np.arange(corner.max() + 1)
+    while True:
+        low = name[corner].min(1)
+        new = name.copy()
+        for k in range(3):
+            np.minimum.at(new, corner[:, k], low)
+        if (new == name).all():
+            return name[corner[:, 0]]
+        name = new
+
+
+def planes(where, normals, wide=False):
+    """Cells of space for each direction, thin along it: two surfaces in the same place share them."""
+    axis = np.abs(normals).argmax(1)
+    around = np.array(np.meshgrid(*[(-1, 0, 1)] * 3)).reshape(3, -1).T if wide else np.zeros((1, 3), int)
+    out = []
+    for k in range(3):
+        size = np.where(np.arange(3) == k, 50, 500)
+        cell = np.floor((where[axis == k] + 40000) / size).astype(np.int64)
+        out.append((axis == k, np.concatenate([(cell + a) @ np.array([1, 4000, 16000000]) for a in around])))
+    return out
+
+
+def pieces(how, discs, tri):
+    """The room and what else of its group lies on the original's surfaces: (model, pictures, shift)."""
+    which, w, _ = points(tri, 200.)
+    known = [np.unique(c) for _, c in planes(np.einsum('ij,ijk->ik', w, tri[which]), np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])[which], True)]
+    taken, out = set(), []
+    for group, shift in how['of']:
+        files, found = discs.group(group), []
+        for ident in files:
+            if ident is None or ident >> 24 != 0x0A or ident in REX + tuple(how.get('drop', ())) or ident in taken:
+                continue
+            model = tts_model.Model(files[ident])
+            t = [[g['corners'][i]['p'] for i in f] for g in model.groups for f in g['triangles']]
+            if len(t) < 10:
+                continue
+            if len({g['textures'][1] for g in model.groups if g['triangles']}) == 1:
+                continue  # a volume in which something happens, not a surface: it would lie in the very place of floor and walls
+            t = np.array(t, float)
+            size, middle = np.ptp(t.reshape(-1, 3), axis=0), (t.reshape(-1, 3).max(0) + t.reshape(-1, 3).min(0)) / 2
+            at = np.array(how.get('more', {}).get(ident, shift), float)
+            which, w, _ = points(t + at, 200.)
+            cells = planes(np.einsum('ij,ijk->ik', w, (t + at)[which]), np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])[which])
+            hit = sum(np.isin(c, k).sum() for (_, c), k in zip(cells, known)) / len(which)
+            found.append((len(t) if size.max() > 14000 else 0, ident, model, hit, size, middle, at, len(t)))
+        room = max(found, key=lambda f: f[0])[1]
+        for _, ident, model, hit, size, middle, at, count in sorted(found, key=lambda f: -f[-1]):
+            own = np.hypot(middle[0], middle[2]) > 1500 or size.max() > 8000  # a door or a man lies at the origin until it is placed
+            if ident == room or ident in how.get('more', ()) or hit > .3 and own and size.max() > 1500:
+                out.append((model, files[0x13000000 | model.archive], at))
+                taken.add(ident)
+                print(f'  {ident:08X} {count} triangles, {hit:.2f} on the original{" (the room)" if ident == room else ""}', flush=True)
+    return out
+
+
+def build(stage, scripts, cache, discs, state):
+    """One stage: a body for each of the original's models which the new room covers, and the pictures."""
+    how = STAGES[stage]
+    old = Original(scripts, cache, state, how.get('zones', ()))
+    both = lambda a: np.concatenate([a[:, [0, 1, 2]], a[:, [0, 2, 3]]])
     V, UV, F, T, images = [], [], [], [], {}
-    for ident in how['models']:
-        model = tts_model.Model(files[ident])
-        images.update(tts_model.textures(files[0x13000000 | model.archive]))
+    for model, archive, shift in pieces(how, discs, both(old.quads)):
+        images.update(tts_model.textures(archive))
         for g in model.groups:
-            if how.get('drop') and how['drop'](g) or not g['triangles']:
+            if not g['triangles']:
                 continue
             first = len(V)
-            V += [c['p'] for c in g['corners']]
+            V += [tuple(np.array(c['p']) + shift) for c in g['corners']]
             UV += [c['uv'] for c in g['corners']]
             F += [[first + i for i in t] for t in g['triangles']]
-            T += [(g['textures'][1], bool(g['flags'] & 0x1000))] * len(g['triangles'])
-    V, UV, F = np.array(V, float) + how['shift'], np.array(UV, float), np.array(F)
+            T += [(g['textures'][1], bool(g['flags'] & 0x1000), bool(g['flags'] & 0x5000))] * len(g['triangles'])
+    V, UV, F = np.array(V, float), np.array(UV, float), np.array(F)
+    # what shines there is drawn a second time with a black picture: only for Twin Snakes' own light
+    def bare(ident):
+        w, h, px, _ = images.get(ident) or (1, 1, bytes(4), 0)
+        return w * h <= 64 and np.frombuffer(px, np.uint8).reshape(-1, 4)[:, :3].max() < 8
+    black = np.array([bare(t[0]) for t in T])
+    layer = np.array([t[2] for t in T])
+    out = np.zeros(len(F), bool)
+    out[black] = resting(V[F][black], V[F][~black & ~layer], 15)
+    # Black lids cover what its cameras never see, and some ceilings can be seen from above. The original shows what is below:
+    # its camera looks into the rooms from there. The top of a lid is all that goes; from inside, nothing changes.
+    t = V[F]
+    up = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    lids = np.flatnonzero((up[:, 1] > .5 * np.maximum(np.linalg.norm(up, axis=1), 1e-9)) & ~out)
+    t, dark = t[lids], black[lids]
+    q = both(old.quads)
+    n = -np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])
+    floor = np.flatnonzero(n[:, 1] > .5 * np.linalg.norm(n, axis=1))
+    shade = np.array([old.picture(i)[..., :3].mean() for i in old.ids] * 2) * both(old.light).mean((1, 2)) / 128
+    w = np.array([[1, 1, 1], [4, 1, 1], [1, 4, 1], [1, 1, 4]], float)
+    w /= w.sum(1, keepdims=True)
+    top = np.einsum('ij,njk->nik', w, t).reshape(-1, 3)
+    hit, deep = highest(top + [0, 700, 0], q[floor])  # what the original has a little above counts as well
+    seen_below = (hit >= 0) & (shade[floor][hit] > 3)
+    count = (seen_below & (deep > np.where(np.repeat(dark, 4), 1000, 2700))).reshape(-1, 4).sum(1)
+    level = ((hit >= 0) & (deep < 1400)).reshape(-1, 4).any(1) & ~dark  # the original has a floor there as well
+    shows = (count >= np.where(dark, 2, 3)) & ~level
+    if shows.any():  # and the rest of the same roof
+        same = np.flatnonzero((count >= 1) & ~level)
+        groups = together(t[same])
+        shows[same[np.isin(groups, groups[shows[same]])]] = True
+    groups = together(t[shows]) if shows.any() else np.zeros(0)
+    which = np.flatnonzero(shows)
+    for group in np.unique(groups):  # no pipes and beams: they are narrow
+        own = which[groups == group]
+        wide = np.ptp(t[own][:, :, [0, 2]].reshape(-1, 2), axis=0)
+        if wide.min() < 1500 and not dark[own].all():
+            shows[own] = False
+    out[lids[shows]] = True
+    print(f'  left out: {(out & black).sum()} of {black.sum()} black triangles, {(out & ~black).sum()} which hide the floor', flush=True)
+    F, T, layer = F[~out], [t for t, o in zip(T, out) if not o], layer[~out]
+    lies = np.zeros(len(F), bool)
+    lies[layer] = resting(V[F][layer], V[F][~layer], 40)
+    share = {}
+    for t, l in zip(T, lies):
+        share.setdefault(t[:2], []).append(l)
+    T = [(*t[:2], np.mean(share[t[:2]]) > .5) for t in T]
     # one corner for each direction it is seen from: a wall must not take the light of the floor
     unit = lambda n: n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
     facing = lambda t: unit(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]))
@@ -238,16 +467,18 @@ def build(name, scripts, cache, discs, state):
     V, UV, N, F = np.array(V2), np.array(UV2), np.array(N2), np.array(F2)
     kinds = sorted(set(T), key=str)
     pictures = []
-    for ident, alpha in kinds:
+    for ident, alpha, lying in kinds:
         w, h, px, _ = images.get(ident) or (1, 1, bytes((128, 128, 128, 255)), 0)
         a = np.frombuffer(px, np.uint8).reshape(h, w, 4).copy()
         if not alpha:
             a[..., 3] = 255
+        elif ((a[..., 3] > 24) & (a[..., 3] < 232)).mean() > .04:  # soft edges, glass
+            a = a.view(hd_cast.Pane)
+            a.lying = lying
         pictures.append(a)
 
     # the original's colours, as they are seen
     q = old.quads
-    both = lambda a: np.concatenate([a[:, [0, 1, 2]], a[:, [0, 2, 3]]])
     tri, lit, uv = both(q), both(old.light), both(old.uv)
     ids = sorted(set(old.ids))
     kind = np.array([ids.index(k) for k in old.ids] * 2)
@@ -256,7 +487,7 @@ def build(name, scripts, cache, discs, state):
     paint = seen([old.picture(i) for i in ids], kind[k], np.einsum('ij,ijk->ik', w, uv[k]))
     light = np.einsum('ij,ijk->ik', w, lit[k])
     where = np.einsum('ij,ijk->ik', w, tri[k])
-    solid = area * (paint[:, 3] > 100)
+    solid = area * (paint[:, 3] > 100) * (paint[:, :3].max(1) > 6)  # black lids say nothing about the light
     at_old, normal_old = where, normal
     where, normal, solid, seen_colour, light = bundled(where, normal, solid, paint[:, :3] * light / 128, light)
     # and the new pictures, bare, as far as the original's room goes
@@ -267,8 +498,8 @@ def build(name, scripts, cache, discs, state):
     near = ((where2 > low) & (where2 < high)).all(1)
     k2, w2, area2, where2 = k2[near], w2[near], area2[near], where2[near]
     paint2 = seen(pictures, which[k2], np.einsum('ij,ijk->ik', w2, UV[F][k2]))
-    where2, normal2, solid2, paint2 = bundled(where2, facing(V[F])[k2], area2 * (paint2[:, 3] > 100), paint2[:, :3])
-    print(f'{name}: {len(V)} corners, compared at {len(where)} places of the original and {len(where2)} of the new room', flush=True)
+    where2, normal2, solid2, paint2 = bundled(where2, facing(V[F])[k2], area2 * (paint2[:, 3] > 100) * (paint2[:, :3].max(1) > 6), paint2[:, :3])
+    print(f'{stage}: {len(V)} corners, compared at {len(where)} places of the original and {len(where2)} of the new room', flush=True)
     grey = np.array([.3, .5, .2])
     tint = lambda c: c / np.maximum(c @ grey, 1)[:, None]
 
@@ -289,52 +520,199 @@ def build(name, scripts, cache, discs, state):
         L = np.where((V[:, 1] < how['deep'][0])[:, None], L * how['deep'][1], L)
     which = np.array([kinds.index(x) for x in T])
     # Twin Snakes left out what its cameras never see. There the original's own surfaces stay, as they are.
+    gap = how.get('gap', GAP)
     alone = np.ones(len(k))
     for a in range(0, len(tri), 512):
         pick = np.flatnonzero((k >= a) & (k < a + 512))
         for part in np.array_split(pick, max(1, len(pick) // 256)):
             p = at_old[part]
-            c = np.flatnonzero(((where2 > p.min(0) - GAP) & (where2 < p.max(0) + GAP)).all(1))
+            c = np.flatnonzero(((where2 > p.min(0) - gap) & (where2 < p.max(0) + gap)).all(1))
             if len(c):
                 d = ((p[:, None] - where2[c][None]) ** 2).sum(2)
                 d[normal_old[part] @ normal2[c].T < .4] = 1e12  # the back of something is not in its place
                 d = d.min(1)
-                alone[part] = d > GAP ** 2
+                alone[part] = d > gap ** 2
     share = np.bincount(k, alone, len(tri)) / np.maximum(np.bincount(k, minlength=len(tri)), 1)
+    owner = np.concatenate([old.owner] * 2)
+    # what the new room does not have stays the original's as a whole: a lift, rails
+    bare = np.bincount(owner[k], alone * area, len(old.assets)) / np.maximum(np.bincount(owner[k], area, len(old.assets)), 1)
+    replaced = [n for n in range(len(old.assets)) if bare[n] < .6]
+    if not replaced:
+        raise SystemExit(f'{stage}: the new room covers nothing')
+    print('  not covered:', ' '.join(f'{old.assets[n]}:{bare[n]:.2f}{"" if n in replaced else " stays"}' for n in range(len(old.assets))), flush=True)
+    # A lift is a model of its own, which moves and is hidden while it is away. The new room has one built in: it must go.
+    drop = np.zeros(len(F), bool)
+    middle, turned = V[F].mean(1), facing(V[F])
+    for n in range(len(old.assets)):
+        count = (old.owner == n).sum()
+        if n in replaced or not 240 <= count <= 260:
+            continue
+        box = q[old.owner == n].reshape(-1, 3)
+        inside = np.flatnonzero(((middle > box.min(0) - 60) & (middle < box.max(0) + 60)).all(1))
+        rest = np.isin(owner[k], replaced) & ((at_old > box.min(0) - 800) & (at_old < box.max(0) + 800)).all(1)
+        for a in range(0, len(inside), 500):
+            own = inside[a:a + 500]
+            d = ((middle[own][:, None] - at_old[rest][None]) ** 2).sum(2) if rest.any() else np.full((len(own), 1), 1e12)
+            if rest.any():
+                d[turned[own] @ normal_old[rest].T < .5] = 1e12
+            drop[own[d.min(1) > 300 ** 2]] = True
+        print(f'  {drop.sum()} triangles of the lift {old.assets[n]} left out', flush=True)
+    F, which = F[~drop], which[~drop]
     wall = np.abs(facing(tri)[:, 1]) < .5  # a crate can be lower than it was: no old lids in the air
-    keep = [i for i in range(len(q)) if wall[i] and share[i] + share[i + len(q)] > 1.1 and old.tex.get(old.ids[i]) is not None]
+    # a floor only where one would look into nothing
+    down = np.flatnonzero(-facing(tri)[:len(q), 1] > .9)
+    down = down[(share[down] + share[down + len(q)] > 1.1) & np.isin(old.owner[down], replaced)]
+    ground = V[F][facing(V[F])[:, 1] > .5]
+    _, deep = highest(q[down].mean(1) + [0, 60, 0], ground)
+    wall[down[deep > 1500]] = True
+    keep = [i for i in range(len(q)) if old.owner[i] in replaced and wall[i] and share[i] + share[i + len(q)] > (1.1 if gap == GAP else .4) and old.tex.get(old.ids[i]) is not None]
+    dead, blood = how.get('dead', ((), ()))
+    painted = {i for i in range(len(q)) if old.ids[i] in blood} - set(keep)  # where the wall itself is there
+    keep = [i for i in range(len(q)) if old.owner[i] in replaced and old.ids[i] in dead + blood] + [i for i in keep if old.ids[i] not in dead + blood]
+    away = -facing(tri)[:len(q)] * 12
     stay = {}
     for i in keep:
-        t_ = stay.setdefault(old.ids[i], len(kinds) + len(stay))
+        t_ = stay.setdefault((old.ids[i], i in painted), len(kinds) + len(stay))
         base = len(V)
-        V, UV, L = np.concatenate([V, q[i]]), np.concatenate([UV, old.uv[i]]), np.concatenate([L, old.light[i]])
+        V, UV, L = np.concatenate([V, q[i] + (away[i] if i in painted else 0)]), np.concatenate([UV, old.uv[i]]), np.concatenate([L, old.light[i]])
         F = np.concatenate([F, [[base, base + 2, base + 1], [base, base + 3, base + 2]]])  # wound the new way
         which = np.append(which, [t_, t_])
-    pictures += [old.picture(i) for i in stay]
-    colour = L / 2  # stored at half
-    joints = np.zeros((old.parts, 3))
-    P = np.zeros((len(V), 4)); P[:, 0] = 1
-    chunk = hd_cast.pack(how['asset'], joints, V, np.tile([0., 0, 1], (len(V), 1)), UV, P, F.tolist(), which.tolist(), pictures, True, True)
-    chunk = bytearray(chunk)
-    head = 32 + 12 * old.parts
-    for i, c in enumerate(np.round(colour).astype(np.uint8)):
-        chunk[head + i * 28 + 16:head + i * 28 + 19] = c.tobytes()
-    at = head + len(V) * 28 + len(F) * 16
-    for i in range(len(pictures)):
-        flags, = struct.unpack_from('<I', chunk, at + i * 16 + 12)
-        struct.pack_into('<I', chunk, at + i * 16 + 12, flags | ROOM)
-    print(f'{name:12} {len(V)} corners, {len(F)} triangles (from {first}), {len(pictures)} pictures, {sum(a.nbytes for a in pictures) / 1e6:.1f} MB; '
-          f'original {len(q)} faces, {len(keep)} of them stay; light {colour.mean(0).round().tolist()} of 128')
-    return bytes(chunk)
+    def stain(a):
+        """Only what is red, with soft edges."""
+        big = a[..., :3].astype(float).repeat(4, 0).repeat(4, 1)
+        for axis in (0, 1):
+            big = sum(np.roll(big, k, axis) * w for k, w in ((-2, .15), (-1, .2), (0, .3), (1, .2), (2, .15)))
+        red = np.clip((big[..., 0] / np.maximum(big[..., 1:].max(-1), 1) - 1.15) * 3, 0, 1)
+        a = np.dstack([big, red * 235]).astype(np.uint8).view(hd_cast.Pane)
+        a.lying = True
+        return a
+    pictures += [stain(old.picture(i)) if red else old.picture(i) for i, red in stay]
+    # Each new triangle belongs to the original's model it lies nearest to. The game shows and hides them by where Snake is, so
+    # where several are about as near, the largest has it: a hole there would be worse than a wall too many.
+    size = np.bincount(owner[k], area, len(old.assets))
+    replaced.sort(key=lambda n: -size[n])
+    # Several models can hold the same floor, for a zone each. Then each gets the new one as well.
+    # Within a model it is the nearest part: the game draws from far to near and puts some parts further back.
+    whose, piece, also = np.full(len(F), replaced[0]), {}, {}
+    parts = np.concatenate([old.part] * 2)
+    middle, turned, best = V[F].mean(1), facing(V[F]), np.full(len(F), np.inf)
+    for rank, n in enumerate(replaced):
+        mine = owner[k] == n
+        kinds_, which_part = np.unique(parts[k[mine]], return_inverse=True)
+        spot, way, _, part = bundled(at_old[mine], normal_old[mine], area[mine], np.eye(len(kinds_))[which_part], cell=250.)
+        part = kinds_[part.argmax(1)]
+        square = (spot ** 2).sum(1)
+        piece[n], also[n] = np.zeros(len(F), int), np.zeros(len(F), bool)
+        for a in range(0, len(F), 200):
+            behind = turned[a:a + 200] @ way.T < .5
+            distance = lambda p: np.sqrt(np.maximum((p ** 2).sum(1)[:, None] + square - 2 * (p @ spot.T), 0)) + 600 * behind
+            d = distance(middle[a:a + 200])
+            piece[n][a:a + 200] = part[d.argmin(1)]
+            d = d.min(1)
+            if len(replaced) > 1:
+                there = d < 330
+                for corner in range(3):
+                    for part_ in (.45, .85):  # some of it is enough: too much is no harm, a hole is
+                        there |= distance(middle[a:a + 200] * (1 - part_) + V[F[a:a + 200, corner]] * part_).min(1) < 330
+                also[n][a:a + 200] = there
+            d = d + 400 * min(rank, 1)
+            nearer = d < best[a:a + 200]
+            whose[a:a + 200][nearer] = n
+            best[a:a + 200][nearer] = d[nearer]
+        if keep:
+            piece[n][-2 * len(keep):] = np.repeat(old.part[keep], 2)
+            also[n][-2 * len(keep):] = False
+    if keep:
+        whose[-2 * len(keep):] = np.repeat(old.owner[keep], 2)
+    names = [hashlib.sha1(repr(a.shape).encode() + a.tobytes()).digest() for a in pictures]
+    chunks = []
+    for n in replaced:
+        mine = np.flatnonzero((whose == n) | also[n])
+        if not len(mine):
+            continue
+        pair, f = np.unique(F[mine] * 1000 + piece[n][mine][:, None], return_inverse=True)
+        used, part = pair // 1000, pair % 1000
+        kinds_, t = np.unique(which[mine], return_inverse=True)
+        joints = old.places[n]
+        P = np.eye(len(joints))[part]
+        pics = [pictures[i] for i in kinds_]
+        chunk = bytearray(hd_cast.pack(old.assets[n], joints, V[used], np.tile([0., 0, 1], (len(used), 1)), UV[used], P, f.reshape(-1, 3).tolist(), t.ravel().tolist(), pics, True, True))
+        head = 32 + 12 * len(joints)
+        light_ = np.round(L[used] / 2).astype(np.uint8)  # stored at half
+        for i, c in enumerate(light_):
+            chunk[head + i * 28 + 16:head + i * 28 + 19] = c.tobytes()
+        at = head + len(used) * 28 + len(mine) * 16
+        for i, p in enumerate(pics):
+            if getattr(p, 'lying', False):
+                flags, = struct.unpack_from('<I', chunk, at + i * 16 + 12)
+                struct.pack_into('<I', chunk, at + i * 16 + 12, flags | FLAT)
+        chunks.append((old.assets[n], bytes(chunk[:at + 16 * len(pics)]), at, [names[i] for i in kinds_]))
+    print(f'{stage:6} {len(V)} corners, {len(F)} triangles (from {first}), {len(pictures)} pictures, {sum(a.nbytes for a in pictures) / 1e6:.1f} MB; '
+          f'original {len(q)} faces, {len(keep)} of them stay; light {(L / 2).mean(0).round().tolist()} of 128', flush=True)
+    return chunks, {n: np.asarray(p) for n, p in zip(names, pictures)}
+
+
+def job(a):
+    stage, scripts, cache, images, states, out = a
+    try:
+        result = build(stage, Path(scripts), Path(cache), tts_extract.Discs(*images.split('|')), Path(states) / f'rs_{stage}/states/quick_slot_0.ps1s')
+    except (Exception, SystemExit) as e:  # the other rooms go on
+        print(f'{stage}: NOT made: {e!r}', flush=True)
+        return
+    (Path(out) / f'{stage}.pkl').write_bytes(pickle.dumps(result))
+
+
+def with_smaller(a):
+    h, w, total = *a.shape[:2], 0
+    while True:
+        total += w * h * 4
+        if w == 1 and h == 1:
+            return total
+        w, h = max(1, w // 2), max(1, h // 2)
+
+
+def join(work, out):
+    numbers, pictures, stages = {}, [], []
+    for f in sorted(Path(work).glob('*.pkl')):
+        chunks, own = pickle.loads(f.read_bytes())
+        body = struct.pack('<8sI', b'MGSHD006', len(chunks))
+        for asset, chunk, at, names in chunks:
+            chunk = bytearray(chunk)
+            for i, name in enumerate(names):
+                if name not in numbers:
+                    numbers[name] = len(pictures)
+                    pictures.append(own[name])
+                flags, = struct.unpack_from('<I', chunk, at + i * 16 + 12)
+                struct.pack_into('<II', chunk, at + i * 16 + 8, numbers[name], flags | ROOM | SHARED)
+            struct.pack_into('<I', chunk, 28, len(chunk) - 32)
+            body += struct.pack('<IIQI', 1, asset, 0, len(chunk)) + chunk + struct.pack('<II', 0, 0)
+        stages.append((f.stem.encode(), body, sum(with_smaller(own[n]) for n in {n for c in chunks for n in c[3]})))
+    space = max(s[2] for s in stages)
+    at = 24 + 24 * len(stages) + 16 * len(pictures)
+    head = struct.pack('<8s4I', b'MGSROOM1', len(stages), len(pictures), space, 0)
+    for name, body, _ in stages:
+        head += name.ljust(8, b'\0') + struct.pack('<QII', at, len(body), 0)
+        at += len(body)
+    for a in pictures:
+        head += struct.pack('<IIQ', a.shape[1], a.shape[0], at)
+        at += a.nbytes
+    with open(out, 'wb') as f:
+        f.write(head)
+        for _, body, _ in stages:
+            f.write(body)
+        for a in pictures:
+            f.write(a.tobytes())
+    print(f'{len(stages)} stages, {len(pictures)} pictures, {at / 1e6:.1f} MB; at most {space / 1e6:.1f} MB of pictures at a time')
 
 
 def main():
-    scripts, cache, images, state, out = sys.argv[1:6]
-    names = sys.argv[6:] or list(ROOMS)
-    discs = tts_extract.Discs(*images.split('|'))
-    for name in names:
-        chunk = build(name, Path(scripts), Path(cache), discs, Path(state))
-        Path(out).write_bytes(struct.pack('<III', 1, ROOMS[name]['asset'], 0) + struct.pack('<II', 0, len(chunk)) + chunk + struct.pack('<II', 0, 0))
+    if sys.argv[1] == 'join':
+        return join(*sys.argv[2:4])
+    scripts, cache, images, states, out = sys.argv[2:7]
+    Path(out).mkdir(parents=True, exist_ok=True)
+    with multiprocessing.get_context('fork').Pool(int(os.environ.get('JOBS', 4)), maxtasksperchild=1) as pool:
+        for _ in pool.imap_unordered(job, [(s, scripts, cache, images, states, out) for s in sys.argv[7:] or list(STAGES) if s in STAGES], 1):
+            pass
 
 
 if __name__ == '__main__':
