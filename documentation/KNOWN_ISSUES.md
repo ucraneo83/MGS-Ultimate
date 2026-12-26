@@ -27,8 +27,6 @@
 - **mgsone-recomp is alpha/UNTESTED:** no certified full campaign; full fights, jeep combat, and a
   continuous playthrough still need work. (Upstream, not ours.)
 - **mgs-snakes locks 60 FPS** (logic tied to frame rate); disc 2 under‑tested; Windows build needs AVX2.
-- **Branch C cinematic editing has no existing tool** — the TTS cutscene data format is not publicly
-  reverse‑engineered. This is the project's biggest unknown.
 - **HD characters, what was seen in the game:** all of these in real scenes, most of them by jumping to the stage
   (`tests/stage_jump.py`), not by playing there: Snake (five outfits), bare-chested Snake, Meryl, disguised Meryl, Meryl in
   the jeep, Otacon, Liquid (coat, wounded), Mantis (coat, fight, dying), Ocelot (coat, revolver), Baker, DARPA chief,
@@ -98,5 +96,5 @@
   case is known.
 - See-through effects inside his own depth range (breath, smoke touching him) can be hidden behind the HD body.
 - Our copy of Twin Snakes disc 2 has a gap of 14,657,162 zero bytes from byte 864,303,432 (exactly two thirds of the file).
-  It hits two music banks and the sound streams 0001, 0003 and 0004, not the models. Branch C needs a complete copy.
+  It hits two music banks and the sound streams 0001, 0003 and 0004, not the models. A complete copy is here since 2026-12-25.
 - Licenses absent on `kmy2obj` and `mgs_compilation_tools`; treat as read‑only reference until clarified.

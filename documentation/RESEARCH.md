@@ -26,7 +26,7 @@ is dropped. PSX‑only tools are retained below for reference where they still i
 - **Activity:** 25 commits, 32 stars, 1 open issue.
 - **Risk:** Medium‑High — third‑party alpha we don't control; full‑game completeness unproven.
 
-## In scope for Branch C (Twin Snakes Faithful)
+## Branch C (Twin Snakes Faithful) - dropped 2026-12-25, kept as a record
 
 ### gminustwo/mgs-snakes ("Twin Snakes Recomp") — **Branch C foundation**
 - **What:** "A static recompilation of Metal Gear Solid: The Twin Snakes (GameCube) for PC."

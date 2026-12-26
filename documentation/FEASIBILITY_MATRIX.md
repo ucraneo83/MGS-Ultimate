@@ -1,5 +1,7 @@
 # FEASIBILITY MATRIX — Branch B & C
 
+**Branch C was dropped by the owner on 2026-12-25; its part below is kept as a record only.**
+
 Risk: Low / Med / High / Very High. Effort: rough engineering size, not calendar time.
 Grounded in verified repo state (see RESEARCH.md). PSX/Branch A components removed.
 

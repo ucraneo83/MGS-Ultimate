@@ -1,5 +1,8 @@
 # CHANGELOG
 
+## 2026-12-25, night - Branch C dropped
+The owner dropped The Twin Snakes, Faithful Edition. No work had begun on it. The project is Branch B, the original game with HD models and rooms.
+
 ## 2026-12-25, evening - The rooms of The Twin Snakes (Windows candidate 18, Steam Deck candidate 19, patch 0014, new file `rooms.mgshd`)
 Asked for by the owner. 56 stages have the new rooms: every area with a room of its own but the helicopter fight, the stairs of the two towers,
 the lift between them and the jeep chase. Five film stages and the ending are among them. The originals show wherever there is no new room.

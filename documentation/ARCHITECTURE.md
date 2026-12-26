@@ -69,4 +69,4 @@ water, stealth and mosaics look sideways and still get their whole half of the s
 | `PS1_MGS_HD_LOG=1` | lists each model of 12 or more parts the first time it appears, and where; `2` lists all models |
 
 ## Branch C
-Not started: Twin Snakes disc 2 is missing.
+Dropped by the owner on 2026-12-25; nothing was built.

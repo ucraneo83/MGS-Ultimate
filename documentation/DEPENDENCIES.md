@@ -31,7 +31,7 @@ visible through `/dev/dxg`. 8 threads, about 7 GB RAM, so use `BUILD_JOBS=2` for
   cross‑compiles from Linux). Keep the clone on the Windows side under `upstream/` and bind‑mount,
   or clone inside WSL on a D:-backed path. Fastest first result: run the prebuilt **alpha.1** Windows
   ZIP to validate discs before building.
-- **Branch C (`mgs-snakes`)** → either WSL (clang/lld/SDL3) or Windows (VS2022 + clang‑cl). Fastest
+- *(dropped 2026-12-25)* **Branch C (`mgs-snakes`)** → either WSL (clang/lld/SDL3) or Windows (VS2022 + clang‑cl). Fastest
   first result: run the prebuilt Windows release against the TTS dump.
 - **Model tools (`mint`, `kmy2obj`)** → native Windows `dotnet build`.
 
