@@ -10,3 +10,6 @@ Working scripts, kept as they were used.
 - In the game: `spots.py` (places on the floor), `play.sh <1|2> <stage:story> ...` (jump there), `pv.py`, `seq.py` (pictures with the console's below),
   `dark.py` (parts of the picture which are black though the console shows something), `floors.py` (floors at another height than the original's), `owners.py` (floors which belong to a model
   the game may hide), `double.py` (surfaces in the same place, which would flicker), `film.sh` (films from their start).
+- Doors: `gaps2.py` (doors and rays, used by the others; reads `doors.json`, written by `doors.py` from the saved states), `slits.py` (open strips beside and above each closed door, new room
+  against original), `hid2.py` (doors which a new wall covers), `cov.py` (how far the first surface is from a door), `dview.py` (doors head-on), `wv.py` (a place from four sides),
+  `tv.py` (pieces of the towers), `tk.py` (see-through faces of the original which stay). `rooms2.py` loads both rooms. They look at the folder of room files named in `RD`.

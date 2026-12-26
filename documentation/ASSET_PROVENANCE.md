@@ -35,7 +35,7 @@ Derived, local only: `derived/hd/characters.mgshd`, SHA-256
 f89e48adb762efc04ba9c558477054b9768fdbce2c545b2cb44b2d9fe30b257e, made by `hd_cast.py`
 from Twin Snakes discs 1 and 2 (groups and model numbers in its tables `CAST`, `MACHINES`, `WEAPONS`, `POSED` and `LIMBS`) and MGS1 disc 1 (joints, and a few kept pieces).
 
-Derived, local only: `derived/hd/rooms.mgshd`, SHA-256 eb538990aca4034625d6072daec7707694c5b1cb75b8b26a3394ac50249fd8bb, made by `hd_rooms.py` from Twin Snakes discs 1 and 2
+Derived, local only: `derived/hd/rooms.mgshd`, SHA-256 03f317f959b9666160bdf98c8b724b1984d8f3932d2c48dcd6574343465caf07, made by `hd_rooms.py` from Twin Snakes discs 1 and 2
 and saved states of MGS1 disc 1 (light, a few kept surfaces).
 
 Disc 2 of Twin Snakes came from the owner's Drive on 2026-12-24 with a gap, and whole on 2026-12-25; `stage.dat`, `demo.dat`, `movie.dat`, `vox.dat`,

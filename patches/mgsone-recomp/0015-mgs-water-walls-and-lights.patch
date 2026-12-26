@@ -12,7 +12,7 @@ index 261c1d2..6ace61e 100644
  void bindScreenEffect(gpu::replay::DrawPacket &packet, uint32_t commandAddress);
  
 diff --git a/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl b/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
-index 720d0c6..ec01642 100644
+index 720d0c6..5de5274 100644
 --- a/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
 +++ b/engine/ps1Runtime/shaders/games/mgs_screen_texture.glsl
 @@ -176,22 +176,24 @@ vec3 mgs_without_light(vec3 seen, out float known) {
@@ -47,7 +47,18 @@ index 720d0c6..ec01642 100644
    if (whole <= 0.0) return current;
    vec3 last = mgs_without_light(mgs_screen_sample(p + vec2(px - x, 0.0), scale, px, top, bottom), sure);
    return mix(current, last, amount * whole);
-@@ -356,7 +358,6 @@ vec3 mgs_water_color(vec2 p, float scale, out vec2 refracted) {
+@@ -214,7 +216,9 @@ vec3 mgs_screen_effect(float scale) {
+     float farFocus=max(nearFocus+1.0,2.0*parameters.x+parameters.y);
+     float coc=depth<nearFocus ? (nearFocus-depth)/nearFocus
+                              : max(0.0,(depth-farFocus)/farFocus);
+-    float radius=min(7.5,coc*9.0);
++    // focus.c lays the picture over itself, half and half, two pixels to the
++    // side. A disk of that radius is as soft; more washes the far walls out.
++    float radius=min(2.0,coc*9.0);
+     if (radius<0.12) return current;
+     vec3 total=current;
+     float weight=1.0;
+@@ -356,7 +360,6 @@ vec3 mgs_water_color(vec2 p, float scale, out vec2 refracted) {
    float time = u_draw.mgs_projection.x / 30.0;
    vec2 local = vec2((p.x-x)/320.0,p.y/224.0);
    vec2 q = local*vec2(1.7777778,1.0);
@@ -55,7 +66,7 @@ index 720d0c6..ec01642 100644
    if (u_draw.mgs_view_rows[4].x != 0.0) {
      // Hot air rises; no blue grade, water caustics or large underwater swells.
      // A smooth 2D flow field replaces the shared wt_view strip mechanism.
-@@ -367,43 +368,19 @@ vec3 mgs_water_color(vec2 p, float scale, out vec2 refracted) {
+@@ -367,43 +370,19 @@ vec3 mgs_water_color(vec2 p, float scale, out vec2 refracted) {
                           (detail-0.5)*0.9) * envelope;
      return mgs_screen_sample(refracted, scale, x, 6.0, 218.0);
    }

@@ -81,7 +81,8 @@
   mouth follows the sound, not the letters; under loud music or noise it can open a little wrongly. Speakers were assigned from the script
   and checked against the voices (90% agreement by voice alone; the rest judged by the text), so a single line may have the wrong mouth.
   Eyes and brows do not move yet. Seen in the game: Meryl and Snake in the ending and under the jeep, Raven before his fight.
-- **Open:** some doorways of the new rooms are wider than the game's doors, so black slits show beside a closed door (seen in `s03a`, the film with Johnny).
+- Doorways of the new rooms fit the game's doors since Windows candidate 20 and Deck candidate 21 (all 173 doors measured). Opening each of them in play is not checked.
+- **Open:** once in 14 runs the film which begins in Otacon's lab showed one picture in plain grey while the sliding door passed close to the camera; it did not come back, so its cause is not known.
 - **Flat layer in 4:3:** radar, life bar and item windows now stand further in from the edges. Not seen yet: pause menu, scope, camera,
   disc change, results, a video clip inside a film.
 - The 24 original models packed several to a file in `s11a`, `s11c` and `s14e` are rooms, not parts of the helicopter as noted here before: 18 floors

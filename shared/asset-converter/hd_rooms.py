@@ -42,6 +42,8 @@ FLAT = 512  # texture flag: see-through and lying on a surface (paint, snow), no
 CORRIDOR = ((0x3554, 0x3556, 0xEA0D, 0x3555, 0x350E, 0x3553, 0xA0B7, 0xA0B6, 0xEA0E, 0xEA0F, 0x51B8, 0xCE89, 0x4671, 0x372C, 0x372B, 0x51B6, 0x51B7,
              0x4672, 0xCCB6, 0xCCB8, 0xCCB7, 0xCCB5, 0x4673, 0x5E91, 0xA0B5, 0xD982, 0xE498, 0xE499),
             (0x36EC, 0x36EA, 0x76FA, 0x00EB, 0x423A, 0x423D))  # the soldiers whom Gray Fox met are part of the room
+# A door which stands further along the same wall there: the two stretches of wall change places. Across from, to; along from, middle, to.
+LAB = [(0, 5240, 5660, 2, 5850, 6850, 9150)]
 STAGES = {
     's00a': dict(of=[('area01a', (0, 0, 0))], deep=(-1550, .4)),
     's01a': dict(of=[('area02a', (0, 0, 0))]),
@@ -61,9 +63,9 @@ STAGES = {
     's04c': dict(of=[('area06c', (0, 0, 0))]),
     's05a': dict(of=[('area08a', (0, -1000, 0))]),
     's06a': dict(of=[('area09a', (-6500, 0, -6200))]),
-    's07a': dict(of=[('area10a', (0, 0, 0))]),
+    's07a': dict(of=[('area10a', (0, 0, 0))], swap=LAB),
     's07b': dict(of=[('area13a', (0, 0, 0))]),
-    's07c': dict(of=[('area10a', (0, 0, 0))]),
+    's07c': dict(of=[('area10a', (0, 0, 0))], swap=LAB),
     's08a': dict(of=[('area11a', (0, 0, 0))]),
     's08b': dict(of=[('area12b', (0, 0, 0))]),
     's08br': dict(of=[('area12b', (0, 0, 0))]),
@@ -183,6 +185,7 @@ TILES = {
              tunnel(15395, model=0x0A883BF4, shift=1317), tunnel(15401, model=0x0A883FF2), tunnel(15404, model=0x0A883FF3),
              tunnel(15392, 15403, model=0x0AF86208), tunnel(15400, model=0x0A883FF2)],
 }
+TILE_SWAP = {('s11c', 10224): [(0, -3050, -2950, 2, -12125, -11805, -8719)]}  # the painted door of tower B, a little further along its wall
 REX = (0x0AE96B98, 0x0AA155F8)  # is no room
 GAP = 500.  # an original wall which mostly has nothing new nearer than this stays
 REACH = 450.  # units: how far around a corner the colours are compared
@@ -207,8 +210,6 @@ class Original:
         self.tex = {int(o['id'], 16): man['assets'][o['asset']]['texture_index'] for o in here if man['assets'][o['asset']]['type'] == 'p'}
         source = {}  # the head as it lies in memory, the parts
         for asset in {o['asset'] for o in here if man['assets'][o['asset']]['type'] == 'k'}:
-            if tiles and asset not in tiles:
-                continue
             rec = struct.unpack_from('<8I', data, self.sec['ASST'] + asset * 64 + 32)
             raw = data[self.sec['SRCE'] + rec[4]:self.sec['SRCE'] + rec[4] + rec[5]]
             if raw[:4] != b'KMDa':
@@ -218,6 +219,9 @@ class Original:
             while struct.unpack_from('<I', raw, at)[0] != own:
                 at += 36 + struct.unpack_from('<I', raw, at + 8)[0] * 88
             source[asset] = raw[at + 4:at + 36], lambda raw=raw, own=own: next(m['parsed']['models'] for m in zmd(raw, True)['models'] if int(m['id'], 16) == own)
+        models = source
+        if tiles:
+            source = {a: source[a] for a in source if a in tiles}
         found = {}
         for i in range(word(0x800AE21C) if not tiles else 0):  # the objects which make up the stage
             objs = word(0x800B9FF8 + i * 4)
@@ -235,11 +239,14 @@ class Original:
                         every.append(objs | 0x80000000)
             if every:
                 found[asset] = every if tiles else every[:1]
+        self.doors = self.closed_doors(ram, word, models)
         found = {a: o for a, o in found.items() if man['assets'][a]['faces'] > 8}
         if not found:
             raise SystemExit(f'nothing of a room in this state (stage {stage})')
+        self.objects = {a: [(np.array(struct.unpack_from('<9h', ram, o & 0x1FFFFF), float).reshape(3, 3) / 4096, np.array(struct.unpack_from('<3i', ram, (o & 0x1FFFFF) + 20), float)) for o in all_] for a, all_ in found.items()}
+        world, self.doors = self.doors, [] if tiles else self.doors
         self.assets, self.places = list(found), []
-        Q, L, U, K, O, M = [], [], [], [], [], []
+        Q, L, U, K, O, M, C = [], [], [], [], [], [], []
         for number, asset in enumerate(self.assets):
             place = []
             for m, part in enumerate(source[asset][1]()):
@@ -258,9 +265,46 @@ class Original:
                 K += part['face_texture_ids'] or [-1] * n
                 O += [number] * n
                 M += [m] * n
+                C += [bool(int(part['flags'], 16) & 2)] * n
             self.places.append(np.array(place))
         self.quads, self.light, self.uv, self.ids, self.owner = np.concatenate(Q), np.concatenate(L), np.concatenate(U), K, np.array(O)
         self.part = np.array(M)  # of its model
+        self.clear = np.array(C)  # see-through where the picture says so
+        if tiles:  # doors in the piece's own measure, from all the places where it stands
+            every = [p for all_ in self.objects.values() for p in all_]
+            low_, high_ = self.quads.reshape(-1, 3).min(0) - 300, self.quads.reshape(-1, 3).max(0) + 300
+            near = {}
+            for m, at in [p for p in every if p[1].any()] or every:  # a pattern of every piece lies at zero
+                for low, high, turn, place in world:
+                    p = m.T @ (place - at)
+                    if ((p > low_) & (p < high_)).all():
+                        near[tuple(np.round(p / 100))] = low, high, m.T @ turn, p
+            self.doors = list(near.values())
+
+    @staticmethod
+    def closed_doors(ram, word, source):
+        """The doors of the stage (door.c), as they stand when it begins: box of the model, turn, place."""
+        heads, out = {head[8:32]: a for a, (head, _) in source.items()}, {}
+        good = lambda p: p >> 21 == 0x400 and p & 3 == 0 and (p & 0x1FFFFF) < 0x1FFF00
+        for level in range(9):
+            head = 0x800AF390 + level * 68
+            actor, guard = word(head + 4), 0
+            while actor != head + 32 and good(actor) and guard < 1024:
+                name = word(actor + 20) & 0x1FFFFF
+                objs = word(actor + 156)
+                if ram[name:name + 7] == b'door.c\0' and good(objs) and good(word(objs + 36)):
+                    asset = heads.get(ram[(word(objs + 36) & 0x1FFFFF) + 8:][:24])
+                    if asset is not None:
+                        at, points = {-1: np.zeros(3)}, []
+                        for m, part in enumerate(source[asset][1]()):
+                            at[m] = at[part['parent'] if 0 <= part['parent'] < m else -1] + np.array(part['translation'], float)
+                            if part['faces']:
+                                points.append(np.array([p[:3] for p in part['positions_i16']], float) + at[m])
+                        p, o = np.concatenate(points), objs & 0x1FFFFF
+                        place = struct.unpack_from('<3i', ram, o + 20)
+                        out[asset, place] = p.min(0), p.max(0), np.array(struct.unpack_from('<9h', ram, o), float).reshape(3, 3) / 4096, np.array(place, float)
+                actor, guard = word(actor + 4), guard + 1
+        return list(out.values())
 
     def picture(self, tid):
         t = self.tex.get(tid)
@@ -270,6 +314,27 @@ class Original:
         ix = np.frombuffer(self.cache, np.uint8, w * h, self.sec['TEXI'] + fp).reshape(h, w).astype(int)
         c = np.frombuffer(self.cache, '<u4', ix.max() + 1, self.sec['PLTE'] + fc * 4)[ix]
         return np.stack([(c >> k & 31) * 255 // 31 for k in (0, 5, 10)] + [(c != 0) * 255], -1).astype(np.uint8)
+
+
+    def see_through(self, tid):
+        """The picture of a see-through face as glass: the console adds, subtracts or halves where a colour is marked."""
+        a, t = self.picture(tid), self.tex.get(tid)
+        if t is None:
+            return a
+        w, h, fp, _, fc, _, flags, _ = struct.unpack_from('<8I', self.cache, self.sec['TEXR'] + t * 32)
+        ix = np.frombuffer(self.cache, np.uint8, w * h, self.sec['TEXI'] + fp).reshape(h, w).astype(int)
+        marked = np.frombuffer(self.cache, '<u4', ix.max() + 1, self.sec['PLTE'] + fc * 4)[ix] >> 15 & 1
+        if not marked.any():
+            return a
+        how, rgb = flags >> 4 & 3, a[..., :3].astype(float)
+        most = rgb.max(-1)
+        cover = [np.full_like(most, 128), most, most, most / 4][how]
+        colour = [rgb, rgb * 255 / np.maximum(most, 1)[..., None], rgb * 0, rgb * 255 / np.maximum(most, 1)[..., None]][how]
+        on = marked.astype(bool)
+        a[on] = np.dstack([colour, cover]).round().astype(np.uint8)[on]
+        a = a.view(hd_cast.Pane)
+        a.lying = False
+        return a
 
 
 def points(tri, step=250.):
@@ -387,6 +452,240 @@ def split(V, UV, L, F, T, light, low, high):
             rest.append(done.pop(i)); rest_kinds.append(done_kinds.pop(i))
         todo, kinds = rest, rest_kinds
     return np.array(V), np.array(UV), np.array(L), np.array(done), done_kinds
+
+
+def ray(tri, start, way, far):
+    """How far the first triangle is, and which."""
+    a, b = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+    p = np.cross(way, b)
+    q = (a * p).sum(1)
+    ok = np.abs(q) > 1e-6
+    q = np.where(ok, q, 1)
+    s = start - tri[:, 0]
+    u, c = (s * p).sum(1) / q, np.cross(s, a)
+    v, t = (c @ way) / q, (b * c).sum(1) / q
+    t = np.where(ok & (u >= -1e-4) & (v >= -1e-4) & (u + v <= 1.0001) & (t > 0) & (t < far), t, far)
+    i = int(t.argmin()) if len(t) else -1
+    return (float(t[i]), i) if len(t) and t[i] < far else (far, -1)
+
+
+def swapped(V, UV, F, T, where):
+    """Two stretches of a wall change places: `where` = axis across, from, to, axis along, from, middle, to."""
+    across, a0, a1, along, z0, z1, z2 = where
+    keep = ~((V[F][:, :, across] > a0) & (V[F][:, :, across] < a1)).all(1)
+    keep |= (V[F][:, :, along] >= z2).all(1) | (V[F][:, :, along] <= z0).all(1)
+    pieces_, new = [np.concatenate([V[F[i]], UV[F[i]]], 1) for i in np.flatnonzero(~keep)], []
+    names = [T[i] for i in np.flatnonzero(~keep)]
+    def cut(poly, at, side):
+        out = []
+        for i in range(len(poly)):
+            a, b = poly[i], poly[(i + 1) % len(poly)]
+            da, db = side * (a[along] - at), side * (b[along] - at)
+            if da >= 0:
+                out.append(a)
+            if da * db < 0:
+                out.append(a + (b - a) * (da / (da - db)))
+        return out
+    for poly, name in zip(pieces_, names):
+        for low, high, move in ((-1e9, z0, 0), (z0, z1, z2 - z1), (z1, z2, z0 - z1), (z2, 1e9, 0)):
+            part = cut(cut(list(poly), low, 1), high, -1)
+            for i in range(1, len(part) - 1):
+                t = np.array([part[0], part[i], part[i + 1]])
+                if np.linalg.norm(np.cross(t[1, :3] - t[0, :3], t[2, :3] - t[0, :3])) > 1:
+                    t[:, along] += move
+                    new.append((t, name))
+    base = len(V)
+    V, UV = np.concatenate([V, *(t[:, :3] for t, _ in new)]), np.concatenate([UV, *(t[:, 3:] for t, _ in new)])
+    F = np.concatenate([F[keep], base + np.arange(3 * len(new)).reshape(-1, 3)])
+    print(f'  {len(pieces_)} triangles of a wall change places', flush=True)
+    return V, UV, F, [t for t, k in zip(T, keep) if k] + [n for _, n in new]
+
+
+def built_in(doors, V, F, old, holes=None):
+    """Closed doors which are part of the new room, where the original leaves the way open: which triangles they are."""
+    out = np.zeros(len(F), bool)
+    for low, high, turn, place in doors:
+        w = 0 if high[0] - low[0] >= high[2] - low[2] else 2
+        k = 2 - w
+        middle = (low + high) / 2
+        mine = np.flatnonzero((np.abs(V[F].mean(1) - place) < 5000).all(1))
+        t, was = V[F[mine]], old[(np.abs(old.mean(1) - place) < 5000).all(1)]
+        for side in (1, -1):
+            way, hits, deep = np.zeros(3), [], []
+            way[k] = side
+            for a in (.15, .35, .5, .65, .85):
+                for b in (.3, .6, .85):
+                    p = middle.copy()
+                    p[w], p[1] = low[w] + a * (high[w] - low[w]), low[1] + b * (high[1] - low[1])
+                    start = turn @ p + place
+                    d, i = ray(t, start, turn @ way, 450)
+                    if i >= 0 and ray(was, start, turn @ way, 700)[1] < 0:
+                        hits.append(i)
+                        deep.append(d)
+            if len(hits) < 12:
+                continue
+            q = (t - place) @ turn
+            flat = np.abs((q[:, :, k] - middle[k]) * side - np.median(deep)).max(1) < 100
+            flat &= (np.abs(q[:, :, w] - middle[w]).max(1) < (high[w] - low[w]) / 2 + 600) & (q[:, :, 1].min(1) > low[1] - 100)
+            own = np.flatnonzero(flat)
+            groups = together(t[own])
+            leaf = own[np.isin(groups, groups[np.isin(own, hits)])]
+            if high[k] - low[k] > 50:  # no locker: a door painted on the wall
+                if holes is not None:
+                    holes.append((low, high, turn, place, w, float(np.median(deep)) * side + middle[k]))
+                continue
+            box = q[leaf].reshape(-1, 3)
+            print(f'  a door built in at {np.round(place).astype(int).tolist()}: {len(leaf)} triangles, {np.ptp(box[:, w]):.0f} wide, {np.ptp(box[:, 1]):.0f} high, goes', flush=True)
+            out[mine[leaf]] = True
+    return out
+
+
+def cut_way(hole, V, UV, L, F, which):
+    """Cuts a doorway of the size of the door out of the wall in front of it."""
+    low, high, turn, place, w, deep = hole
+    k = 2 - w
+    q = (V[F] - place) @ turn
+    flat = (np.abs(q[:, :, k] - deep) < 30).all(1) & (q[:, :, w].max(1) > low[w]) & (q[:, :, w].min(1) < high[w]) & (q[:, :, 1].max(1) > low[1]) & (q[:, :, 1].min(1) < high[1])
+    def cut(poly, axis, at, side):
+        out = []
+        for i in range(len(poly)):
+            a, b = poly[i], poly[(i + 1) % len(poly)]
+            da, db = side * (a[axis] - at), side * (b[axis] - at)
+            if da >= 0:
+                out.append(a)
+            if da * db < 0:
+                out.append(a + (b - a) * (da / (da - db)))
+        return out
+    new, names = [], []
+    for i in np.flatnonzero(flat):
+        poly = list(np.concatenate([q[i], UV[F[i]], L[F[i]]], 1))
+        inner = cut(cut(poly, w, low[w], 1), w, high[w], -1)
+        for part in (cut(poly, w, low[w], -1), cut(poly, w, high[w], 1), cut(inner, 1, low[1], -1) if inner else [], cut(inner, 1, high[1], 1) if inner else []):
+            for j in range(1, len(part) - 1):
+                t = np.array([part[0], part[j], part[j + 1]])
+                if np.linalg.norm(np.cross(t[1, :3] - t[0, :3], t[2, :3] - t[0, :3])) > 1:
+                    new.append(t)
+                    names.append(which[i])
+    print(f'  a doorway cut at {np.round(place).astype(int).tolist()}: {flat.sum()} triangles become {len(new)}', flush=True)
+    if not new:
+        return V, UV, L, F[~flat], which[~flat]
+    t, base = np.concatenate(new), len(V)
+    return (np.concatenate([V, t[:, :3] @ turn.T + place]), np.concatenate([UV, t[:, 3:5]]), np.concatenate([L, t[:, 5:]]),
+            np.concatenate([F[~flat], base + np.arange(len(t)).reshape(-1, 3)]), np.append(which[~flat], names).astype(which.dtype))
+
+
+def door_frames(doors, V, UV, F, which, plain, others, old, pictures):
+    """Twin Snakes has wider doors: beside and above the game's own ones its openings leave a strip through which one looks into the dark. The new
+    wall goes on there up to the door, where the original's wall is. `plain`: which pictures are solid; `others`: what else stands there. The piece of
+    wall which goes on is the one whose picture has nothing dark at the new place and the colour of the wall around.
+    Returns corners, texture coordinates, normals and pictures of quads."""
+    out, notes = [], []
+    unit = lambda n: n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9)
+    for low, high, turn, place in doors:
+        w = 0 if high[0] - low[0] >= high[2] - low[2] else 2  # across the door
+        k = 2 - w
+        half, middle = (high[k] - low[k]) / 2, (low + high) / 2
+        near = lambda t: (np.abs(t.mean(1) - place) < 7000).all(1)
+        mine = np.flatnonzero(near(V[F]))
+        new, was = V[F[mine]], old[near(old)]
+        new = np.concatenate([new, others[near(others)]])
+        world = lambda p: turn @ p + place
+        for front in (1, -1):  # seen from there
+            way = np.zeros(3); way[k] = -front
+            def strip(axis, sign):
+                wide, depth = 0, []
+                for off in range(12, 1300, 25):
+                    free = 0
+                    for part in (.2, .5, .8):
+                        p = middle.copy()
+                        if axis == w:
+                            p[w] = high[w] + off if sign > 0 else low[w] - off
+                            p[1] = low[1] + part * (high[1] - low[1])
+                        else:
+                            p[w], p[1] = low[w] + part * (high[w] - low[w]), high[1] + off
+                        start, far = world(p - way * (500 + half)), 900 + 2 * half
+                        then = ray(was, start, turn @ way, far)[0]
+                        if then < 520 + 2 * half and ray(new, start, turn @ way, far)[0] > max(then + 2 * half + 60, 530):
+                            free += 1
+                            depth.append(then - 500)
+                    if free < 2:
+                        break
+                    wide = off + 13
+                return wide, float(np.median(depth)) if depth else 0.
+            left, right, top = strip(w, -1), strip(w, 1), strip(1, 1)
+            left, right, top = (a if 30 < a[0] <= limit else (0, 0.) for a, limit in ((left, 620), (right, 620), (top, 920)))
+            if not (left[0] or right[0] or top[0]):
+                continue
+            face = middle[k] + front * half
+            level = max(min([-a[1] for a in (left, right, top) if a[0]]), 5)  # the original's wall stands so far before the door
+            plane = face + front * (level - 6)  # a little behind the new wall, which it runs into
+            # the picture with the most wall around this door, and the triangle of it which is nearest
+            t = V[F[mine]]
+            n = unit(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])) @ turn
+            c = (t.mean(1) - place) @ turn
+            area = np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1) / 2
+            good = (n[:, k] * front > .9) & (np.abs(c[:, k] - plane) < 420) & (np.abs(c[:, w] - middle[w]) < (high[w] - low[w]) / 2 + 2500) & (c[:, 1] > low[1]) & (c[:, 1] < high[1] + 1500)
+            good &= plain[which[mine]] & (area > 2e4)
+            if not good.any():
+                notes.append('no wall to go on with')
+                continue
+            pick = np.flatnonzero(good)
+            pick = pick[np.argsort(-area[pick])][:160]
+            spread = np.bincount(which[mine][good], area[good])
+            def seen(image, uv):
+                h, wd = image.shape[:2]
+                return image[(np.floor(uv[..., 1] * h).astype(int)) % h, (np.floor(uv[..., 0] * wd).astype(int)) % wd, :3].astype(float)
+            grid = np.array([(1 - i - j, i, j) for i in (.1, .3, .5, .7) for j in (.1, .3, .5, .7) if i + j < .95])
+            looks = np.array([seen(pictures[which[mine[i]]], grid @ UV[F[mine[i]]]).mean(0) for i in pick])
+            wall = (looks * area[pick][:, None]).sum(0) / area[pick].sum()
+            lies = [np.linalg.lstsq(np.column_stack([((t[i] - place) @ turn)[:, [w, 1]], np.ones(3)]), UV[F[mine[i]]], rcond=None)[0] for i in pick]
+            quads = []  # across, up, depth of the four corners; normal
+            a, b, up = low[w] - left[0] - 30 * bool(left[0]), high[w] + right[0] + 30 * bool(right[0]), high[1] + top[0] + 30 * bool(top[0])
+            inner = face - front * 5
+            def panel(x0, x1, y0, y1):
+                for y in np.linspace(y0, y1, max(1, int(np.ceil((y1 - y0) / 600))) + 1)[:-1]:
+                    y2 = y + (y1 - y0) / max(1, int(np.ceil((y1 - y0) / 600)))
+                    quads.append(([(x0, y, plane), (x1, y, plane), (x1, y2, plane), (x0, y2, plane)], (0, 0, front)))
+            if left[0]:
+                panel(a, low[w], low[1], high[1])
+                quads.append(([(low[w], low[1], plane), (low[w], low[1], inner), (low[w], high[1], inner), (low[w], high[1], plane)], (1, 0, 0)))
+            if right[0]:
+                panel(high[w], b, low[1], high[1])
+                quads.append(([(high[w], low[1], plane), (high[w], low[1], inner), (high[w], high[1], inner), (high[w], high[1], plane)], (-1, 0, 0)))
+            if top[0]:
+                panel(a, b, high[1], up)
+                quads.append(([(low[w], high[1], plane), (high[w], high[1], plane), (high[w], high[1], inner), (low[w], high[1], inner)], (0, -1, 0)))
+            ready = []
+            for corners, (nx, ny, nz) in quads:
+                p = np.zeros((4, 3)); p[:, w], p[:, 1], p[:, k] = np.array(corners).T
+                normal = np.zeros(3); normal[w], normal[1], normal[k] = nx, ny, nz
+                # the picture goes on round the corner
+                flat = np.column_stack([p[:, w] + (p[:, k] - plane) * (nx != 0), p[:, 1] + (p[:, k] - plane) * (ny != 0), np.ones(4)])
+                m = np.linspace(.04, .96, 9)
+                m, o = (g.reshape(-1, 1) for g in np.meshgrid(m, m))
+                inside = (flat[0] * (1 - m) + flat[1] * m) * (1 - o) + (flat[3] * (1 - m) + flat[2] * m) * o
+                cost = []
+                for j, i in enumerate(pick):
+                    c_ = seen(pictures[which[mine[i]]], inside @ lies[j])
+                    cost.append(4 * (c_.max(1) < .3 * wall.max()).mean() + np.abs(c_.mean(0) - wall).mean() / max(wall.max(), 1) + .5 * c_.std(0).mean() / max(wall.max(), 1)
+                                + np.linalg.norm((c[i] - p.mean(0))[[w, 1]]) / 8000)
+                ready.append((p, flat, normal, np.array(cost)))
+            of = which[mine[pick]]
+            total = {q_: sum(r_[3][of == q_].min() for r_ in ready) / len(ready) - .3 * spread[q_] / spread.max() for q_ in set(of.tolist())}
+            picture = min(total, key=total.get)  # one picture for the whole frame
+            last = None
+            for p, flat, normal, cost in ready:
+                cost = np.where(of == picture, cost, 1e9)
+                if last is not None and np.abs(flat[0] - last[0][3]).max() < 1:  # goes on above the piece before: so does the picture
+                    step = np.array([np.abs((d_ + .5) % 1 - .5).max() for d_ in (flat[0] @ (l_ - last[1]) for l_ in lies)])
+                    cost = cost + np.minimum(step * 6, 1.5)
+                j = int(cost.argmin())
+                last = flat, lies[j]
+                out.append((p @ turn.T + place, flat @ lies[j], turn @ normal, picture))
+            notes.append(f'{left[0]}/{right[0]}/{top[0]}')
+    if notes:
+        print(f'  doors: {len(doors)}, frames ' + ' '.join(notes), flush=True)
+    return out
 
 
 def cut_paint(V, UV, L, F, T):
@@ -663,7 +962,7 @@ def build(stage, scripts, cache, discs, state):
         except SystemExit:
             print(f'{stage} {assets[0]}: not in this state, stays the original', flush=True)
             continue
-        own, seen_ = dress(f'{stage} {assets[0]}', dict(of=[], fixed=fixed), old, discs)
+        own, seen_ = dress(f'{stage} {assets[0]}', dict(of=[], fixed=fixed, swap=TILE_SWAP.get((stage, assets[0]), ())), old, discs)
         chunks += own
         pictures.update(seen_)
     return chunks, pictures
@@ -699,6 +998,8 @@ def dress(stage, how, old, discs):
             T += [(picture, False, False)] * 2
         print(f'  {skinned.sum()} faces of the original with new pictures', flush=True)
     V, UV, F = np.array(V, float), np.array(UV, float), np.array(F)
+    for where in how.get('swap', ()):
+        V, UV, F, T = swapped(V, UV, F, T, where)
     # what shines there is drawn a second time with a black picture: only for Twin Snakes' own light
     def bare(ident):
         w, h, px, _ = images.get(ident) or (1, 1, bytes(4), 0)
@@ -881,9 +1182,43 @@ def dress(stage, how, old, discs):
     painted = {i for i in range(len(q)) if old.ids[i] in blood} - set(keep)  # where the wall itself is there
     keep = [i for i in range(len(q)) if old.owner[i] in replaced and old.ids[i] in dead + blood] + [i for i in keep if old.ids[i] not in dead + blood]
     away = -facing(tri)[:len(q)] * 12
+    standing = np.concatenate([q[~np.isin(old.owner, replaced)], q[keep]])
+    plain = np.array([a[..., 3].min() > 200 and not isinstance(a, hd_cast.Pane) for a in pictures] + [False])
+    holes = []
+    built_in(old.doors, V, F, tri, holes)
+    for hole in holes:
+        V, UV, L, F, which = cut_way(hole, V, UV, L, F, which)
+    for _ in range(4):  # a door has more than one layer
+        gone = built_in(old.doors, V, F, tri)
+        if not gone.any():
+            break
+        F, which = F[~gone], which[~gone]
+    frames = door_frames(old.doors, V, UV, F, which, plain, both(standing), tri, pictures)
+    if frames:
+        P, W, D = np.concatenate([f[0] for f in frames]), np.concatenate([f[1] for f in frames]), np.repeat([f[2] for f in frames], 4, 0)
+        base, bright = len(V), lamp(P, D)
+        faces_, way_ = V[F], -facing(V[F])
+        way_ = way_ if (way_[which == frames[0][3]] @ np.array([f[2] for f in frames]).T > .9).any() else -way_
+        for i, (p, _, n, t_) in enumerate(frames):  # not brighter than the wall it goes on from
+            same = np.flatnonzero((which == t_) & (np.abs(faces_.mean(1) - p.mean(0)) < 2500).all(1))
+            same = same[way_[same] @ n > .9] if (way_[same] @ n > .9).any() else same
+            if len(same):
+                most = np.percentile((L[F[same]] @ grey), 75) * 1.1
+                part = bright[i * 4:i * 4 + 4]
+                part *= np.minimum(1, most / np.maximum(part @ grey, 1))[:, None]
+        # nothing of the original in the middle of it: the key pad has its new place
+        c_ = q.mean(1)
+        hidden = {i for i in keep for p, _, n, _ in frames if ((c_[i] > p.min(0) - 60) & (c_[i] < p.max(0) + 60)).all()}
+        keep = [i for i in keep if i not in hidden]
+        V, UV, L = np.concatenate([V, P]), np.concatenate([UV, W]), np.concatenate([L, bright])
+        for i, (p, _, n, t_) in enumerate(frames):
+            a = base + i * 4
+            turned = np.cross(p[1] - p[0], p[2] - p[0]) @ n < 0
+            F = np.concatenate([F, [[a, a + 2, a + 1], [a, a + 3, a + 2]] if turned else [[a, a + 1, a + 2], [a, a + 2, a + 3]]])
+            which = np.append(which, [t_, t_])
     stay = {}
     for i in keep:
-        t_ = stay.setdefault((old.ids[i], i in painted), len(kinds) + len(stay))
+        t_ = stay.setdefault((old.ids[i], i in painted, bool(old.clear[i])), len(kinds) + len(stay))
         base = len(V)
         V, UV, L = np.concatenate([V, q[i] + (away[i] if i in painted else 0)]), np.concatenate([UV, old.uv[i]]), np.concatenate([L, old.light[i]])
         F = np.concatenate([F, [[base, base + 2, base + 1], [base, base + 3, base + 2]]])  # wound the new way
@@ -897,7 +1232,7 @@ def dress(stage, how, old, discs):
         a = np.dstack([big, red * 235]).astype(np.uint8).view(hd_cast.Pane)
         a.lying = True
         return a
-    pictures += [stain(old.picture(i)) if red else old.picture(i) for i, red in stay]
+    pictures += [stain(old.picture(i)) if red else old.see_through(i) if clear else old.picture(i) for i, red, clear in stay]
     # Each new triangle belongs to the original's model it lies nearest to. The game shows and hides them by where Snake is, so
     # where several are about as near, the largest has it: a hole there would be worse than a wall too many.
     size = np.bincount(owner[k], area, len(old.assets))

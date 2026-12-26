@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 2026-12-26 - Doors (Windows candidate 20, Steam Deck candidate 21, new `rooms.mgshd` and program; `characters.mgshd` stays)
+Asked for by the owner: the black slits beside closed doors.
+- **Gaps beside and above doors:** Twin Snakes has wider doorways than the original in many rooms, so one looked past the closed door into the dark. The new wall
+  now goes on up to the game's own door, with its own pictures and light. `slits.py` measures all 173 doors in the 44 stages whose saved state has doors: no gap is left.
+- **A door behind a wall** (`s07a`, `s07c`): the door at (5500, 0, 7500) stands 1000 units further along its wall in Twin Snakes. Snake walked through a wall
+  and an open doorway led nowhere. The two stretches of wall change places.
+- **Doors built into the new rooms** which would stay shut when the game's door opens: the locker in Otacon's lab (`s08b`, `s08br`) and the exit of tower B (`s11c`), where
+  door and wall are one painted picture. The locker's are gone; the tower's wall has a doorway of the right size.
+- **Far walls smeared in some films** (seen in `s03a`, after the cell): the original softens what is out of focus by laying the picture over itself two pixels to the side. The
+  recompiler had made a lens blur of up to 7.5 pixels of it. Now 2 pixels at most (patch 0015).
+- **Black squares and panes** (seen from above in the Ninja's fight, `s08b`): where Twin Snakes has nothing in the place of a lamp's glow, a pane or a painted shadow, the original's
+  own face stays, but it was drawn solid. 19 stages had such faces, 373 together. They add, halve or subtract again, as their pictures say.
+- Tools: `slits.py`, `hid2.py`, `dview.py`, `wv.py`, `tv.py` in `tests/room-tools`.
+- Checked beside the console's picture: 12 films, in the cells (`s03a` twice, `s03d`, `d03a`), Baker's room, Mantis's corridor, Otacon's lab (three, with the Ninja's fight), tower B,
+  `s15a` and REX's control room. The moved door of `s07a` and the exit of tower B were compared in the room files only, not in the game.
+  Unit tests: 1,399 passed, 0 failed; mgsController 25 of 25. Not checked: opening every door in play, the real Deck.
+- SHA-256: Windows runtime b6e17bc9..., AppImage dcf471d0..., `rooms.mgshd` 03f317f9... (215.0 MB); `characters.mgshd` f89e48ad... as before.
+
 ## 2026-12-25, 23:00 - Water, walls and lights (Windows candidate 19, Steam Deck candidate 20, patch 0015, both model files new)
 From the owner's play test of Deck candidate 19: the opening, the dock and the helicopter film.
 - **The waves under water are back** (submarine, leaving the pod, the swim up). The original takes every row of the picture from up to four rows above or below, by a sine

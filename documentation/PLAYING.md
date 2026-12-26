@@ -52,6 +52,8 @@ Walls to bump into, guards and cameras are the original's, so here and there a c
 If the AppImage does not start, the Windows ZIP can be tried through Proton in the same way.
 
 ### Deck checklist
+- [ ] New in candidate 21 (**copy the AppImage and `rooms.mgshd`**, `characters.mgshd` stays; allow running as a program again): no black slits beside closed doors. Go through
+  every door you meet: does it slide open cleanly, and does nothing stand in the doorway? Otacon's locker, and the exits of both towers.
 - [ ] New in candidate 20 (**copy all three files**: AppImage, `characters.mgshd`, `rooms.mgshd`, and allow running as a program again): waves under water, the light at the surface, the
   control room of the submarine, the shadow of the diving gear, the helicopter film, the helipad's searchlights. Lean on walls everywhere: is Snake always fully visible?
 - [ ] New on 2026-12-25, late night (**only `rooms.mgshd` is new**; AppImage and `characters.mgshd` stay): stairs of both towers, the lift, the jeep chase, the roof of the
