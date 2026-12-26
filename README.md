@@ -40,4 +40,4 @@ builds/ patches/ backups/   (git-ignored)                  documentation/  the d
 ## Next steps
 1. Branch B: Windows candidate 18 and Steam Deck candidate 19 are built, with the rooms of The Twin Snakes, HD people who talk in the films, animals, machines, weapons and objects. Next: play-test (`documentation/PLAYING.md`).
 2. After the play test: fix what it shows.
-3. The rooms which are still the original's (list in `documentation/ROADMAP.md`).
+3. All rooms of the game now have new ones; small parts are still the original's (list in `documentation/KNOWN_ISSUES.md`).

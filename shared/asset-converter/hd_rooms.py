@@ -75,6 +75,11 @@ STAGES = {
     's11b': dict(of=[('2:area17b', (0, 0, 0))]),
     's11d': dict(of=[('2:area17d', (-250, -9075, 0))]),
     's11g': dict(of=[('2:area17c', (0, 0, 0))]),
+    # The roof: Twin Snakes has other holes in the floor. Hut, walls, pillars and rails stand in the same place; the floor is the
+    # original's, with Twin Snakes' concrete and plates on it: number of the original's picture: (picture, size of one).
+    # The boxes stay the original's: the hut's door is elsewhere in Twin Snakes, a duct is broken.
+    's11h': dict(of=[], fixed=[('area19a', 0x0A8164AB, (0, 0, 0), None, None, [((-4400, -50, -8200), (-3600, 3990, -1300)), ((3200, 20, -1200), (6480, 1600, 2050))])], gap=260, floors=True,
+                 skin={0x997A: (0xAF9CD4, 2450), 0x997C: (0xAF9CD4, 2450), 0x2F94: (0xAF9CD4, 2450), 0x6B69: (0xAF9CD4, 2450), 0x6B68: (0x54AB66, 1500)}),
     's11i': dict(of=[('2:area17e', (225, -9075, -225))]),
     's12a': dict(of=[('area20a', (0, 17875, 0))]),
     's12b': dict(of=[('area20a', (0, 17875, 0))]),
@@ -100,6 +105,84 @@ STAGES = {
     'd18a': dict(of=[('area26a', (0, 0, 15000))], more={0x0A7211E9: (3600, 0, 50), 0x0A81684B: (0, 0, 15000)}),
     'ending': dict(of=[('2:demo51b', (4225, 0, -1325))]),
 }
+# Rooms made of pieces which repeat: stairs of storeys, a tunnel. (originals), (Twin Snakes group, model, shift, lowest, highest middle of a triangle), ...
+# A stack of storeys in Twin Snakes is cut into the original's single ones; the rail of the last one goes on above it.
+# Its flights have steps of the same height but 250 deep instead of 350: `fit` stretches them, so that feet stand on them.
+# Sides of the tower: the outer wall there, the way which goes up along it, from the lowest edge to the highest one.
+SIDES = {'z-': (2, -1, 0, -1), 'x+': (0, 1, 2, -1), 'z+': (2, 1, 0, 1), 'x-': (0, -1, 2, 1)}
+FLIGHT = ((-4000, -2750, 750, 4000), (-4000, -2400, 2500, 4000))  # along the flight: corner, first step, last step, corner; there and here
+ALL = tuple((side, -9999, 99999) for side in SIDES)
+
+
+def on_side(p, side):
+    """Of the points of one triangle: along the flight, whether it belongs to the stairs of this side (and not to the wall)."""
+    axis, sign, way, up = SIDES[side]
+    p = np.asarray(p, float) - [500 if axis == 0 or way == 0 else 0, 0, -500]  # the middle of the tower
+    depth, along = p[:, axis] * sign, p[:, way] * up
+    if depth.min() < 3850 or depth.max() > 6010:
+        return along, False
+    if depth.min() > 5700:  # flat on the wall: only what goes along with the steps
+        line = np.interp(along, FLIGHT[0][1:3], (250, 4000))
+        return along, any(np.abs(p[:, 1] - 4000 * k - line).max() < 700 for k in range(-1, 5))
+    return along, True
+
+
+def fitted(model, fit=(), only=None, without=None):
+    """The model with its flights as deep as the original's; only the stairs of one side, or without them (below their last step)."""
+    for g in model.groups:
+        kept, moved = [], {}
+        for t in g['triangles']:
+            p = np.array([g['corners'][i]['p'] for i in t], float)
+            if only and not on_side(p, only)[1] or without and on_side(p, without)[1] and p[:, 1].mean() < 3700:
+                continue
+            new = p.copy()
+            for side, low, high in fit:
+                along, stairs = on_side(p, side)
+                if stairs and p[:, 1].min() >= low and p[:, 1].max() <= high:
+                    way, up = SIDES[side][2:]
+                    new[:, way] += (np.interp(along, FLIGHT[0], FLIGHT[1]) - along) * up * (np.abs(along) < 4000)
+            if (new != p).any():
+                out = []
+                for i, q in zip(t, new):
+                    key = i, *np.round(q, 2)
+                    if key not in moved:
+                        moved[key] = len(g['corners'])
+                        g['corners'].append({**g['corners'][i], 'p': type(g['corners'][i]['p'])(q.tolist())})
+                    out.append(moved[key])
+                t = type(t)(out)
+            kept.append(t)
+        g['triangles'] = kept
+
+
+def storeys(group, model, *assets):
+    last = len(assets) - 1
+    return [((a,), [(group, model, (0, -4000 * i, 0), 4000 * i - 250 if i else None, 4000 * i + 3750 if i < last else None, dict(fit=ALL))])
+            for i, a in enumerate(assets)]
+
+
+def tower_b(low, landing, b, c, d, e, *plain, top):
+    whole = (0, 0, 0), None, None
+    return [((low,), [('2:area18a', 0x0A5052E3, *whole, dict(fit=[('z-', 3700, 5300)]))]),
+            ((landing,), [('2:area18a', 0x0AE81290, *whole, dict(fit=[('x+', -9999, 5300)]))]),
+            # with the lift's shaft; there its flight is blown up, so that comes from the storeys without it
+            ((b,), [('2:area18a', 0x0ACF60A8, *whole, dict(fit=ALL, without='z-')), ('2:area18a', 0x0ACF60A9, (0, 0, 0), None, 3750, dict(fit=ALL, only='z-'))]),
+            *storeys('2:area18a', 0x0ACF60A6, c, d), ((e,), [('2:area18a', 0x0ACF60A7, *whole, dict(fit=ALL))]),
+            *storeys('2:area18a', 0x0ACF60A9, *plain), ((top,), [('2:area18a', 0x0AE97498, *whole, dict(fit=[('z-', -9999, 5300)]))])]
+
+
+tunnel = lambda *assets, model, shift=0: (assets, [('2:area27b', model, (0, 0, shift))])
+TILES = {
+    's11a': [((9843,), [('2:area17a', 0x0A4F52E3)]), *storeys('2:area17a', 0x0A287E63, 9844, 9845), *storeys('2:area17a', 0x0A981A62, 9846, 9847),
+             ((9848,), [('2:area17a', 0x0AE71290, (0, 0, 0), -300, 5300, dict(fit=[('x+', -9999, 5300)]))]),
+             ((9849,), [('2:area17a', 0x0AE8F076, (0, 0, 0), None, None, dict(fit=[('z-', -9999, 5300)]))])],
+    's11c': tower_b(10219, 10224, 10220, 10221, 10222, 10223, 10225, 10226, 10227, 10228, top=10229),
+    'd11c': tower_b(1176, 1177, 1182, 1179, 1180, 1181, 1186, 1183, 1184, 1185, top=1175),
+    's11e': [((10432,), [('2:area18b', 0x0A64CEB5, (0, 0, 250)), *(('2:area18b', 0x0A81648C, (0, y, 250)) for y in (0, 4000))])],
+    's19b': [tunnel(15399, model=0x0A8833F2), tunnel(15394, model=0x0A8833F3), tunnel(15397, model=0x0A8837F2), tunnel(15402, model=0x0A8837F3),
+             tunnel(15398, model=0x0A8837F4), tunnel(15396, model=0x0A883BF2, shift=-1317), tunnel(15393, model=0x0A883BF3),
+             tunnel(15395, model=0x0A883BF4, shift=1317), tunnel(15401, model=0x0A883FF2), tunnel(15404, model=0x0A883FF3),
+             tunnel(15392, 15403, model=0x0AF86208), tunnel(15400, model=0x0A883FF2)],
+}
 REX = (0x0AE96B98, 0x0AA155F8)  # is no room
 GAP = 500.  # an original wall which mostly has nothing new nearer than this stays
 REACH = 450.  # units: how far around a corner the colours are compared
@@ -108,9 +191,9 @@ EDGE, STEP = 1500., 26.  # an edge gets a corner in its middle if it is longer t
 
 class Original:
     """The room as it lies in memory: corners, their light, pictures."""
-    def __init__(self, scripts, cache, state, zones=()):
+    def __init__(self, scripts, cache, state, zones=(), tiles=()):
         sys.path.insert(0, str(scripts))
-        from mgs_assets import kmd
+        from mgs_assets import kmd, zmd
         self.cache = data = (cache / 'assets.mgsc').read_bytes()
         man = json.loads((cache / 'manifest.json').read_text())
         self.sec = {}
@@ -122,24 +205,36 @@ class Original:
         self.stage = stage = ram[0xADB34:0xADB3C].split(b'\0')[0].decode()
         here = [o for o in man['occurrences'] if o['stage'] == stage]
         self.tex = {int(o['id'], 16): man['assets'][o['asset']]['texture_index'] for o in here if man['assets'][o['asset']]['type'] == 'p'}
-        source = {}
+        source = {}  # the head as it lies in memory, the parts
         for asset in {o['asset'] for o in here if man['assets'][o['asset']]['type'] == 'k'}:
+            if tiles and asset not in tiles:
+                continue
             rec = struct.unpack_from('<8I', data, self.sec['ASST'] + asset * 64 + 32)
-            source[asset] = data[self.sec['SRCE'] + rec[4]:self.sec['SRCE'] + rec[4] + rec[5]]
+            raw = data[self.sec['SRCE'] + rec[4]:self.sec['SRCE'] + rec[4] + rec[5]]
+            if raw[:4] != b'KMDa':
+                source[asset] = raw[:32], lambda raw=raw: kmd(raw, True)['models']
+                continue
+            own, at = man['assets'][asset]['embedded_id'], 16  # several models in one file
+            while struct.unpack_from('<I', raw, at)[0] != own:
+                at += 36 + struct.unpack_from('<I', raw, at + 8)[0] * 88
+            source[asset] = raw[at + 4:at + 36], lambda raw=raw, own=own: next(m['parsed']['models'] for m in zmd(raw, True)['models'] if int(m['id'], 16) == own)
         found = {}
-        for i in range(word(0x800AE21C)):  # the objects which make up the stage
+        for i in range(word(0x800AE21C) if not tiles else 0):  # the objects which make up the stage
             objs = word(0x800B9FF8 + i * 4)
-            for asset, src in source.items():
-                if word(objs + 46, 'H') == struct.unpack_from('<I', src)[0] and ram[(word(objs + 36) & 0x1FFFFF) + 8:][:24] == src[8:32]:
-                    found.setdefault(asset, objs)
+            for asset, (head, _) in source.items():
+                if word(objs + 46, 'H') == struct.unpack_from('<I', head)[0] and ram[(word(objs + 36) & 0x1FFFFF) + 8:][:24] == head[8:32]:
+                    found.setdefault(asset, [objs])
         words = np.frombuffer(ram, '<u4')
-        for asset in zones:  # their object is somewhere in memory, with its light
-            src, at = source[asset], -1
-            while asset not in found and (at := ram.find(src[:32], at + 1)) >= 0:
+        for asset in tiles or zones:  # their objects are somewhere in memory, with their light
+            (head, _), at, every = source[asset], -1, []
+            while (at := ram.find(head, at + 1)) >= 0:
                 for i in np.flatnonzero((words & 0x9FFFFFFF) == (0x80000000 | at)):
                     objs = int(i) * 4 - 36
-                    if objs > 0 and word(objs + 46, 'H') == struct.unpack_from('<I', src)[0] and word(objs + 72 + 68) >> 24 == 0x80:
-                        found[asset] = objs | 0x80000000
+                    if objs > 0 and word(objs + 46, 'H') == struct.unpack_from('<I', head)[0] and any(
+                            word(objs + 72 + m * 92 + 68) >> 24 == 0x80 for m in range(word(objs + 46, 'H'))):
+                        every.append(objs | 0x80000000)
+            if every:
+                found[asset] = every if tiles else every[:1]
         found = {a: o for a, o in found.items() if man['assets'][a]['faces'] > 8}
         if not found:
             raise SystemExit(f'nothing of a room in this state (stage {stage})')
@@ -147,15 +242,16 @@ class Original:
         Q, L, U, K, O, M = [], [], [], [], [], []
         for number, asset in enumerate(self.assets):
             place = []
-            for m, part in enumerate(kmd(source[asset], True)['models']):
+            for m, part in enumerate(source[asset][1]()):
                 base = place[part['parent']] if 0 <= part['parent'] < m else np.zeros(3)
                 place.append(base + np.array(part['translation']))
                 if not part['faces']:
                     continue
                 pos = np.array([v[:3] for v in part['positions_i16']], float) + place[-1]
-                light = word(found[asset] + 72 + m * 92 + 68)
                 n = part['faces']
-                rgb = np.frombuffer(ram, np.uint8, n * 16, light & 0x1FFFFF).reshape(n, 4, 4)[..., :3] if light else np.full((n, 4, 3), 128)
+                lights = [word(objs + 72 + m * 92 + 68) for objs in found[asset]]  # a piece which repeats: the mean of all its places
+                rgb = np.mean([np.frombuffer(ram, np.uint8, n * 16, light & 0x1FFFFF).reshape(n, 4, 4)[..., :3] for light in lights if light]
+                              or [np.full((n, 4, 3), 128)], 0)
                 Q.append(pos[np.array(part['corner_vertex_indices']).reshape(n, 4)])
                 L.append(rgb.astype(float))
                 U.append(np.array(part['corner_uv_u8'], float).reshape(n, 4, 2) / 256 if part['corner_uv_u8'] else np.zeros((n, 4, 2)))
@@ -359,6 +455,21 @@ def pieces(how, discs, tri):
     """The room and what else of its group lies on the original's surfaces: (model, pictures, shift)."""
     which, w, _ = points(tri, 200.)
     known = [np.unique(c) for _, c in planes(np.einsum('ij,ijk->ik', w, tri[which]), np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])[which], True)]
+    if 'fixed' in how:
+        out = []
+        for group, ident, *place in how['fixed']:
+            files = discs.group(group)
+            model = tts_model.Model(files[ident])
+            shift, low, high, change = place + [(0, 0, 0), None, None, {}][len(place):]
+            for g in model.groups:
+                y = lambda t: sum(g['corners'][i]['p'][1] for i in t) / 3
+                g['triangles'] = [t for t in g['triangles'] if (low is None or y(t) >= low) and (high is None or y(t) < high)]
+            if isinstance(change, list):
+                beside(model, tri, change)
+            else:
+                fitted(model, **change)
+            out.append((model, files[0x13000000 | model.archive], np.array(shift, float)))
+        return out
     taken, out = set(), []
     for group, shift in how['of']:
         files, found = discs.group(group), []
@@ -388,10 +499,49 @@ def pieces(how, discs, tri):
     return out
 
 
+def beside(model, tri, boxes, cell=250.):
+    """Only what stands where the original has a surface, without the floor and what lies in these boxes."""
+    def cells(t, wide):
+        which, w, _ = points(t, 150.)
+        n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        at, axis, out = np.einsum('ij,ijk->ik', w, t[which]), np.abs(n).argmax(1)[which], []
+        for step in np.array(np.meshgrid(*[(-1, 0, 1)] * 3)).reshape(3, -1).T if wide else [np.zeros(3, int)]:
+            c = np.floor(at / cell).astype(np.int64) + 500 + step
+            out.append(((c[:, 0] * 1000 + c[:, 1]) * 1000 + c[:, 2]) * 3 + axis)
+        return which, np.unique(np.concatenate(out)) if wide else out[0]
+    _, known = cells(tri, True)
+    for g in model.groups:
+        if not g['triangles']:
+            continue
+        t = np.array([[g['corners'][i]['p'] for i in f] for f in g['triangles']], float)
+        which, own = cells(t, False)
+        share = np.bincount(which, np.isin(own, known), len(t)) / np.maximum(np.bincount(which, minlength=len(t)), 1)
+        n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        floor = (np.abs(n[:, 1]) > .9 * np.maximum(np.linalg.norm(n, axis=1), 1e-9)) & (np.abs(t[:, :, 1]).max(1) < 100)
+        for low, high in boxes:
+            floor |= ((t.mean(1) > low) & (t.mean(1) < high)).all(1)
+        g['triangles'] = [f for f, a, b in zip(g['triangles'], share, floor) if a > .7 and not b]
+
+
 def build(stage, scripts, cache, discs, state):
-    """One stage: a body for each of the original's models which the new room covers, and the pictures."""
-    how = STAGES[stage]
-    old = Original(scripts, cache, state, how.get('zones', ()))
+    if stage not in TILES:
+        how = STAGES[stage]
+        return dress(stage, how, Original(scripts, cache, state, how.get('zones', ())), discs)
+    chunks, pictures = [], {}
+    for assets, fixed in TILES[stage]:
+        try:
+            old = Original(scripts, cache, state, tiles=assets)
+        except SystemExit:
+            print(f'{stage} {assets[0]}: not in this state, stays the original', flush=True)
+            continue
+        own, seen_ = dress(f'{stage} {assets[0]}', dict(of=[], fixed=fixed), old, discs)
+        chunks += own
+        pictures.update(seen_)
+    return chunks, pictures
+
+
+def dress(stage, how, old, discs):
+    """One stage or piece: a body for each of the original's models which the new room covers, and the pictures."""
     both = lambda a: np.concatenate([a[:, [0, 1, 2]], a[:, [0, 2, 3]]])
     V, UV, F, T, images = [], [], [], [], {}
     before = []  # triangles up to the end of each piece
@@ -408,6 +558,17 @@ def build(stage, scripts, cache, discs, state):
             F += [[first + i for i in t] for t in g['triangles']]
             T += [(g['textures'][1], bool(g['flags'] & 0x1000), bool(g['flags'] & 0x5000))] * len(g['triangles'])
         before.append(len(F))
+    skin, skinned = how.get('skin', {}), np.zeros(len(old.quads), bool)
+    if skin:  # the original's floor with new pictures
+        n = np.cross(old.quads[:, 1] - old.quads[:, 0], old.quads[:, 2] - old.quads[:, 0])
+        flat = np.abs(n[:, 1]) > .9 * np.maximum(np.linalg.norm(n, axis=1), 1e-9)
+        for i in np.flatnonzero(flat & np.isin(old.ids, list(skin))):
+            skinned[i], (picture, size), first = True, skin[old.ids[i]], len(V)
+            V += [tuple(p) for p in old.quads[i]]
+            UV += [(p[0] / size, p[2] / size) for p in old.quads[i]]
+            F += [[first, first + 2, first + 1], [first, first + 3, first + 2]]
+            T += [(picture, False, False)] * 2
+        print(f'  {skinned.sum()} faces of the original with new pictures', flush=True)
     V, UV, F = np.array(V, float), np.array(UV, float), np.array(F)
     # what shines there is drawn a second time with a black picture: only for Twin Snakes' own light
     def bare(ident):
@@ -507,6 +668,10 @@ def build(stage, scripts, cache, discs, state):
     near = ((where2 > low) & (where2 < high)).all(1)
     k2, w2, area2, where2 = k2[near], w2[near], area2[near], where2[near]
     paint2 = seen(pictures, which[k2], np.einsum('ij,ijk->ik', w2, UV[F][k2]))
+    if skin:  # the covered floor replaces nothing but itself
+        own = V[F[:len(F) - 2 * skinned.sum()]]
+        k3, w3, area3 = points(own, 120.)
+        cover, cover_way, *_ = bundled(np.einsum('ij,ijk->ik', w3, own[k3]), facing(own)[k3], area3, area3[:, None])
     where2, normal2, solid2, paint2 = bundled(where2, facing(V[F])[k2], area2 * (paint2[:, 3] > 100) * (paint2[:, :3].max(1) > 6), paint2[:, :3])
     print(f'{stage}: {len(V)} corners, compared at {len(where)} places of the original and {len(where2)} of the new room', flush=True)
     grey = np.array([.3, .5, .2])
@@ -531,21 +696,23 @@ def build(stage, scripts, cache, discs, state):
     # Twin Snakes left out what its cameras never see. There the original's own surfaces stay, as they are.
     gap = how.get('gap', GAP)
     alone = np.ones(len(k))
+    if not skin:
+        cover, cover_way = where2, normal2
     for a in range(0, len(tri), 512):
         pick = np.flatnonzero((k >= a) & (k < a + 512))
         for part in np.array_split(pick, max(1, len(pick) // 256)):
             p = at_old[part]
-            c = np.flatnonzero(((where2 > p.min(0) - gap) & (where2 < p.max(0) + gap)).all(1))
+            c = np.flatnonzero(((cover > p.min(0) - gap) & (cover < p.max(0) + gap)).all(1))
             if len(c):
-                d = ((p[:, None] - where2[c][None]) ** 2).sum(2)
-                d[normal_old[part] @ normal2[c].T < .4] = 1e12  # the back of something is not in its place
+                d = ((p[:, None] - cover[c][None]) ** 2).sum(2)
+                d[normal_old[part] @ cover_way[c].T < .4] = 1e12  # the back of something is not in its place
                 d = d.min(1)
                 alone[part] = d > gap ** 2
     share = np.bincount(k, alone, len(tri)) / np.maximum(np.bincount(k, minlength=len(tri)), 1)
     owner = np.concatenate([old.owner] * 2)
     # what the new room does not have stays the original's as a whole: a lift, rails
     bare = np.bincount(owner[k], alone * area, len(old.assets)) / np.maximum(np.bincount(owner[k], area, len(old.assets)), 1)
-    replaced = [n for n in range(len(old.assets)) if bare[n] < .6]
+    replaced = [n for n in range(len(old.assets)) if bare[n] < (.95 if skin else .6)]
     if not replaced:
         raise SystemExit(f'{stage}: the new room covers nothing')
     print('  not covered:', ' '.join(f'{old.assets[n]}:{bare[n]:.2f}{"" if n in replaced else " stays"}' for n in range(len(old.assets))), flush=True)
@@ -574,6 +741,11 @@ def build(stage, scripts, cache, discs, state):
     ground = V[F][facing(V[F])[:, 1] > .5]
     _, deep = highest(q[down].mean(1) + [0, 60, 0], ground)
     wall[down[deep > 1500]] = True
+    if how.get('floors'):  # its floors are the original's
+        wall[:] = True
+        ground = (-facing(tri)[:len(q), 1] > .9) & (np.abs(q[:, :, 1]).max(1) < 100)
+        share[np.flatnonzero(ground)] = 2  # a ledge beside it does not replace it
+    wall[np.flatnonzero(skinned)] = False
     keep = [i for i in range(len(q)) if old.owner[i] in replaced and wall[i] and share[i] + share[i + len(q)] > (1.1 if gap == GAP else .4) and old.tex.get(old.ids[i]) is not None]
     dead, blood = how.get('dead', ((), ()))
     painted = {i for i in range(len(q)) if old.ids[i] in blood} - set(keep)  # where the wall itself is there
@@ -720,7 +892,7 @@ def main():
     scripts, cache, images, states, out = sys.argv[2:7]
     Path(out).mkdir(parents=True, exist_ok=True)
     with multiprocessing.get_context('fork').Pool(int(os.environ.get('JOBS', 4)), maxtasksperchild=1) as pool:
-        for _ in pool.imap_unordered(job, [(s, scripts, cache, images, states, out) for s in sys.argv[7:] or list(STAGES) if s in STAGES], 1):
+        for _ in pool.imap_unordered(job, [(s, scripts, cache, images, states, out) for s in sys.argv[7:] or [*STAGES, *TILES] if s in STAGES or s in TILES], 1):
             pass
 
 

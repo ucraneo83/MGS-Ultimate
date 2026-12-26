@@ -52,6 +52,8 @@ Walls to bump into, guards and cameras are the original's, so here and there a c
 If the AppImage does not start, the Windows ZIP can be tried through Proton in the same way.
 
 ### Deck checklist
+- [ ] New on 2026-12-25, late night (**only `rooms.mgshd` is new**; AppImage and `characters.mgshd` stay): stairs of both towers, the lift, the jeep chase, the roof of the
+  helicopter fight. Do Snake's feet stand on the steps, all the way up? Does something flicker on the roof?
 - [ ] New in candidate 19 (**the AppImage and the new file `rooms.mgshd`**; `characters.mgshd` stays): the rooms of The Twin Snakes. Is the speed still right? Does
   a surface flicker, hang in the air or hide Snake? Do you walk through something, or stop at nothing? The place and a photo help most.
 - [ ] New in candidate 18 (**only the AppImage is new**): the helicopter film without standstills, soft lamps at the heliport, the red lamp beside the dock's lift,

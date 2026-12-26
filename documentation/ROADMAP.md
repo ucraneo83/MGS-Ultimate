@@ -49,5 +49,5 @@ candidate 19 have them.
 - The places which looked unclear above: s05a = area08a (y -1000), s06a = area09a (-6500, 0, -6200), s08b = area12b, s08c = area12c (2250, 0, -6000), s09a = area14a,
   s10a = area15a (y -8100), s03b = area16a (x 6550), s11d = area17d and s11i = area17e (y -9075), s12 = area20a (y 17875), s14e = area22a, c and d together,
   s16 = area24a/b (y 10500, 4500, 0; z -4325), s17a = area25a (x 500), s18a = area26a (z 15000), s20a = demo51a, ending = demo51b (4225, 0, -1325).
-- Open: s11h (another floor), s11a/c/e (stairs made of repeated pieces: area18a), s19b (tunnel of repeated pieces: area27b), film stage d11c; moving pictures on walls;
-  a playthrough with an eye on collisions; the real Deck.
+- **Done, late night:** s11a = area17a, s11c and d11c = area18a, s11e = area18b, s19b = area27b (table `TILES`), s11h = area19a (floor of the original with new pictures). 62 stages.
+- Open: moving pictures on walls; a playthrough with an eye on collisions; the real Deck.

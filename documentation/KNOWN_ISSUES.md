@@ -6,8 +6,9 @@
   (Intel UHD Graphics 27.20.100.8280). The launcher now asks for Direct3D 11.
 - **Fixed by us (patch 0004): the AppImage crashed at start** ("Failed loading SDL3 library"). The packager left out
   SDL3, which today's SDL2 loads while running. System libraries now come first and ours fill the gaps.
-- **HD rooms:** where Twin Snakes moved or changed something, what one sees and what one bumps into differ a little (crates, some rails). Not yet
-  new: the roof of the helicopter fight (its floor has other holes there), the stairs of the towers, the lift between them, the jeep chase. Pictures which
+- **HD rooms:** where Twin Snakes moved or changed something, what one sees and what one bumps into differ a little (crates, some rails). Still
+  original: parts of the helicopter fight's roof (gratings, tanks, beams, duct, door wall), the lift's cage as it arrives in tower B, and two pieces of the
+  film stage `d11c` which were not in the state it was made from. Lamps which pass by do not light the new rooms (lift shaft). Pictures which
   change on the original's walls (some screens, water inside the room model) stand still. With night-vision goggles the new rooms are a little darker.
   A wide pipe can hide more than on the console (blast furnace); a small part of its lower floor may flicker. Lamps in some ceilings are not lit.
 - The game window itself is fine on Windows. Earlier black captures were of a dark part of the intro.
@@ -82,7 +83,7 @@
 - **Flat layer in 4:3:** radar, life bar and item windows now stand further in from the edges. Not seen yet: pause menu, scope, camera,
   disc change, results, a video clip inside a film.
 - The 24 original models packed several to a file in `s11a`, `s11c` and `s14e` are rooms, not parts of the helicopter as noted here before: 18 floors
-  of the communication tower's stairwell and 6 versions of the big lift platform. They stay original on purpose, like all rooms.
+  of the communication tower's stairwell and 6 versions of the big lift platform. They are new since 2026-12-25.
 - **Fixed by us (patch 0012): single coarse frames** in the helicopter fight and elsewhere.
 - **Fixed by us (patch 0013): music and effects too slow** in busy scenes. The owner found the Deck slightly slow at 720p (candidate 12). Most likely cause found and worked on in candidate 15: the game thread had no time left. Not confirmed on the Deck.
 - **Fixed by us (patch 0013): films standing still for up to a second** while the game waited for its own drive commands. Not confirmed on the Deck.

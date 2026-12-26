@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 2026-12-25, late night - The last rooms: tower stairs, lift, jeep tunnel, helicopter roof (only `rooms.mgshd` is new)
+Asked for by the owner. 62 stages now have the new rooms. The program is the same: Windows candidate 18 and Steam Deck candidate 19 read the new file.
+- `rooms.mgshd`: 211.8 MB, SHA-256 2cd7f3fa..., still at most 13 MB of pictures at a time.
+- **Stairs of both towers** (`s11a`, `s11c`, film `d11c`): built of storeys which repeat. Twin Snakes' flights go the same way with steps as high as the
+  original's, but 250 deep instead of 350. They are stretched to the original's steps, so feet stand on them. In tower B one flight is blown up in Twin
+  Snakes; there the whole one of the storeys without the lift's shaft is used.
+- **Lift** (`s11e`): cage and shaft. **Jeep tunnel** (`s19b`): all 13 pieces, under the same names in both games.
+- **Roof of the helicopter fight** (`s11h`): Twin Snakes has other holes in the floor. The floor keeps the original's shape, with Twin Snakes' concrete and plates on it;
+  hut, walls, pillars and most rails are Twin Snakes'. The hut's door wall and the duct stay original: the door is elsewhere there, the duct is broken. So do
+  gratings, tanks, fallen beams, the shed's stairs and the second tower.
+- Checked in the game beside the console's picture: 8 places on the stairs, 9 on the roof, the lift before and in its fight, the drive up to the first check point, and
+  the films `d11c` and `s11h`: no holes. Nearly no surfaces in the same place twice (roof 1.2%, else at most 1.7% in a piece). Four older rooms made again are the same.
+- Speed on this PC with and without: roof 29.9 and 29.3, tower 30.0 and 30.0 pictures a second. The Deck's program drew roof and tower on this PC.
+- Not checked: walking the stairs from bottom to top, the whole drive, the fight to its end, the real Deck.
+
 ## 2026-12-25, night - Branch C dropped
 The owner dropped The Twin Snakes, Faithful Edition. No work had begun on it. The project is Branch B, the original game with HD models and rooms.
 
