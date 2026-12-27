@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 2026-12-26, night - The walkway of tower A (only `rooms.mgshd` is new)
+From checking nearly two minutes of each of 76 film scenes beside the console's picture (before: 20 seconds). The programs stay: Windows candidate 20, Steam Deck candidate 21.
+- **Railings hid Snake and the helicopter** (`s11b`, `s11g`): those of Twin Snakes are a third higher and stood beside the original's in places. Only the original's stand there now.
+- **Boxes hung in the air** there: six lamp heads without a mast and a metal box. They are gone, and so is the edge of the hut's roof which stood before the helicopter.
+- Every other film scene shows what the console shows, but for lamps, posters, carpets and trees which Twin Snakes made differently. One scene (`s07a`, story 112) stayed black in the
+  test, on the console's side as well, so it is not checked. Films longer than two minutes are checked only so far.
+- `odd.py` measures how alike both pictures are, `full.sh` runs the films and keeps the least alike moments; `flo.py` finds pieces which hang in the air.
+- `rooms.mgshd`: 214.1 MB, SHA-256 eab8238b...
+
 ## 2026-12-26, evening - People hidden in films (only `rooms.mgshd` is new)
 Found while checking the doors in the running game. The programs stay: Windows candidate 20, Steam Deck candidate 21.
 - **The dead DARPA chief was missing** in the cell (`s03c`): his body is part of the original's room, and only slivers of it were left. It is whole again (the original's model).

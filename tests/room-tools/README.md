@@ -16,3 +16,5 @@ Set `MGS_TOOLS` to the folder with the scripts (in `tests/film-audit` and `tests
   `tv.py` (pieces of the towers), `tk.py` (see-through faces of the original which stay). `rooms2.py` loads both rooms. They look at the folder of room files named in `RD`.
 - Films: `block.py` (something plain before the camera), `cont.py` (all films on contact sheets), `camst.sh` + `cam.py` + `who.py` (where a film's camera stands, and which new piece is before it),
   `xs.py` (new pieces where the original has nothing; its objects which the new room lost), `open_doors.py` (states in which the game opens all doors, Snake beside one).
+- All films to two minutes: `full.sh <frames> <every> <film> ...` (runs them, keeps the moments least like the console's in `tests/odd`, by `odd.py` and `keepodd.py`), `odsh.py` and `odbig.py` (sheets of
+  them), `gst.sh` (a state in the middle of a film on the same clock as the pictures), `flo.py` (pieces which hang in the air), `ab.py` and `sh3.py` (both pictures side by side).

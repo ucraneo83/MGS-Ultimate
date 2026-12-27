@@ -1,0 +1,3 @@
+# gst.sh film vblank : a state in the middle of a film, with graphics running (same clock as the pictures)
+export MSYS_NO_PATHCONV=1 RT=mgs-runtime-new.exe; S=$MGS_TOOLS; T=D:/ClaudeCode/MGS-Ultimate/builds/windows/tests; cd /d/ClaudeCode/MGS-Ultimate/builds/windows; d2=; case $1 in n2_*) d2=--disc2; o=7000;; *) o=17165;; esac; n=cam_$1_$2; mkdir -p tests/hd_$n/states
+timeout 110 bash $S/hdrun.sh $n characters.mgshd --load $T/wp_$1 $d2 --frames $(($2-o+60)) --fast --capture-every 300 --height 720 --env PS1_MGS_HD_ROOMS=D:/ClaudeCode/MGS-Ultimate/assets-local/derived/hd/rooms.mgshd --env PS1_AUTOSAVE_VBLANK=$2 >/dev/null 2>&1; ls -la tests/hd_$n/states 2>/dev/null | grep ps1s$ | head -2

@@ -49,6 +49,11 @@ CHIEF = ((0xF089, 0x8FCB, 0x8FCC, 0x759E, 0x832E, 0xCC1A, 0xCE74, 0xCC1B, 0xF08B
 STALLS = [((7200, -10, -20520), (9540, 3950, -15400))]  # the ladies' room has other cubicles, one between the camera and Meryl
 CABINET = [((5440, 740, -2770), (5885, 1510, -2150))]  # right under the camera when Otacon hears music
 PIPES = [((2200, 1400, 1650), (2390, 1560, 10350)), ((2100, 1160, 1400), (2250, 1310, 10420))]  # before Ocelot at the end of Baker's film
+# The walkway of tower A: the railings of Twin Snakes are a third higher and stand before Snake and the helicopter; boxes hang in the air.
+RAILS = ((2690, 240, 13030), (7520, 1265, 13115))
+FLOATING = [((2600, 1280, 15090), (3390, 2000, 16390)), ((380, 3680, 17260), (1110, 4400, 17990)), ((-6125, 6390, 11260), (-5395, 7110, 11990)), ((-6110, 6390, -1990), (-5385, 7110, -1260)),
+            ((380, 6390, 11260), (1110, 7110, 11990)), ((390, 3680, -7990), (1120, 4395, -7260)), ((390, 6390, -1990), (1120, 7110, -1260)),
+            ((-6140, 3990, 20370), (-2730, 4260, 27150))]  # the last: the edge of the hut's roof, before the helicopter
 # A door which stands further along the same wall there: the two stretches of wall change places. Across from, to; along from, middle, to.
 LAB = [(0, 5240, 5660, 2, 5850, 6850, 9150)]
 STAGES = {
@@ -81,9 +86,9 @@ STAGES = {
     's09a': dict(of=[('area14a', (0, 0, 0))], zones=(9379, 9381, 9382, 9383, 9385, 9386), drop=(0x0AD6451B,)),
     's10a': dict(of=[('area15a', (0, -8100, -50))], more={0x0A8B6257: (1500, -8100, -24600)}),
     's10ar': dict(of=[('area15a', (0, -8100, -50))], more={0x0A8B6257: (1500, -8100, -24600)}),
-    's11b': dict(of=[('2:area17b', (0, 0, 0))]),
+    's11b': dict(of=[('2:area17b', (0, 0, 0))], rails=RAILS, away=FLOATING),
     's11d': dict(of=[('2:area17d', (-250, -9075, 0))]),
-    's11g': dict(of=[('2:area17c', (0, 0, 0))]),
+    's11g': dict(of=[('2:area17c', (0, 0, 0))], rails=RAILS, away=FLOATING),
     # The roof: Twin Snakes has other holes in the floor. Hut, walls, pillars and rails stand in the same place; the floor is the
     # original's, with Twin Snakes' concrete and plates on it: number of the original's picture: (picture, size of one).
     # The boxes stay the original's: the hut's door is elsewhere in Twin Snakes, a duct is broken.
@@ -1007,6 +1012,20 @@ def dress(stage, how, old, discs):
     V, UV, F = np.array(V, float), np.array(UV, float), np.array(F)
     for where in how.get('swap', ()):
         V, UV, F, T = swapped(V, UV, F, T, where)
+    if 'rails' in how:  # railings and their posts: a place on one of them, and so all of that picture
+        low, high = how['rails']
+        here = ((V[F] > low) & (V[F] < high)).all((1, 2))
+        top = V[F][:, :, 1].min(1) > (low[1] + high[1]) / 2 + 200
+        names = {T[i][0] for i in np.flatnonzero(here & top)}
+        rail = np.array([t[0] in names for t in T])
+        cells = lambda p: np.floor(p[..., 0] / 120).astype(np.int64) * 100003 + np.floor(p[..., 2] / 120).astype(np.int64)
+        k, w, _ = points(V[F][rail], 60.)
+        spots = (V[F][rail][k] * w[:, :, None]).sum(1)
+        near = np.unique(np.concatenate([cells(spots + [a, 0, b]) for a in (-60, 0, 60) for b in (-60, 0, 60)]))
+        thin = np.ptp(V[F][:, :, [0, 2]], axis=1).max(1) < 180
+        post = ~rail & thin & np.isin(cells(V[F]), near).all(1) & (V[F][:, :, 1].max(1) < 2300)
+        print(f'  {rail.sum()} triangles of railings ({", ".join(f"{n:#x}" for n in sorted(names))}) and {post.sum()} of posts go', flush=True)
+        F, T = F[~(rail | post)], [t for t, o in zip(T, rail | post) if not o]
     for low, high in how.get('away', ()):
         off = ((V[F] > low) & (V[F] < high)).all((1, 2)) & (V[F][:, :, 1].max(1) > 30)  # the floor stays
         print(f'  {off.sum()} triangles before a film camera go', flush=True)
