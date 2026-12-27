@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 2026-12-26, evening - People hidden in films (only `rooms.mgshd` is new)
+Found while checking the doors in the running game. The programs stay: Windows candidate 20, Steam Deck candidate 21.
+- **The dead DARPA chief was missing** in the cell (`s03c`): his body is part of the original's room, and only slivers of it were left. It is whole again (the original's model).
+- **Meryl was hidden in the ladies' room** (`s07c`): Twin Snakes has narrower cubicles, one wall of them between the camera and her, and a soldier sitting in one. The original's cubicles
+  stand there now, also in play (`s07a`), where Snake bumps into them.
+- **Otacon was hidden** when he hears music (`s08b`): a cabinet which only Twin Snakes has, right under the camera. **Ocelot was hidden** at the end of Baker's film (`s04b`): two pipes.
+- New checks: `block.py` (parts of our picture which are plain where the console shows detail) over all 57 films, about four moments of each beside the console's by eye, and `xs.py`
+  (new pieces where the original has nothing, and its objects which the new rooms lost) in all rooms. Nothing else was found.
+- **Doors in the running game:** the moved door of `s07a` from both sides and the dock's door (`s02a`) stand open where the console has them. All 35 doors of the changed rooms measured again.
+  Not seen in the game: the exit of tower B; my test states do not show that part of the tower.
+- The plain grey picture noted earlier did not come back in these runs.
+- `rooms.mgshd`: 214.4 MB, SHA-256 66bfa97e...
+
 ## 2026-12-26 - Doors (Windows candidate 20, Steam Deck candidate 21, new `rooms.mgshd` and program; `characters.mgshd` stays)
 Asked for by the owner: the black slits beside closed doors.
 - **Gaps beside and above doors:** Twin Snakes has wider doorways than the original in many rooms, so one looked past the closed door into the dark. The new wall

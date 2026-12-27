@@ -13,3 +13,5 @@ Working scripts, kept as they were used.
 - Doors: `gaps2.py` (doors and rays, used by the others; reads `doors.json`, written by `doors.py` from the saved states), `slits.py` (open strips beside and above each closed door, new room
   against original), `hid2.py` (doors which a new wall covers), `cov.py` (how far the first surface is from a door), `dview.py` (doors head-on), `wv.py` (a place from four sides),
   `tv.py` (pieces of the towers), `tk.py` (see-through faces of the original which stay). `rooms2.py` loads both rooms. They look at the folder of room files named in `RD`.
+- Films: `block.py` (something plain before the camera), `cont.py` (all films on contact sheets), `camst.sh` + `cam.py` + `who.py` (where a film's camera stands, and which new piece is before it),
+  `xs.py` (new pieces where the original has nothing; its objects which the new room lost), `open_doors.py` (states in which the game opens all doors, Snake beside one).

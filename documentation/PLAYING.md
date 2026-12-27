@@ -52,6 +52,7 @@ Walls to bump into, guards and cameras are the original's, so here and there a c
 If the AppImage does not start, the Windows ZIP can be tried through Proton in the same way.
 
 ### Deck checklist
+- [ ] New on 2026-12-26, evening (**only `rooms.mgshd` is new**; with candidate 21's AppImage): the film with Meryl in the ladies' room, the cell with the dead DARPA chief, Otacon's films, Baker's film.
 - [ ] New in candidate 21 (**copy the AppImage and `rooms.mgshd`**, `characters.mgshd` stays; allow running as a program again): no black slits beside closed doors. Go through
   every door you meet: does it slide open cleanly, and does nothing stand in the doorway? Otacon's locker, and the exits of both towers.
 - [ ] New in candidate 20 (**copy all three files**: AppImage, `characters.mgshd`, `rooms.mgshd`, and allow running as a program again): waves under water, the light at the surface, the

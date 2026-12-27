@@ -42,6 +42,13 @@ FLAT = 512  # texture flag: see-through and lying on a surface (paint, snow), no
 CORRIDOR = ((0x3554, 0x3556, 0xEA0D, 0x3555, 0x350E, 0x3553, 0xA0B7, 0xA0B6, 0xEA0E, 0xEA0F, 0x51B8, 0xCE89, 0x4671, 0x372C, 0x372B, 0x51B6, 0x51B7,
              0x4672, 0xCCB6, 0xCCB8, 0xCCB7, 0xCCB5, 0x4673, 0x5E91, 0xA0B5, 0xD982, 0xE498, 0xE499),
             (0x36EC, 0x36EA, 0x76FA, 0x00EB, 0x423A, 0x423D))  # the soldiers whom Gray Fox met are part of the room
+# The DARPA chief's body in the cell is part of the room as well.
+CHIEF = ((0xF089, 0x8FCB, 0x8FCC, 0x759E, 0x832E, 0xCC1A, 0xCE74, 0xCC1B, 0xF08B, 0xCE73, 0x832C, 0xCE71, 0xCC1E, 0xCE72, 0xF08A, 0xF08C, 0xCDF0, 0xF088, 0x3FCF,
+          0xCC1C, 0x3478, 0xCE2C, 0xF3AC, 0x832D, 0x3FCE, 0xF3AD, 0xCC1D, 0xF3AE), ())
+# What stands before a film's camera and is not in the original: corners of boxes. There the original's own surfaces stay.
+STALLS = [((7200, -10, -20520), (9540, 3950, -15400))]  # the ladies' room has other cubicles, one between the camera and Meryl
+CABINET = [((5440, 740, -2770), (5885, 1510, -2150))]  # right under the camera when Otacon hears music
+PIPES = [((2200, 1400, 1650), (2390, 1560, 10350)), ((2100, 1160, 1400), (2250, 1310, 10420))]  # before Ocelot at the end of Baker's film
 # A door which stands further along the same wall there: the two stretches of wall change places. Across from, to; along from, middle, to.
 LAB = [(0, 5240, 5660, 2, 5850, 6850, 9150)]
 STAGES = {
@@ -54,21 +61,21 @@ STAGES = {
     's02e': dict(of=[('area07a', (0, 0, 0))]),
     's03a': dict(of=[('area05a', (0, 0, 0))]),
     's03b': dict(of=[('area16a', (6550, 0, 0))]),
-    's03c': dict(of=[('area16a', (6550, 0, 0))]),
+    's03c': dict(of=[('area16a', (6550, 0, 0))], dead=CHIEF),
     's03d': dict(of=[('area05a', (0, 0, 0))]),
     's03e': dict(of=[('area05a', (0, 0, 0))]),
     's04a': dict(of=[('area06a', (0, 0, 0))]),
-    's04b': dict(of=[('area06b', (0, 0, 0))]),
+    's04b': dict(of=[('area06b', (0, 0, 0))], away=PIPES),
     's04br': dict(of=[('area06b', (0, 0, 0))]),
     's04c': dict(of=[('area06c', (0, 0, 0))]),
     's05a': dict(of=[('area08a', (0, -1000, 0))]),
     's06a': dict(of=[('area09a', (-6500, 0, -6200))]),
-    's07a': dict(of=[('area10a', (0, 0, 0))], swap=LAB),
+    's07a': dict(of=[('area10a', (0, 0, 0))], swap=LAB, away=STALLS),
     's07b': dict(of=[('area13a', (0, 0, 0))]),
-    's07c': dict(of=[('area10a', (0, 0, 0))], swap=LAB),
+    's07c': dict(of=[('area10a', (0, 0, 0))], swap=LAB, away=STALLS),
     's08a': dict(of=[('area11a', (0, 0, 0))]),
-    's08b': dict(of=[('area12b', (0, 0, 0))]),
-    's08br': dict(of=[('area12b', (0, 0, 0))]),
+    's08b': dict(of=[('area12b', (0, 0, 0))], away=CABINET),
+    's08br': dict(of=[('area12b', (0, 0, 0))], away=CABINET),
     's08c': dict(of=[('area12c', (2250, 0, -6000))], dead=CORRIDOR, gap=250),
     's08cr': dict(of=[('area12c', (2250, 0, -6000))], dead=CORRIDOR, gap=250),
     's09a': dict(of=[('area14a', (0, 0, 0))], zones=(9379, 9381, 9382, 9383, 9385, 9386), drop=(0x0AD6451B,)),
@@ -1000,6 +1007,10 @@ def dress(stage, how, old, discs):
     V, UV, F = np.array(V, float), np.array(UV, float), np.array(F)
     for where in how.get('swap', ()):
         V, UV, F, T = swapped(V, UV, F, T, where)
+    for low, high in how.get('away', ()):
+        off = ((V[F] > low) & (V[F] < high)).all((1, 2)) & (V[F][:, :, 1].max(1) > 30)  # the floor stays
+        print(f'  {off.sum()} triangles before a film camera go', flush=True)
+        F, T = F[~off], [t for t, o in zip(T, off) if not o]
     # what shines there is drawn a second time with a black picture: only for Twin Snakes' own light
     def bare(ident):
         w, h, px, _ = images.get(ident) or (1, 1, bytes(4), 0)
