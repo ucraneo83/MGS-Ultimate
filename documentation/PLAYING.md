@@ -100,3 +100,9 @@ The launcher's support menu can export a diagnostics file.
 
 ## Not confirmed to work
 Upstream has not verified complete boss fights, the jeep chase or a full playthrough.
+
+## Authorship and use
+All code in this project was built with Claude, from Anthropic, under the maintainer's supervision. It may be used by asking for permission and quoting the source.
+
+This is about the project's own code (`shared/`, `tests/`, `tools/`, scripts and documents). `mgsone-recomp` and other third-party code keep their own authors, credits and
+licences; the patches in `patches/mgsone-recomp/` change GPL-3.0 code and stay under the GPL-3.0. The games and their data belong to their owners and are not included.

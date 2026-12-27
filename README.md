@@ -41,3 +41,9 @@ builds/ patches/ backups/   (git-ignored)                  documentation/  the d
 1. Branch B: Windows candidate 20 and Steam Deck candidate 21 are built, with the rooms of The Twin Snakes, HD people who talk in the films, animals, machines, weapons and objects. Next: play-test (`documentation/PLAYING.md`).
 2. After the play test: fix what it shows.
 3. All rooms of the game now have new ones; small parts are still the original's (list in `documentation/KNOWN_ISSUES.md`).
+
+## Authorship and use
+All code in this project was built with Claude, from Anthropic, under the maintainer's supervision. It may be used by asking for permission and quoting the source.
+
+This is about the project's own code (`shared/`, `tests/`, `tools/`, scripts and documents). `mgsone-recomp` and other third-party code keep their own authors, credits and
+licences; the patches in `patches/mgsone-recomp/` change GPL-3.0 code and stay under the GPL-3.0. The games and their data belong to their owners and are not included.
