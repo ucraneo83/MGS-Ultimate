@@ -1,7 +1,7 @@
-exec(open('/tmp/scratch/objs2.py').read().split('for f in sorted')[0])
+exec(open((__import__('os').environ['MGS_TOOLS']+'/objs2.py')).read().split('for f in sorted')[0])
 import sys; sys.path.insert(0,R+'shared/asset-converter'); import hd_rooms
 b=open(R+'builds/windows/tests/heliport/states/quick_slot_0.ps1s','rb').read()[476:]; print('# heliport',struct.unpack_from('<3h',b,0xae188),struct.unpack_from('<3h',b,0xb7520),struct.unpack_from('<h',b,0xb644a))
-scan={s:L for s,_,L in pickle.load(open('/home/user/mgs/scan.pkl','rb'))}
+scan={s:L for s,_,L in pickle.load(open(__import__('os').path.expanduser('~/mgs/scan.pkl'),'rb'))}
 for st,h in hd_rooms.STAGES.items():
     A=[2741] if st=='s01a' else list(h.get('zones',()))+[x[0] for x in scan.get(st,[]) if x[6] and x[3]>=60]
     q=np.concatenate([G(a) for a in dict.fromkeys(A)]); n=np.cross(q[:,2]-q[:,0],q[:,3]-q[:,1]); ar=np.linalg.norm(n,axis=1)/2; up=(-n[:,1]/np.maximum(ar*2,1e-9))>.97

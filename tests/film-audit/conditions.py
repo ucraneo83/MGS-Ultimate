@@ -1,4 +1,4 @@
-import sys,re,struct; sys.path.insert(0,'C:/tmp/scratch'); from cond import *
+import sys,re,struct; sys.path.insert(0,(__import__('os').environ['MGS_TOOLS']+'')); from cond import *
 S=stages(2); inv={v:k for k,v in ((f'2.{i}',s) for i,s in enumerate(F['2']))}
 for st in('s20a','ending'):
     for ident,ext,a,z in files(S[st]):

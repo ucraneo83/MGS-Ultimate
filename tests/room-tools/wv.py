@@ -1,5 +1,5 @@
 import sys; OUT_,st_,*r_=sys.argv[1:]; at_=list(map(float,r_[:3])); s_=float(r_[3]); sys.argv=['x','o',st_+':0:0']
-SP='/tmp/scratch/'
+SP=(__import__('os').environ['MGS_TOOLS']+'/')
 exec(open(SP+'gaps2.py').read().split("def ray(")[0].replace("av=sys.argv[1:]","av=sys.argv[2:]; OUT=sys.argv[1]")); exec(open(SP+'rooms2.py').read())
 from PIL import Image
 rm=both_rooms(st_); at_=np.array(at_); S=Image.new('RGB',(1600,1360)); W_=[]

@@ -1,4 +1,4 @@
-exec(open('/tmp/scratch/objs2.py').read().split('for f in sorted')[0])
+exec(open((__import__('os').environ['MGS_TOOLS']+'/objs2.py')).read().split('for f in sorted')[0])
 from mgs_assets import zmd
 def parsed(a):
     s=src(a)

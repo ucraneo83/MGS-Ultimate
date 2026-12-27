@@ -1,5 +1,5 @@
 # doors.py [stage...]: the doors alive in the saved state of each stage: name, asset, place, turn, box
-import sys,struct,json; av=sys.argv[1:]; sys.argv=['x']; exec(open('/tmp/scratch/zm.py').read().split("if __name__")[0])
+import sys,struct,json; av=sys.argv[1:]; sys.argv=['x']; exec(open((__import__('os').environ['MGS_TOOLS']+'/zm.py')).read().split("if __name__")[0])
 import os; out={}
 for f in sorted(glob.glob(R+'builds/windows/tests/rs_*/states/quick_slot_0.ps1s')):
     st=f.split('/rs_')[1].split('/')[0]
@@ -25,4 +25,4 @@ for f in sorted(glob.glob(R+'builds/windows/tests/rs_*/states/quick_slot_0.ps1s'
 for s,l in out.items():
     print(s,len(l))
     for e in l[:6]: print('   ',*e)
-json.dump(out,open('/home/user/mgs/t/doors.json','w'))
+json.dump(out,open(__import__('os').path.expanduser('~/mgs/t/doors.json'),'w'))

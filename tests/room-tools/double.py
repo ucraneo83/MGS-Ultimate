@@ -1,7 +1,7 @@
 # double.py <stage> ... : new surfaces in the very same place with different pictures: they would flicker
 import sys,pickle,numpy as np,collections; sys.path[:0]=['/mnt/d/ClaudeCode/MGS-Ultimate/shared/model-validator','/mnt/d/ClaudeCode/MGS-Ultimate/shared/asset-converter']; import room_view as rv,hd_rooms; from multiprocessing import get_context
 def go(st):
-    try: (P,UV,L,w,pics),_=rv.new_room('/home/user/mgs/rooms',st)
+    try: (P,UV,L,w,pics),_=rv.new_room(__import__('os').path.expanduser('~/mgs/rooms'),st)
     except FileNotFoundError: return st,'none',[]
     soft=np.array([((a[...,3]>24)&(a[...,3]<232)).mean()>.04 for a in pics]); m=~soft[w]; P,w=P[m],w[m]; n=np.cross(P[:,1]-P[:,0],P[:,2]-P[:,0]); a=np.linalg.norm(n,axis=1); ok=a>1; P,w,n,a=P[ok],w[ok],n[ok]/a[ok][:,None],a[ok]/2
     c=P.mean(1); C=collections.Counter(); bad=0

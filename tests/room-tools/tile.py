@@ -1,7 +1,7 @@
-import sys; sys.argv=['x']; exec(open('/tmp/scratch/zm.py').read().split("if __name__")[0])
+import sys; sys.argv=['x']; exec(open((__import__('os').environ['MGS_TOOLS']+'/zm.py')).read().split("if __name__")[0])
 from multiprocessing import get_context
 T={}
-for g,o,t in pickle.load(open('/home/user/mgs/tts_rooms.pkl','rb')):
+for g,o,t in pickle.load(open(__import__('os').path.expanduser('~/mgs/tts_rooms.pkl'),'rb')):
     if g[2:] in ('area18a','area17a','area27b','area18b'):
         for i,e,b,n,V,a in o:
             if V is not None and n>=40 and np.ptp(V.reshape(-1,3).astype(int),axis=0).max()>3500: T.setdefault(i,(V.astype(float),set()))[1].add(g[2:])

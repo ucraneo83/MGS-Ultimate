@@ -1,7 +1,7 @@
 # hid2.py stage ...: doors of the game which a new wall covers (rays along the door's normal, both sides)
 import sys
 ST = sys.argv[1:]
-SP = '/tmp/scratch/'
+SP = (__import__('os').environ['MGS_TOOLS']+'/')
 exec(open(SP + 'gaps2.py').read().split('def go(')[0])
 exec(open(SP + 'rooms2.py').read())
 n = 0

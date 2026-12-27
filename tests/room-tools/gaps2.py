@@ -1,12 +1,12 @@
 # gaps2.py: free space beside each closed door, new room and original: left, right, top; at several heights
-import sys,os,json,numpy as np; av=sys.argv[1:]; sys.argv=['x']; exec(open('/tmp/scratch/zm.py').read().split("if __name__")[0])
+import sys,os,json,numpy as np; av=sys.argv[1:]; sys.argv=['x']; exec(open((__import__('os').environ['MGS_TOOLS']+'/zm.py')).read().split("if __name__")[0])
 sys.path[:0]=[R+'shared/model-validator',R+'shared/asset-converter']; import room_view as rv; from pathlib import Path; from multiprocessing import get_context
-D=json.load(open('/home/user/mgs/t/doors.json'))
+D=json.load(open(__import__('os').path.expanduser('~/mgs/t/doors.json')))
 def ray(T,o,d,far=1500.):
     e1,e2=T[:,1]-T[:,0],T[:,2]-T[:,0]; p=np.cross(d,e2); q=(e1*p).sum(1); ok=np.abs(q)>1e-6; q=np.where(ok,q,1); s=o-T[:,0]; u=(s*p).sum(1)/q; r=np.cross(s,e1); v=(r@d)/q; t=(e2*r).sum(1)/q
     h=ok&(u>=-1e-4)&(v>=-1e-4)&(u+v<=1.0001)&(t>0)&(t<far); return float(t[h].min()) if h.any() else far
 def go(st):
-    try: N=rv.new_room('/home/user/mgs/rooms',st)[0][0]; O=rv.old_room('/home/user/mgs/mgsone-recomp/scripts',Path(R+'assets-local/derived/mgs1-cache'),R+'builds/windows/tests',st)[0][0]
+    try: N=rv.new_room(__import__('os').path.expanduser('~/mgs/rooms'),st)[0][0]; O=rv.old_room(__import__('os').path.expanduser('~/mgs/mgsone-recomp/scripts'),Path(R+'assets-local/derived/mgs1-cache'),R+'builds/windows/tests',st)[0][0]
     except BaseException as e: return st,[repr(e)[:80]]
     out=[]; seen=set()
     for _,_,a,n,t,m in D[st]:

@@ -1,5 +1,6 @@
 # Finding and checking the HD rooms (2026-12-25, with the paths of this computer)
 Working scripts, kept as they were used.
+Set `MGS_TOOLS` to the folder with the scripts (in `tests/film-audit` and `tests/speed-tools` too); shell scripts also use `MGS_TOOLS_WSL`, the same folder as WSL sees it, and `MGS_HOME`, the WSL home folder.
 - Which Twin Snakes model belongs to which stage: `objs.py`, `objs2.py`, `scan.py` (the original's rooms in saved states), `ttsg.py` (all rooms of Twin
   Snakes), `fft.py` (best place by correlation, also turned and moved), `fine.py`, `icp.py` (the exact shift), `extra.py` (smaller pieces which fit).
 - Rooms of repeated pieces (stairs, tunnel): `zm.py` (models packed in one file), `tile.py` (which piece is which), `steps.py` (flights of stairs), `double_tiles.py`.

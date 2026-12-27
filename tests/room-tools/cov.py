@@ -1,7 +1,7 @@
 # cov.py stage asset n : how far before the door the first surface is, new and original, both sides
 import sys
 st, asset, num = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-SP = '/tmp/scratch/'
+SP = (__import__('os').environ['MGS_TOOLS']+'/')
 exec(open(SP + 'gaps2.py').read().split('def go(')[0])
 exec(open(SP + 'rooms2.py').read())
 N, O = tile_rooms(st) if st in rv.hd_rooms.TILES else [x[0] for x in both_rooms(st)]

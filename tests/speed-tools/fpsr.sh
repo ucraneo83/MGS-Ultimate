@@ -1,5 +1,5 @@
 # fpsr.sh <state> <model> : speed of play with a model file
-s=/tmp/scratch; T=D:/ClaudeCode/MGS-Ultimate/builds/windows/tests; cd /d/ClaudeCode/MGS-Ultimate/builds/windows/tests; rm -f tl_r.txt
+s=$MGS_TOOLS; T=D:/ClaudeCode/MGS-Ultimate/builds/windows/tests; cd /d/ClaudeCode/MGS-Ultimate/builds/windows/tests; rm -f tl_r.txt
 RT=mgs-runtime-new.exe bash $s/hdrun.sh wr $2 --load $T/$1 --frames 1100 --capture-every 0 --height 720 --as-played $XR --env PS1_TIMELINE=$T/tl_r.txt >/dev/null 2>&1
 py -3 -c "
 import collections

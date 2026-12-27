@@ -3,7 +3,7 @@
 import sys,numpy as np; sys.path[:0]=['/mnt/d/ClaudeCode/MGS-Ultimate/shared/model-validator','/mnt/d/ClaudeCode/MGS-Ultimate/shared/asset-converter']; import room_view as rv,hd_rooms,pickle,struct; from pathlib import Path; from multiprocessing import get_context
 R='/mnt/d/ClaudeCode/MGS-Ultimate/'
 def go(st):
-    try: old,own=rv.old_room('/home/user/mgs/mgsone-recomp/scripts',Path(R+'assets-local/derived/mgs1-cache'),R+'builds/windows/tests',st); c,_=pickle.load(open(f'/home/user/mgs/rooms/{st}.pkl','rb'))
+    try: old,own=rv.old_room(__import__('os').path.expanduser('~/mgs/mgsone-recomp/scripts'),Path(R+'assets-local/derived/mgs1-cache'),R+'builds/windows/tests',st); c,_=pickle.load(open(__import__('os').path.expanduser(f'~/mgs/rooms/{st}.pkl'),'rb'))
     except FileNotFoundError: return st,[]
     if len(c)<2: return st,[]
     out=[]; shade=np.array([a[...,:3].mean() for a in old[4]])

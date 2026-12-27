@@ -1,5 +1,5 @@
 # tele.py <from> <to> x y z : moves Snake inside a state (all copies of his place)
-import struct,sys,os; sys.path[:0]=['/home/user/mgs/mgsone-recomp/scripts']; from mgs_fixture import checkpoint_bytes
+import struct,sys,os; sys.path[:0]=[__import__('os').path.expanduser('~/mgs/mgsone-recomp/scripts')]; from mgs_fixture import checkpoint_bytes
 T='/mnt/d/ClaudeCode/MGS-Ultimate/builds/windows/tests/'; d=open(T+sys.argv[1]+'/states/quick_slot_0.ps1s','rb').read(); r=d[476:476+2097152]; n=bytearray(r); new=list(map(int,sys.argv[3:6]))
 p=struct.unpack_from("<3h",r,0xae188); k=0
 for q in {p}:

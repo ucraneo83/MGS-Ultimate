@@ -1,5 +1,5 @@
 import sys,re,struct,json
-sys.path.insert(0,'C:/tmp/scratch'); from films3 import *
+sys.path.insert(0,(__import__('os').environ['MGS_TOOLS']+'')); from films3 import *
 def files(D):
     out=[]; at=2048; i=4; R=[]
     while D[i:i+8]!=b'\0'*8 and i<2048:

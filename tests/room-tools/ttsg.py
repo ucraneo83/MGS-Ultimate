@@ -16,5 +16,5 @@ def one(g):
 if __name__=='__main__':
     d=tts_extract.Discs(*P); G=['1:'+g for g in sorted(d.discs[0].table) if g[:4] in('area','demo') or g in('ending','r_open','n_title')]+['2:'+g for g in sorted(d.discs[1].table) if (g[:4] in('area','demo')) and g not in d.discs[0].table]
     with Pool(4) as p: R=p.map(one,G,1)
-    pickle.dump(R,open('/home/user/mgs/tts_rooms.pkl','wb'))
+    pickle.dump(R,open(__import__('os').path.expanduser('~/mgs/tts_rooms.pkl'),'wb'))
     for g,o,t in R: print(g,f'{t/1e6:.1f}MB',' '.join(f'{i:08X}:{e or n}:{b}b'+(f"[{V.reshape(-1,3).min(0).tolist()}{V.reshape(-1,3).max(0).tolist()}]" if n>1500 else '') for i,e,b,n,V,a in o if n>1500 or e))

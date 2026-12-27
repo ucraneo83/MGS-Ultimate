@@ -1,5 +1,5 @@
 # who.py state stage : connected new pieces between the film camera and what the original shows there
-import sys; name,st=sys.argv[1:3]; SP='/tmp/scratch/'
+import sys; name,st=sys.argv[1:3]; SP=(__import__('os').environ['MGS_TOOLS']+'/')
 sys.argv=['x',st]; exec(open(SP+'gaps2.py').read().split('def go(')[0]); exec(open(SP+'rooms2.py').read()); import struct; H=rv.hd_rooms
 r=open(R+f'builds/windows/tests/{name}/states/quick_slot_0.ps1s','rb').read()[476:476+2097152]; w=lambda a,f='I': struct.unpack_from('<'+f,r,a&0x1FFFFF)[0]
 o=w(0x800B9FF8)&0x1FFFFF; M=np.array(struct.unpack_from('<9h',r,o+72+32),float).reshape(3,3)/4096; eye=-np.array(struct.unpack_from('<3i',r,o+72+20),float); f=300.

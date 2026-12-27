@@ -3,7 +3,7 @@ import sys,numpy as np; R='/mnt/d/ClaudeCode/MGS-Ultimate/'; sys.path[:0]=[R+'sh
 import room_view as rv,hd_rooms; from pathlib import Path; from multiprocessing import get_context
 def go(st):
     try:
-        N=rv.new_room('/home/user/mgs/rooms',st)[0][0]; D=rv.old_room('/home/user/mgs/mgsone-recomp/scripts',Path(R+'assets-local/derived/mgs1-cache'),R+'builds/windows/tests',st)[0][0]
+        N=rv.new_room(__import__('os').path.expanduser('~/mgs/rooms'),st)[0][0]; D=rv.old_room(__import__('os').path.expanduser('~/mgs/mgsone-recomp/scripts'),Path(R+'assets-local/derived/mgs1-cache'),R+'builds/windows/tests',st)[0][0]
     except (Exception,SystemExit) as e: return st,repr(e)[:60]
     def pts(T,step,sign):
         k,w,a=hd_rooms.points(T,step); n=np.cross(T[:,1]-T[:,0],T[:,2]-T[:,0]); n/=np.maximum(np.linalg.norm(n,axis=1,keepdims=True),1e-9); return np.einsum('ij,ijk->ik',w,T[k]),sign*n[k],a

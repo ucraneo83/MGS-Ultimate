@@ -1,4 +1,4 @@
-exec(open('/tmp/scratch/steps.py').read().split("for a,i in")[0])
+exec(open((__import__('os').environ['MGS_TOOLS']+'/steps.py')).read().split("for a,i in")[0])
 def fl(t,lab):   # flights: treads grouped by side, slope
     c=np.cross(t[:,1]-t[:,0],t[:,2]-t[:,0]); a=np.linalg.norm(c,axis=1); t=t[(np.abs(c[:,1])/np.maximum(a,1e-9)>.95)&(a>4e4)]; S={}
     for x in t:

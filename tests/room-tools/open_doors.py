@@ -1,12 +1,12 @@
 # od.py : states with all doors told to open (state 2, counter 1) and Snake beside one of them: name stage asset n side distance along
-import json,struct,sys,os; sys.path[:0]=['/home/user/mgs/mgsone-recomp/scripts','/mnt/d/ClaudeCode/MGS-Ultimate/shared/asset-converter']; from mgs_fixture import checkpoint_bytes; import numpy as np
+import json,struct,sys,os; sys.path[:0]=[__import__('os').path.expanduser('~/mgs/mgsone-recomp/scripts'),'/mnt/d/ClaudeCode/MGS-Ultimate/shared/asset-converter']; from mgs_fixture import checkpoint_bytes; import numpy as np
 T='/mnt/d/ClaudeCode/MGS-Ultimate/builds/windows/tests/'
 LIST='''og_07a_f s07a 7878 4 1 1300 0
 og_07a_b s07a 7878 4 -1 1300 0
 og_08b s08b 9045 0 -1 1100 0
 og_11c_f s11c 1194 0 1 1400 0
 og_11c_b s11c 1194 0 -1 1400 0'''
-J=json.load(open('/home/user/mgs/t/doors.json'))
+J=json.load(open(__import__('os').path.expanduser('~/mgs/t/doors.json')))
 for l in LIST.split('\n'):
     name,st,asset,n,side,dist,al=l.split(); d=open(T+f'hd_gs_{st}/states/quick_slot_0.ps1s','rb').read(); r=d[476:476+2097152]; m=bytearray(r); w=lambda a,f='I': struct.unpack_from('<'+f,r,a&0x1FFFFF)[0]
     acts=[]; good=lambda p: p>>21==0x400 and p&3==0

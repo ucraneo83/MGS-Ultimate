@@ -1,6 +1,6 @@
 # slits.py: width of the strip beside (left, right) and above each closed door which is open when seen from the front / from behind
-src=open('/tmp/scratch/gaps2.py').read().split("def go(st):")[0]; exec(src)
-exec(open('/tmp/scratch/rooms2.py').read())
+src=open((__import__('os').environ['MGS_TOOLS']+'/gaps2.py')).read().split("def go(st):")[0]; exec(src)
+exec(open((__import__('os').environ['MGS_TOOLS']+'/rooms2.py')).read())
 STEP=25
 def open_strip(T,B,M,t,lo,hi,w,k,s,axis,back):
     """from the edge outwards: where the new surface lies much deeper than the original's; the width, and how deep the original's is before the door's face"""

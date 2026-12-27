@@ -1,5 +1,5 @@
 # cam.py state stage out : where the film camera is (from the room's screen matrix), and the view from there, new | original; what is nearest
-import sys; av=sys.argv[1:]; SP='/tmp/scratch/'; name,st,OUT=av
+import sys; av=sys.argv[1:]; SP=(__import__('os').environ['MGS_TOOLS']+'/'); name,st,OUT=av
 sys.argv=['x',st]; exec(open(SP+'gaps2.py').read().split('def go(')[0]); exec(open(SP+'rooms2.py').read()); import struct; from PIL import Image
 r=open(R+f'builds/windows/tests/{name}/states/quick_slot_0.ps1s','rb').read()[476:476+2097152]; w=lambda a,f='I': struct.unpack_from('<'+f,r,a&0x1FFFFF)[0]
 cams=[]

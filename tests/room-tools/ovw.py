@@ -1,7 +1,7 @@
 # ovw.py stage group ids... : original from high above and each raw model beside it
 import sys,numpy as np,glob; sys.path[:0]=['/mnt/d/ClaudeCode/MGS-Ultimate/shared/model-validator','/mnt/d/ClaudeCode/MGS-Ultimate/shared/asset-converter']; import room_view as rv,tts_extract,tts_model; from PIL import Image,ImageDraw; from pathlib import Path
 R='/mnt/d/ClaudeCode/MGS-Ultimate/'; d=tts_extract.Discs(glob.glob(R+'assets-local/twin-snakes/disc1/*.iso')[0],R+'assets-local/derived/twin-snakes-disc2.iso')
-old,_=rv.old_room('/home/user/mgs/mgsone-recomp/scripts',Path(R+'assets-local/derived/mgs1-cache'),R+'builds/windows/tests',sys.argv[1]); f=d.group(sys.argv[2]); L=[(sys.argv[1],old,1)]
+old,_=rv.old_room(__import__('os').path.expanduser('~/mgs/mgsone-recomp/scripts'),Path(R+'assets-local/derived/mgs1-cache'),R+'builds/windows/tests',sys.argv[1]); f=d.group(sys.argv[2]); L=[(sys.argv[1],old,1)]
 for a in sys.argv[3:]:
     m=tts_model.Model(f[int(a,16)]); im=tts_model.textures(f[0x13000000|m.archive]); P,U,w,pics,num=[],[],[],[],{}
     for g in m.groups:

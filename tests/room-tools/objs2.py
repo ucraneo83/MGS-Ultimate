@@ -1,7 +1,7 @@
 # per state: the stage's own objects with world matrix and geometry
 import sys,struct,json,glob,pickle; from pathlib import Path; import numpy as np
-sys.path.insert(0,'/home/user/mgs/mgsone-recomp/scripts'); from mgs_assets import kmd
-exec(open('/tmp/scratch/objs.py').read().split('out={}')[0])
+sys.path.insert(0,__import__('os').path.expanduser('~/mgs/mgsone-recomp/scripts')); from mgs_assets import kmd
+exec(open((__import__('os').environ['MGS_TOOLS']+'/objs.py')).read().split('out={}')[0])
 out={}; geo={}
 def G(a):
     if a not in geo:
@@ -23,4 +23,4 @@ for f in sorted(glob.glob(R+'builds/windows/tests/rs_*/states/*.ps1s')):
         light=sum(1 for m in range(n) if w(o+72+m*92+68)); G(c[0]); L.append((c[0],n,light,(M,T,w(o+40))))
     out[st]=(now,L); bad=c0=''
     print(f'{st:7}',now if now!=st else '',' '.join(f"{a}:{n}p{len(geo[a]) if a else 0}f"+('' if l==n else f'/{l}')+('' if x and x[0]==(4096,0,0,0,4096,0,0,0,4096) and x[1]==(0,0,0) else str(x)) for a,n,l,x in L))
-pickle.dump((out,geo),open('/home/user/mgs/objs.pkl','wb'))
+pickle.dump((out,geo),open(__import__('os').path.expanduser('~/mgs/objs.pkl'),'wb'))

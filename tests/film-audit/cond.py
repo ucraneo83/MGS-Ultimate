@@ -1,5 +1,5 @@
 # for every film: under which conditions on the story counter (variable 1100000a) its command runs, and which film/procedure leads to it
-import sys,struct,re,json; sys.path.insert(0,'C:/tmp/scratch'); from films6 import *
+import sys,struct,re,json; sys.path.insert(0,(__import__('os').environ['MGS_TOOLS']+'')); from films6 import *
 P=json.load(open('assets-local/derived/streams/film_procs.json')); F=json.load(open('assets-local/derived/streams/films.json'))
 def L(b,p):
     k=b[p]; return 1+(struct.unpack_from('>H',b,p+1)[0] if k in(0x60,0x40) else b[p+1] if k in(0x70,0x30) else 0)

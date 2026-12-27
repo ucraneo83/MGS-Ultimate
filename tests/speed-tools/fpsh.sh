@@ -1,5 +1,5 @@
 # fpsh.sh <old|new> : the film after the call at normal speed, from tick 16250 on
-s=/tmp/scratch; T=D:/ClaudeCode/MGS-Ultimate/builds/windows/tests; cd /d/ClaudeCode/MGS-Ultimate/builds/windows/tests; o=$1; rm -f tl_$o.txt
+s=$MGS_TOOLS; T=D:/ClaudeCode/MGS-Ultimate/builds/windows/tests; cd /d/ClaudeCode/MGS-Ultimate/builds/windows/tests; o=$1; rm -f tl_$o.txt
 if [ $o = cda ]; then RT=mgs-runtime-cda.exe bash $s/hdrun.sh w$o characters.mgshd --load $T/hindfilm --frames 1400 --capture-every 0 --height 720 --as-played --input $T/hindfilm/press.input --env PS1_TIMELINE=$T/tl_$o.txt >/dev/null 2>&1
 elif [ $o = old ]; then RT=mgs-runtime.exe bash $s/hdinst.sh w$o characters.mgshd --load $T/hindfilm --frames 1400 --capture-every 0 --height 720 --as-played --input $T/hindfilm/press.input --env PS1_TIMELINE=$T/tl_$o.txt >/dev/null 2>&1
 else RT=mgs-runtime-new.exe bash $s/hdrun.sh w$o characters.mgshd --load $T/hindfilm --frames 1400 --capture-every 0 --height 720 --as-played --input $T/hindfilm/press.input --env PS1_TIMELINE=$T/tl_$o.txt >/dev/null 2>&1; fi

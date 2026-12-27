@@ -1,5 +1,5 @@
 # list of (disc, stage, story) worth trying: all values the main script of a film's stage compares the story counter with
-import sys,re,struct,json; sys.path.insert(0,'C:/tmp/scratch'); from cond import *
+import sys,re,struct,json; sys.path.insert(0,(__import__('os').environ['MGS_TOOLS']+'')); from cond import *
 O=[]
 for n in(1,2):
     S=stages(n); L={}

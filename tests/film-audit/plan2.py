@@ -18,4 +18,4 @@ for k in allf:
 rest=[k for k in allf if k not in got]
 if __name__=='__main__':
     print(len(glob.glob(T+'*.txt')),'scouted; natural',len(F),'runs',len(runs),'films hoped for',len(got),'minutes',round(sum(r[4] for r in runs)/3600)); print('rest',rest)
-    open('C:/tmp/scratch/runs.txt','w',newline='\n').write(''.join(f'c{r[0]} {r[1]} {r[2]} {r[3]} {r[4]}\n' for r in sorted(runs,key=lambda r:-r[4])))
+    open((__import__('os').environ['MGS_TOOLS']+'/runs.txt'),'w',newline='\n').write(''.join(f'c{r[0]} {r[1]} {r[2]} {r[3]} {r[4]}\n' for r in sorted(runs,key=lambda r:-r[4])))

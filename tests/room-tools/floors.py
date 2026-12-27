@@ -2,7 +2,7 @@
 import sys,numpy as np; sys.path[:0]=['/mnt/d/ClaudeCode/MGS-Ultimate/shared/model-validator','/mnt/d/ClaudeCode/MGS-Ultimate/shared/asset-converter']; import room_view as rv,hd_rooms; from pathlib import Path; from multiprocessing import get_context
 R='/mnt/d/ClaudeCode/MGS-Ultimate/'
 def go(st):
-    try: old,own=rv.old_room('/home/user/mgs/mgsone-recomp/scripts',Path(R+'assets-local/derived/mgs1-cache'),R+'builds/windows/tests',st); new,gone=rv.new_room('/home/user/mgs/rooms',st)
+    try: old,own=rv.old_room(__import__('os').path.expanduser('~/mgs/mgsone-recomp/scripts'),Path(R+'assets-local/derived/mgs1-cache'),R+'builds/windows/tests',st); new,gone=rv.new_room(__import__('os').path.expanduser('~/mgs/rooms'),st)
     except FileNotFoundError: return st,None
     m=np.isin(own,list(gone)); P=old[0][m]; n=-np.cross(P[:,1]-P[:,0],P[:,2]-P[:,0]); l=np.linalg.norm(n,axis=1); shade=np.array([a[...,:3].mean() for a in old[4]])[old[3][m]]; up=(n[:,1]>.9*l)&(shade>4); P=P[up]
     k,w,a=hd_rooms.points(P,400.); p=np.einsum('ij,ijk->ik',w,P[k]); Q=new[0]; q=np.cross(Q[:,1]-Q[:,0],Q[:,2]-Q[:,0]); Q=Q[q[:,1]>.6*np.linalg.norm(q,axis=1)]

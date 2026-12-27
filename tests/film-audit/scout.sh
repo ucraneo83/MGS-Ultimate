@@ -1,5 +1,5 @@
 # scout.sh <lane> <lanes>: which films start by themselves (short, fast runs)
-export MSYS_NO_PATHCONV=1 RT=mgs-runtime-aud.exe; s=/tmp/scratch; M=/mnt$s; T=D:/ClaudeCode/MGS-Ultimate/builds/windows/tests; cd /d/ClaudeCode/MGS-Ultimate/builds/windows/tests; mkdir -p scout; i=0
+export MSYS_NO_PATHCONV=1 RT=mgs-runtime-aud.exe; s=$MGS_TOOLS; M=/mnt$s; T=D:/ClaudeCode/MGS-Ultimate/builds/windows/tests; cd /d/ClaudeCode/MGS-Ultimate/builds/windows/tests; mkdir -p scout; i=0
 while read d st v; do i=$((i+1)); [ $((i%$2)) = $1 ] || continue; k=${d}_${st}_$v; grep -q exit= scout/$k.txt 2>/dev/null && continue
  w=warp.py; x=(); [ $d = 2 ] && { w=warp2.py; x=(--disc2); }
  wsl -d Ubuntu -- python3 $M/$w $st 0x800b644a=$v tag=q$k > /dev/null < /dev/null

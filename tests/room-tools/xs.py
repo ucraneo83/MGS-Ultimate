@@ -1,5 +1,5 @@
 # xs.py stage... : EXTRA = connected new pieces standing in the room where the original has nothing near; LOST = objects of the original which the new room does not have
-import sys; ST=sys.argv[1:]; SP='/tmp/scratch/'
+import sys; ST=sys.argv[1:]; SP=(__import__('os').environ['MGS_TOOLS']+'/')
 sys.argv=['x','s03a']; exec(open(SP+'gaps2.py').read().split('def go(')[0]); exec(open(SP+'rooms2.py').read()); H=rv.hd_rooms
 from collections import defaultdict
 def far(p,cloud,c):  # share of points with nothing of the cloud within about c

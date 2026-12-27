@@ -1,5 +1,5 @@
 # tele2.py <from> <to> x y z group
-import struct,sys,os; sys.path[:0]=['/home/user/mgs/mgsone-recomp/scripts']; from mgs_fixture import checkpoint_bytes
+import struct,sys,os; sys.path[:0]=[__import__('os').path.expanduser('~/mgs/mgsone-recomp/scripts')]; from mgs_fixture import checkpoint_bytes
 T='/mnt/d/ClaudeCode/MGS-Ultimate/builds/windows/tests/'; d=open(T+sys.argv[1]+'/states/quick_slot_0.ps1s','rb').read(); r=d[476:476+2097152]; n=bytearray(r); new=list(map(int,sys.argv[3:6])); p=struct.unpack_from('<3h',r,0xae188); print('player',p,struct.unpack_from('<3h',r,0xb7520),'group',hex(struct.unpack_from('<I',r,0xae0e0)[0]),'stage',r[0xadb34:0xadb3c]); k=0
 for a in range(0,len(r)-12,2):
     v=struct.unpack_from('<3h',r,a)

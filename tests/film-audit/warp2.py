@@ -1,5 +1,5 @@
 # warp.py <stage> [addr=value...]: a test state that asks the game to load another stage (synthetic, for looking at characters)
-import sys,struct,os; sys.path[:0]=['/home/user/mgs/mgsone-recomp/scripts']; from mgs_fixture import checkpoint_bytes
+import sys,struct,os; sys.path[:0]=[__import__('os').path.expanduser('~/mgs/mgsone-recomp/scripts')]; from mgs_fixture import checkpoint_bytes
 T='/mnt/d/ClaudeCode/MGS-Ultimate/builds/windows/tests/'
 d=open(T+'wreckfilm/states/quick_slot_0.ps1s','rb').read(); r=d[476:476+2097152]; n=bytearray(r)
 if len(sys.argv)<2:

@@ -1,5 +1,5 @@
 # fps.sh <state> <exe> <model|->: new pictures a second and the game thread's time for one, at normal speed
-s=/tmp/scratch; T=D:/ClaudeCode/MGS-Ultimate/builds/windows/tests; cd /d/ClaudeCode/MGS-Ultimate/builds/windows/tests; e=(); case $2 in *old*) e=(--env PS1RECOMP_VULKAN_SHADER_DIR=$T/shaders-old);; esac
+s=$MGS_TOOLS; T=D:/ClaudeCode/MGS-Ultimate/builds/windows/tests; cd /d/ClaudeCode/MGS-Ultimate/builds/windows/tests; e=(); case $2 in *old*) e=(--env PS1RECOMP_VULKAN_SHADER_DIR=$T/shaders-old);; esac
 rm -f tlx.txt; RT=$2 bash $s/hdrun.sh w4 $3 ${FULL:+--env PS1_MGS_NATIVE_PICTURE=1} --load $T/$1 --frames 1200 --capture-every 0 --height 720 --as-played --env PS1_TIMELINE=$T/tlx.txt "${e[@]}" > /dev/null 2>&1
 py -3 -c "
 import collections

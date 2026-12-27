@@ -1,5 +1,5 @@
 # room.sh <name> <state folder>: one room, and a file for tests with it behind the people
-R=/mnt/d/ClaudeCode/MGS-Ultimate; P=$R/assets-local/derived; S=/tmp/scratch
+R=/mnt/d/ClaudeCode/MGS-Ultimate; P=$R/assets-local/derived; S=$MGS_TOOLS_WSL
 time python3 $R/shared/asset-converter/hd_rooms.py ~/mgs/mgsone-recomp/scripts $P/mgs1-cache "$(ls $R/assets-local/twin-snakes/disc1/*.iso | head -1)|$P/twin-snakes-disc2.iso" $R/builds/windows/tests/$2/states/quick_slot_0.ps1s $P/hd/room-$1.bin $1 || exit 1
 python3 - $P/hd $1 <<'P'
 import sys,struct
