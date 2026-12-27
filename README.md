@@ -42,8 +42,14 @@ builds/ patches/ backups/   (git-ignored)                  documentation/  the d
 2. After the play test: fix what it shows.
 3. All rooms of the game now have new ones; small parts are still the original's (list in `documentation/KNOWN_ISSUES.md`).
 
-## Authorship
-What this project adds was built with Claude, from Anthropic, under the maintainer's supervision.
+## Authorship and credits
+Only what this project adds was built with Claude, from Anthropic, under the maintainer's supervision: the patches, the tools in `shared/`, `tests/` and `tools/`, and the documents.
+It stands on the work of others:
 
-It builds on `mgsone-recomp` (GPL-3.0): the patches in `patches/mgsone-recomp/` change its code, and some tools here load its scripts. `mgsone-recomp` and all other third-party
-code keep their own authors, credits and licences. The games and their data belong to their owners and are not included.
+- [mgsone-recomp](https://github.com/coccofresco/mgsone-recomp) (GPL-3.0): the native game itself. Our patches in `patches/mgsone-recomp/` change its code and stay under the
+  GPL-3.0; some of our tools load its scripts. It names its own sources (PS1Recomp, SwanStation, Rex and others) in its README and `packaging/THIRD_PARTY_NOTICES.md`.
+- [mgs_reversing](https://github.com/FoxdieTeam/mgs_reversing) by FoxdieTeam: the decompilation we read to learn how the original draws its effects, doors, sound and films.
+- [mgs-snakes](https://github.com/gminustwo/mgs-snakes) (MIT): its notes describe the archives of The Twin Snakes, which `tts_extract.py` reads.
+- [kmy2obj](https://github.com/gdkchan/kmy2obj) by gdkchan: first described parts of the model format which `tts_model.py` reads.
+
+All of them keep their own authors and licences. The games and their data belong to their owners and are not included.
