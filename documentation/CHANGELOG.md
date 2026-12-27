@@ -6,8 +6,8 @@ Found while checking the doors in the running game. The programs stay: Windows c
 - **Meryl was hidden in the ladies' room** (`s07c`): Twin Snakes has narrower cubicles, one wall of them between the camera and her, and a soldier sitting in one. The original's cubicles
   stand there now, also in play (`s07a`), where Snake bumps into them.
 - **Otacon was hidden** when he hears music (`s08b`): a cabinet which only Twin Snakes has, right under the camera. **Ocelot was hidden** at the end of Baker's film (`s04b`): two pipes.
-- New checks: `block.py` (parts of our picture which are plain where the console shows detail) over all 57 films, about four moments of each beside the console's by eye, and `xs.py`
-  (new pieces where the original has nothing, and its objects which the new rooms lost) in all rooms. Nothing else was found.
+- New checks: `block.py` (parts of our picture which are plain where the console shows detail) over the first 20 seconds of 76 film scenes, four moments of each beside the console's by eye, and `xs.py`
+  (new pieces where the original has nothing, and its objects which the new rooms lost) in all rooms but the towers and the tunnel. Nothing else was found; later parts of the films are not checked this way.
 - **Doors in the running game:** the moved door of `s07a` from both sides and the dock's door (`s02a`) stand open where the console has them. All 35 doors of the changed rooms measured again.
   Not seen in the game: the exit of tower B; my test states do not show that part of the tower.
 - The plain grey picture noted earlier did not come back in these runs.
