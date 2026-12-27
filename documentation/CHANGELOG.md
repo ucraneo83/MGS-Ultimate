@@ -1,5 +1,28 @@
 # CHANGELOG
 
+## 2026-12-27 - The films past two minutes, HD files found (Steam Deck candidate 22, new `rooms.mgshd` and `characters.mgshd`)
+The parts of the films which the check of 2026-12-26 had left out, beside the console's picture: 25 long films from the second minute on, the ends of five films which follow one another, and 27 films which no
+test had reached before (started by the test switch). The Windows program stays candidate 20 with a new launcher.
+- **The Deck showed the original rooms although `rooms.mgshd` lay beside the AppImage** (owner's photos). The launcher preferred a `characters.mgshd` in its own data folder and looked for the rooms
+  only beside that one. Now what lies beside the AppImage comes first, each file is looked for on its own, and the launcher says which it found (patch 0016). That an old file lay
+  in the Deck's data folder is what fits the photos; it is not confirmed yet.
+- **The dock:** the railing which stood before Snake when the game begins is gone, and the stone vault above, which Twin Snakes does not have, is the original's (`s00a`, `d00a`).
+- **Snow soldiers and guards:** their trousers came through the back of the coat when they bent (seen beside Liquid at the lift). They lie deeper under it now. In the same shot
+  they are as wide as the original.
+- **Wolf's last film** (`s12a`): a heap of snow which only Twin Snakes has stood right before the camera and hid Snake and Wolf. It is gone.
+- **Trees as thin slivers** there, and railings, gratings and fences which vanished when seen from behind: the new rooms were drawn from the front only, both games draw what has holes from both sides.
+  Such surfaces have a back now, in all rooms.
+- **Liquid hidden behind the balcony before REX** (`d16e`): closed panels in Twin Snakes, open bars in the original. The original's stand there now.
+- **REX's wreck** (`d18a`, `s18a`) is longer at two ends in Twin Snakes. One hid the first three seconds of a film and Liquid up to the waist, the other hid Meryl as she climbs
+  down and the two of them seen from above ("It's started"). Both ends are pulled back to the original's line.
+- **A red tree** in the snow field: far from everything in the original the light was a guess. Such trees have the field's usual tint now.
+- Looked at and right: the rock which falls before the door in the last film, white and black pictures at cuts, trails of light. With the test switch Wolf lies there twice, on the console's side as well.
+- Not checked: film scene `s07a`, story 112 (black in the test on both sides), the real Deck.
+- `thru.py` finds closed surfaces where the original's have holes; `gss.sh` and `one.sh` run a film which the switch starts.
+- All 62 rooms were built again; all 173 doors measured: no new gap. The changed scenes and 27 films or parts of them ran beside the console's picture with the new rooms, the other films were not run again. In the dock and
+  the snow field the game keeps its normal speed on the PC.
+- `rooms.mgshd`: 215.3 MB, SHA-256 d88e6204...; `characters.mgshd`: SHA-256 387e6a59...; AppImage: SHA-256 d1eebc1e...
+
 ## 2026-12-26, night - The walkway of tower A (only `rooms.mgshd` is new)
 From checking nearly two minutes of each of 76 film scenes beside the console's picture (before: 20 seconds). The programs stay: Windows candidate 20, Steam Deck candidate 21.
 - **Railings hid Snake and the helicopter** (`s11b`, `s11g`): those of Twin Snakes are a third higher and stood beside the original's in places. Only the original's stand there now.

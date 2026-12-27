@@ -5,6 +5,7 @@ r=open(R+f'builds/windows/tests/{name}/states/quick_slot_0.ps1s','rb').read()[47
 c=[]
 for i in range(w(0x800AE21C)):
     o=w(0x800B9FF8+i*4)&0x1FFFFF; t=struct.unpack_from('<3i',r,o+72+20); M=np.array(struct.unpack_from('<9h',r,o+72+32),float).reshape(3,3)/4096
+    if not any(abs(v)>3 for v in t) and abs(np.linalg.det(M))>.2: t=tuple(np.linalg.solve(M,np.array(struct.unpack_from('<3i',r,o+124),float)))
     if any(abs(v)>3 for v in t) and abs(np.linalg.det(M))>.2: c.append((t,M))
 print('stage',r[0xadb34:0xadb3c],len(c),'cameras',sorted({x[0] for x in c})[:4])
 if not c: raise SystemExit

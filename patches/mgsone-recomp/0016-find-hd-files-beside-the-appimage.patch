@@ -1,0 +1,87 @@
+--- a/scripts/mgs_alpha.py
++++ b/scripts/mgs_alpha.py
+@@ -154,14 +154,36 @@
+ HD_MODELS = Path('hd/characters.mgshd'), Path('hd/snake.mgshd')  # the older file holds Snake only
+ 
+ 
+-def hd_snake_file(paths, environ=None):
+-    # In the profile, or simply beside the AppImage (easy to reach on a Deck).
++HD_ROOMS = Path('hd/rooms.mgshd')
++
++
++def hd_file(paths, names, environ=None):
++    # Beside the AppImage (easy to reach on a Deck), or in the profile. What lies
++    # beside the program comes first: an old copy in the profile is easily forgotten.
+     env = os.environ if environ is None else environ
+     appimage = Path(env.get('APPIMAGE', ''))
+-    places = [p for m in HD_MODELS for p in ([paths.data/m] + ([appimage.parent/m.name] if appimage.is_absolute() else []))]
++    places = [p for m in names for p in (([appimage.parent/m.name] if appimage.is_absolute() else []) + [paths.data/m])]
+     return next((p for p in places if p.is_file()), None)
+ 
+ 
++def hd_snake_file(paths, environ=None):
++    return hd_file(paths, HD_MODELS, environ)
++
++
++def hd_rooms_file(paths, environ=None):
++    # On its own: the two files need not lie in the same folder.
++    return hd_file(paths, (HD_ROOMS,), environ)
++
++
++def hd_found(paths, environ=None):
++    models, rooms = hd_snake_file(paths, environ), hd_rooms_file(paths, environ)
++    if models and rooms:
++        return 'HD characters and HD rooms found.'
++    if models:
++        return 'HD characters found, but no rooms.mgshd: the rooms are the original ones.'
++    return 'No characters.mgshd: people and rooms are the original ones.'
++
++
+ def digest(path):
+     with Path(path).open('rb') as stream:
+         return hashlib.file_digest(stream, 'sha256').hexdigest()
+@@ -427,6 +449,8 @@
+         hd_model=hd_snake_file(paths)
+         if options['hd_snake'] and not reference and hd_model:
+             env['PS1_MGS_HD_SNAKE']=str(hd_model)
++            hd_rooms=hd_rooms_file(paths)
++            if hd_rooms:env['PS1_MGS_HD_ROOMS']=str(hd_rooms)
+         if (root/'bin/shaders').is_dir():env['PS1RECOMP_VULKAN_SHADER_DIR']=str(root/'bin/shaders')
+         if headless_frames:
+             if not 1 <= headless_frames <= 100000:raise ValueError('Invalid headless frame limit.')
+--- a/scripts/mgs_couch.py
++++ b/scripts/mgs_couch.py
+@@ -68,7 +68,7 @@
+                 hd_snake_available=alpha.hd_snake_file(paths) is not None,
+                 data=str(paths.data),version=alpha.metadata()['version'],
+                 **{k:opts[k] for k in ('presentation_height','volume','fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake')}))
+-        update('Import both USA v1.0 discs, or play your installed game.')
++        update('Import both USA v1.0 discs, or play your installed game. '+alpha.hd_found(paths))
+         env=dict(os.environ,MGS_CONTROLLER_CONFIG=str(paths.config/'controllers.toml'))
+         process=subprocess.Popen([str(frontend),str(state),str(request),'1' if big_picture else '0'],cwd=root,env=env,
+                                  creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0)
+--- a/scripts/tests/test_mgs_alpha.py
++++ b/scripts/tests/test_mgs_alpha.py
+@@ -113,10 +113,21 @@
+         self.assertEqual(alpha.hd_snake_file(self.paths,env),beside)
+         self.assertIsNone(alpha.hd_snake_file(self.paths,{}))
+         own=self.paths.data/alpha.HD_MODELS[1];own.parent.mkdir(parents=True);own.write_bytes(b'x')
+-        self.assertEqual(alpha.hd_snake_file(self.paths,env),own)
++        self.assertEqual(alpha.hd_snake_file(self.paths,env),beside)  # an old copy in the profile does not win
++        self.assertEqual(alpha.hd_snake_file(self.paths,{}),own)
+         cast=image.parent/'characters.mgshd';cast.write_bytes(b'x')
+         self.assertEqual(alpha.hd_snake_file(self.paths,env),cast)
+ 
++    def test_hd_rooms_are_found_on_their_own(self):
++        image=self.base/'apps/MGS.AppImage';image.parent.mkdir(parents=True);env={'APPIMAGE':str(image)}
++        old=self.paths.data/alpha.HD_MODELS[0];old.parent.mkdir(parents=True);old.write_bytes(b'x')
++        self.assertIsNone(alpha.hd_rooms_file(self.paths,env))
++        self.assertIn('no rooms.mgshd',alpha.hd_found(self.paths,env))
++        rooms=image.parent/'rooms.mgshd';rooms.write_bytes(b'x')
++        self.assertEqual(alpha.hd_rooms_file(self.paths,env),rooms)
++        self.assertEqual(alpha.hd_snake_file(self.paths,env),old)
++        self.assertEqual(alpha.hd_found(self.paths,env),'HD characters and HD rooms found.')
++
+     def test_successful_import_and_reimport_preserve_user_data(self):
+         self.fake_import()
+         cards=self.paths.data/'memory_cards';cards.mkdir(parents=True)

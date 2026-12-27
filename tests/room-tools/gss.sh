@@ -1,0 +1,5 @@
+# gss.sh <film> <disc> <stage> <story> <vblank> : a state in the middle of a film which the switch starts, with graphics
+export MSYS_NO_PATHCONV=1 RT=mgs-runtime-new.exe; S=$MGS_TOOLS; T=D:/ClaudeCode/MGS-Ultimate/builds/windows/tests; W=/d/ClaudeCode/MGS-Ultimate/builds/windows/tests; d=$2; x=(); at=17440; o=17165; w=warp.py; [ $d = 2 ] && { x=(--disc2); at=7783; o=7450; w=warp2.py; }
+n=cam_$1_$5; a=(); [ "$4" != - ] && a=(0x800b644a=$4); wsl -- python3 /mnt$S/$w $3 "${a[@]}" tag=C$1_$5 >/dev/null </dev/null
+sec=$(py -3 -c "import json;print(json.load(open('D:/ClaudeCode/MGS-Ultimate/assets-local/derived/streams/films.json'))['$d'][int('${1#*.}')])" | tr -d '\r'); cd $W/..; mkdir -p tests/hd_$n/states
+timeout $((($5-o)/90+60)) bash $S/hdrun.sh $n characters.mgshd --load $T/wp_C$1_$5 "${x[@]}" --frames $(($5-o+60)) --fast --capture-every 60 --height 720 --env PS1_MGS_PLAY_FILM=$at:$sec --env PS1_MGS_HD_ROOMS=D:/ClaudeCode/MGS-Ultimate/assets-local/derived/hd/${RMS:-rooms.mgshd} --env PS1_AUTOSAVE_VBLANK=$5 </dev/null >/dev/null 2>&1; rm -rf "$W/wp_C$1_$5"; ls tests/hd_$n/states | grep -c ps1s$

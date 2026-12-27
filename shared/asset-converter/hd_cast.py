@@ -447,6 +447,31 @@ class Fit:
         return out
 
 
+def tucked(V, N, F, hem, deep=45.):
+    """The trousers under a long coat lie only a finger's breadth below it and come through its back when he bends.
+    What another surface covers from outside goes deeper, from the hem upwards; seen from below all stays closed."""
+    from hd_rooms import ray
+    F = np.array(F)
+    tri, middle = V[F], V[F].mean(1)
+    under = np.zeros(len(F), bool)
+    for i in np.flatnonzero((tri[..., 1].max(1) > hem - 20) & (tri[..., 1].min(1) < 60) & (tri[..., 1].min(1) > hem - 120)):
+        way = N[F[i]].mean(0) * (1, 0, 1)
+        long = np.linalg.norm(way)
+        if long > .3:
+            far, hit = ray(tri, middle[i] + way / long, way / long, 90)
+            under[i] = hit >= 0 and hit != i and (np.cross(tri[hit][1] - tri[hit][0], tri[hit][2] - tri[hit][0]) @ way != 0)
+    # a corner goes only if all around it is covered; corners in the same place go together
+    _, place = np.unique(np.round(V * 4).astype(int), axis=0, return_inverse=True)
+    place = place.ravel()
+    ring, free = np.bincount(place[F].ravel(), minlength=len(V)), np.bincount(place[F[~under & (tri[..., 1].max(1) > hem)]].ravel(), minlength=len(V))
+    go = (free[place] == 0) & (np.bincount(place[F[under]].ravel(), minlength=len(V))[place] > 0)
+    way = np.stack([np.bincount(place, N[:, k], len(V))[place] for k in range(3)], 1) * (1, 0, 1)
+    way /= np.maximum(np.linalg.norm(way, axis=1), 1e-6)[:, None]
+    by = deep * np.clip((V[:, 1] - (hem - 20)) / 80, 0, 1) * go
+    print(f'  {(by > 0).sum()} corners under the coat go deeper')
+    return V - way * by[:, None]
+
+
 class Pane(np.ndarray):
     """A picture which is glass."""
 
@@ -703,6 +728,8 @@ def build(name, cache, disc, groups):
     V = fit.place(raw, W)
     ways = np.array(parts.M)  # raw ways of the mouth, then as they are on the fitted body
     ways = np.stack([fit.place(raw + ways[:, i], W) - V for i in range(3)], 1)
+    if 'hem' in extra:
+        V = tucked(V, N, F, extra['hem'][0])
     if 'held' in extra:
         thing = held(extra['held'], disc, groups, raw, V, W, B, joints[shape[ROLE[extra['held']['bone']]]])
     if 'fold' in extra:  # his bandaged arm is held in front of the chest, and belongs to it

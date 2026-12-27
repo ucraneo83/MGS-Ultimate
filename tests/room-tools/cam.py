@@ -6,7 +6,8 @@ cams=[]
 for i in range(w(0x800AE21C)):
     o=w(0x800B9FF8+i*4)&0x1FFFFF; 
     M=np.array(struct.unpack_from('<9h',r,o+72+32),float).reshape(3,3)/4096; t=np.array(struct.unpack_from('<3i',r,o+72+32+20),float); W=np.array(struct.unpack_from('<3i',r,o+72+20),float)
-    if abs(np.linalg.det(M))<.2 or abs(W).max()<4: continue
+    if abs(np.linalg.det(M))<.2: continue
+    if abs(W).max()<4: W=np.linalg.solve(M,t)
     cams.append((-W,M))
 print(len(cams),'objects; stage',r[0xadb34:0xadb3c]); 
 for c,M in cams[:4]: print('eye',c.round(),'rows',M.round(2).tolist())

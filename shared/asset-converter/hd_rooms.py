@@ -54,10 +54,24 @@ RAILS = ((2690, 240, 13030), (7520, 1265, 13115))
 FLOATING = [((2600, 1280, 15090), (3390, 2000, 16390)), ((380, 3680, 17260), (1110, 4400, 17990)), ((-6125, 6390, 11260), (-5395, 7110, 11990)), ((-6110, 6390, -1990), (-5385, 7110, -1260)),
             ((380, 6390, 11260), (1110, 7110, 11990)), ((390, 3680, -7990), (1120, 4395, -7260)), ((390, 6390, -1990), (1120, 7110, -1260)),
             ((-6140, 3990, 20370), (-2730, 4260, 27150))]  # the last: the edge of the hut's roof, before the helicopter
+# The balcony before REX: closed panels there, open bars in the original, and a film shows Liquid through them. The original's stand there.
+BALCONY = [((-7560, -5, 4450), (2160, 1060, 4640)), ((-9100, -5, 4450), (-7400, 1060, 6100))]
+# REX's wreck before the last films: longer at two ends than the original's. A film's camera begins inside the one, the other hides Meryl
+# who climbs down and the two of them seen from above. The ends are pulled to the original's line: pieces wholly in the box; then shifts, each
+# with its weight along x, y and z.
+REX_LEG = ((3300, 0), (4300, 1), (8600, 1), (9400, 0))
+REX_BACK = (((-7100, -100, -11000), (8700, 14500, 7000)),
+            [((600, 0, 0), ((-800, 1), (800, 0)), ((6800, 0), (8000, 1)), ((0, 0), (2632, 1))),
+             ((0, 0, -1250), ((1000, 1), (1900, 0)), ((6800, 0), (8000, 1)), ((0, 0), (2632, 1))),
+             ((900, 0, 0), ((-5700, 1), (-2700, 0)), REX_LEG, ((-7000, 1), (7000, 1))),
+             ((0, 0, -700), ((-4600, 1), (-2600, 0)), REX_LEG, ((-4400, 0), (-1500, 1), (0, 1), (1500, 0)))])
+LANDING = [((-5800, -5, -1080), (-3500, 1060, -960))]  # the railing right before the camera when the game begins; the original has none
+VAULT = [((-12000, 3600, -30000), (12000, 9000, 1000))]  # the dock's stone vault: Twin Snakes has none, one looked into the dark
+MOUND = [((7440, 1500, -16060), (8560, 1660, -14940))]  # snow round a tree, right under the camera when Wolf tells where she was born
 # A door which stands further along the same wall there: the two stretches of wall change places. Across from, to; along from, middle, to.
 LAB = [(0, 5240, 5660, 2, 5850, 6850, 9150)]
 STAGES = {
-    's00a': dict(of=[('area01a', (0, 0, 0))], deep=(-1550, .4)),
+    's00a': dict(of=[('area01a', (0, 0, 0))], deep=(-1550, .4), away=LANDING, own=VAULT),
     's01a': dict(of=[('area02a', (0, 0, 0))]),
     's02a': dict(of=[('area04a', (0, 0, 0))]),
     's02b': dict(of=[('area04a', (0, 0, 0))]),
@@ -95,9 +109,9 @@ STAGES = {
     's11h': dict(of=[], fixed=[('area19a', 0x0A8164AB, (0, 0, 0), None, None, [((-4400, -50, -8200), (-3600, 3990, -1300)), ((3200, 20, -1200), (6480, 1600, 2050))])], gap=260, floors=True,
                  skin={0x997A: (0xAF9CD4, 2450), 0x997C: (0xAF9CD4, 2450), 0x2F94: (0xAF9CD4, 2450), 0x6B69: (0xAF9CD4, 2450), 0x6B68: (0x54AB66, 1500)}),
     's11i': dict(of=[('2:area17e', (225, -9075, -225))]),
-    's12a': dict(of=[('area20a', (0, 17875, 0))]),
-    's12b': dict(of=[('area20a', (0, 17875, 0))]),
-    's12c': dict(of=[('area20a', (0, 17875, 0))]),
+    's12a': dict(of=[('area20a', (0, 17875, 0))], away=MOUND, wood=True),
+    's12b': dict(of=[('area20a', (0, 17875, 0))], wood=True),
+    's12c': dict(of=[('area20a', (0, 17875, 0))], wood=True),
     's13a': dict(of=[('2:area21a', (0, 0, 0))]),
     's14e': dict(of=[('2:area22a', (0, 0, 0)), ('2:area22c', (0, 0, 0)), ('2:area22d', (0, 0, 0))]),
     's15a': dict(of=[('area23a', (0, 0, 0))]),
@@ -109,14 +123,14 @@ STAGES = {
     's16d': dict(of=[('2:area24b', (0, 0, -4325))]),
     's17a': dict(of=[('area25a', (500, 0, 0))], drop=(0x0A079B6F,)),
     's17ar': dict(of=[('area25a', (500, 0, 0))], drop=(0x0A079B6F,)),
-    's18a': dict(of=[('area26a', (0, 0, 15000))], more={0x0A7211E9: (3600, 0, 50), 0x0A81684B: (0, 0, 15000)}),
+    's18a': dict(of=[('area26a', (0, 0, 15000))], more={0x0A7211E9: (3600, 0, 50), 0x0A81684B: (0, 0, 15000)}, bend=REX_BACK),
     's19a': dict(of=[('2:area27a', (0, 0, 0))]),
     's20a': dict(of=[('2:demo51a', (0, 0, 0))]),
-    'd00a': dict(of=[('area01a', (0, 0, 0))], deep=(-1550, .4)),
+    'd00a': dict(of=[('area01a', (0, 0, 0))], deep=(-1550, .4), away=LANDING, own=VAULT),
     'd01a': dict(of=[('area02a', (0, 0, 0))]),
     'd03a': dict(of=[('area05a', (0, 0, 0))]),
-    'd16e': dict(of=[('2:area24a', (0, 0, -4325))]),
-    'd18a': dict(of=[('area26a', (0, 0, 15000))], more={0x0A7211E9: (3600, 0, 50), 0x0A81684B: (0, 0, 15000)}),
+    'd16e': dict(of=[('2:area24a', (0, 0, -4325))], away=BALCONY, own=BALCONY),
+    'd18a': dict(of=[('area26a', (0, 0, 15000))], more={0x0A7211E9: (3600, 0, 50), 0x0A81684B: (0, 0, 15000)}, bend=REX_BACK),
     'ending': dict(of=[('2:demo51b', (4225, 0, -1325))]),
 }
 # Rooms made of pieces which repeat: stairs of storeys, a tunnel. (originals), (Twin Snakes group, model, shift, lowest, highest middle of a triangle), ...
@@ -258,7 +272,7 @@ class Original:
         self.objects = {a: [(np.array(struct.unpack_from('<9h', ram, o & 0x1FFFFF), float).reshape(3, 3) / 4096, np.array(struct.unpack_from('<3i', ram, (o & 0x1FFFFF) + 20), float)) for o in all_] for a, all_ in found.items()}
         world, self.doors = self.doors, [] if tiles else self.doors
         self.assets, self.places = list(found), []
-        Q, L, U, K, O, M, C = [], [], [], [], [], [], []
+        Q, L, U, K, O, M, C, B = [], [], [], [], [], [], [], []
         for number, asset in enumerate(self.assets):
             place = []
             for m, part in enumerate(source[asset][1]()):
@@ -278,10 +292,12 @@ class Original:
                 O += [number] * n
                 M += [m] * n
                 C += [bool(int(part['flags'], 16) & 2)] * n
+                B += [bool(int(part['flags'], 16) & 0x400)] * n
             self.places.append(np.array(place))
         self.quads, self.light, self.uv, self.ids, self.owner = np.concatenate(Q), np.concatenate(L), np.concatenate(U), K, np.array(O)
         self.part = np.array(M)  # of its model
         self.clear = np.array(C)  # see-through where the picture says so
+        self.both = np.array(B)  # drawn from both sides
         if tiles:  # doors in the piece's own measure, from all the places where it stands
             every = [p for all_ in self.objects.values() for p in all_]
             low_, high_ = self.quads.reshape(-1, 3).min(0) - 300, self.quads.reshape(-1, 3).max(0) + 300
@@ -479,6 +495,21 @@ def ray(tri, start, way, far):
     t = np.where(ok & (u >= -1e-4) & (v >= -1e-4) & (u + v <= 1.0001) & (t > 0) & (t < far), t, far)
     i = int(t.argmin()) if len(t) else -1
     return (float(t[i]), i) if len(t) and t[i] < far else (far, -1)
+
+
+def bent(V, F, box, shifts):
+    """The corners with the pieces which lie wholly in the box pulled over by the shifts."""
+    piece, (low, high) = together(V[F]), box
+    inside = ((V[F] > low) & (V[F] < high)).all((1, 2))
+    whole = np.bincount(piece, ~inside, piece.max() + 1)[piece] == 0
+    k, move = np.unique(F[whole]), np.zeros_like(V)
+    for shift, *axes in shifts:
+        weight = np.ones(len(k))
+        for a, ramp in enumerate(axes):
+            weight *= np.interp(V[k, a], [p for p, _ in ramp], [w for _, w in ramp])
+        move[k] += weight[:, None] * np.array(shift, float)
+    print(f'  {(np.abs(move[F]).max((1, 2)) > 1).sum()} triangles pulled over', flush=True)
+    return V + move
 
 
 def swapped(V, UV, F, T, where):
@@ -1012,6 +1043,8 @@ def dress(stage, how, old, discs):
     V, UV, F = np.array(V, float), np.array(UV, float), np.array(F)
     for where in how.get('swap', ()):
         V, UV, F, T = swapped(V, UV, F, T, where)
+    if 'bend' in how:
+        V = bent(V, F, *how['bend'])
     if 'rails' in how:  # railings and their posts: a place on one of them, and so all of that picture
         low, high = how['rails']
         here = ((V[F] > low) & (V[F] < high)).all((1, 2))
@@ -1151,6 +1184,18 @@ def dress(stage, how, old, discs):
     first = len(F)
     V, UV, L, F, T = split(V, UV, lamp(V, N), F, T, lamp, low + 3500, high - 3500)
     V, UV, L, F, T = cut_paint(V, UV, L, F, T)
+    if 'wood' in how:  # trees far from everything in the original: the light there is a guess, and one of them was red. They get the usual tint.
+        holes = np.isin([kinds.index(x) for x in T], [i for i, a in enumerate(pictures) if kinds[i][1] and (a[..., 3] < 100).mean() > .03])
+        c = np.unique(F[holes])
+        far = np.empty(len(c))
+        for a in range(0, len(c), 256):
+            far[a:a + 256] = ((V[c[a:a + 256], None].astype(np.float32) - where[None].astype(np.float32)) ** 2).sum(2).min(1) ** .5
+        level = np.maximum(L @ grey, 1)[:, None]
+        hue = np.maximum(L / level, .02)
+        usual = np.exp(np.median(np.log(hue[c[far < 600]] if (far < 600).any() else hue), 0))
+        t = np.clip((far - 600) / 600, 0, 1)[:, None]
+        L[c] = np.clip(level[c] * hue[c] ** (1 - t) * usual ** t, 0, 510)
+        print(f'  {(t > 0).sum()} corners of trees with the usual tint {usual.round(2).tolist()}', flush=True)
     if 'deep' in how:
         L = np.where((V[:, 1] < how['deep'][0])[:, None], L * how['deep'][1], L)
     which = np.array([kinds.index(x) for x in T])
@@ -1211,6 +1256,9 @@ def dress(stage, how, old, discs):
     dead, blood = how.get('dead', ((), ()))
     painted = {i for i in range(len(q)) if old.ids[i] in blood} - set(keep)  # where the wall itself is there
     keep = [i for i in range(len(q)) if old.owner[i] in replaced and old.ids[i] in dead + blood] + [i for i in keep if old.ids[i] not in dead + blood]
+    for low, high in how.get('own', ()):  # here the original's surfaces stay in any case
+        inside = ((q > low) & (q < high)).all((1, 2)) & (q[:, :, 1].max(1) > 30) & np.isin(old.owner, replaced)
+        keep += [i for i in np.flatnonzero(inside).tolist() if i not in set(keep) and old.tex.get(old.ids[i]) is not None]
     away = -facing(tri)[:len(q)] * 12
     standing = np.concatenate([q[~np.isin(old.owner, replaced)], q[keep]])
     plain = np.array([a[..., 3].min() > 200 and not isinstance(a, hd_cast.Pane) for a in pictures] + [False])
@@ -1246,13 +1294,30 @@ def dress(stage, how, old, discs):
             turned = np.cross(p[1] - p[0], p[2] - p[0]) @ n < 0
             F = np.concatenate([F, [[a, a + 2, a + 1], [a, a + 3, a + 2]] if turned else [[a, a + 1, a + 2], [a, a + 2, a + 3]]])
             which = np.append(which, [t_, t_])
-    stay = {}
+    # Rooms are drawn from the front only. What has holes, a fence, a railing, a tree, is seen from behind in both games: it gets a back.
+    holes = np.array([alpha and not lying and not isinstance(a, hd_cast.Pane) and (a[..., 3] < 100).mean() > .03 for (_, alpha, lying), a in zip(kinds, pictures)] + [False])
+    back = np.flatnonzero(holes[np.minimum(which, len(holes) - 1)] & (which < len(kinds)))
+    if len(back):
+        spot = np.round(V[F[back]]).astype(int)
+        order = lambda t: tuple(sorted(map(tuple, t.tolist())))
+        n = np.cross(V[F[back]][:, 1] - V[F[back]][:, 0], V[F[back]][:, 2] - V[F[back]][:, 0])
+        sign = np.sign(n[np.arange(len(n)), np.abs(n).argmax(1)])
+        there = {(order(t), k_) for t, k_ in zip(spot, sign)}
+        alone_ = np.array([(order(t), -k_) not in there for t, k_ in zip(spot, sign)])
+        back = back[alone_]
+        F, which = np.concatenate([F, F[back][:, [0, 2, 1]]]), np.append(which, which[back])
+        print(f'  {len(back)} triangles with holes get a back', flush=True)
+    stay, tail = {}, []  # which face of the original each of the last triangles is
     for i in keep:
+        tail += [i] * (4 if old.both[i] else 2)
         t_ = stay.setdefault((old.ids[i], i in painted, bool(old.clear[i])), len(kinds) + len(stay))
         base = len(V)
         V, UV, L = np.concatenate([V, q[i] + (away[i] if i in painted else 0)]), np.concatenate([UV, old.uv[i]]), np.concatenate([L, old.light[i]])
         F = np.concatenate([F, [[base, base + 2, base + 1], [base, base + 3, base + 2]]])  # wound the new way
         which = np.append(which, [t_, t_])
+        if old.both[i]:
+            F = np.concatenate([F, [[base, base + 1, base + 2], [base, base + 2, base + 3]]])
+            which = np.append(which, [t_, t_])
     def stain(a):
         """Only what is red, with soft edges."""
         big = a[..., :3].astype(float).repeat(4, 0).repeat(4, 1)
@@ -1296,10 +1361,10 @@ def dress(stage, how, old, discs):
             whose[a:a + 200][nearer] = n
             best[a:a + 200][nearer] = d[nearer]
         if keep:
-            piece[n][-2 * len(keep):] = np.repeat(old.part[keep], 2)
-            also[n][-2 * len(keep):] = False
+            piece[n][-len(tail):] = old.part[tail]
+            also[n][-len(tail):] = False
     if keep:
-        whose[-2 * len(keep):] = np.repeat(old.owner[keep], 2)
+        whose[-len(tail):] = old.owner[tail]
     out_by = standing_out(V, F, both(old.quads))
     names = [hashlib.sha1(repr(a.shape).encode() + a.tobytes()).digest() for a in pictures]
     chunks = []

@@ -18,3 +18,5 @@ Set `MGS_TOOLS` to the folder with the scripts (in `tests/film-audit` and `tests
   `xs.py` (new pieces where the original has nothing; its objects which the new room lost), `open_doors.py` (states in which the game opens all doors, Snake beside one).
 - All films to two minutes: `full.sh <frames> <every> <film> ...` (runs them, keeps the moments least like the console's in `tests/odd`, by `odd.py` and `keepodd.py`), `odsh.py` and `odbig.py` (sheets of
   them), `gst.sh` (a state in the middle of a film on the same clock as the pictures), `flo.py` (pieces which hang in the air), `ab.py` and `sh3.py` (both pictures side by side).
+- Films past two minutes: `one.sh` (one film, from a state or started by the test switch, checked, its pictures deleted), `gss.sh` (a state in the middle of a film which the switch starts),
+  `thru.py` (rays through the holes of the original's surfaces: where the new room is closed).
