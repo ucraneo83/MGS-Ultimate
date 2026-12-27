@@ -42,8 +42,8 @@ builds/ patches/ backups/   (git-ignored)                  documentation/  the d
 2. After the play test: fix what it shows.
 3. All rooms of the game now have new ones; small parts are still the original's (list in `documentation/KNOWN_ISSUES.md`).
 
-## Authorship and use
-All code in this project was built with Claude, from Anthropic, under the maintainer's supervision. It may be used by asking for permission and quoting the source.
+## Authorship
+What this project adds was built with Claude, from Anthropic, under the maintainer's supervision.
 
-This is about the project's own code (`shared/`, `tests/`, `tools/`, scripts and documents). `mgsone-recomp` and other third-party code keep their own authors, credits and
-licences; the patches in `patches/mgsone-recomp/` change GPL-3.0 code and stay under the GPL-3.0. The games and their data belong to their owners and are not included.
+It builds on `mgsone-recomp` (GPL-3.0): the patches in `patches/mgsone-recomp/` change its code, and some tools here load its scripts. `mgsone-recomp` and all other third-party
+code keep their own authors, credits and licences. The games and their data belong to their owners and are not included.
