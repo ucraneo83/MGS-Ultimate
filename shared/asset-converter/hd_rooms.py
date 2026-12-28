@@ -116,6 +116,9 @@ POOL = 374  # walls and floor under the water: the game waves its corners, and i
 BEHIND = [((3860, -10, -12060), (5600, 3990, -11690))]
 BLOCK = [((3400, 0, -12600), (5600, 3100, -10000))]
 GATE = [((-6450, -5, -1850), (5600, 4050, -1360))]  # the escape garage: a sliding gate, the original's floor is open there
+# The dock's lift is the original's, 3000 deep and flush with the original's back wall. Twin Snakes' shaft is some 250 shallower: its
+# rails and two beams on the back wall stood inside the cage as it came down (owner, 2026-12-28).
+LIFT = [((-1100, -1600, -30300), (3100, 19700, -30200)), ((-1100, 8700, -30850), (3100, 9100, -30250)), ((-700, 12500, -30700), (2700, 12950, -30400))]
 VAULT = [((-12000, 3600, -30000), (12000, 9000, 1000))]  # the dock's stone vault: Twin Snakes has none, one looked into the dark
 # Things made for hd_machines.py which are part of a room: their body, and where nothing of the original stays.
 WRECKS = [('jeep wrecks', ((3250, 25, -7990), (5420, 1450, -4800))), ('', ((8300, 25, -6300), (10250, 1300, -3000)))]
@@ -126,7 +129,7 @@ MOUND = [((7440, 1500, -16060), (8560, 1660, -14940))]  # snow round a tree, rig
 # A door which stands further along the same wall there: the two stretches of wall change places. Across from, to; along from, middle, to.
 LAB = [(0, 5240, 5660, 2, 5850, 6850, 9150)]
 STAGES = {
-    's00a': dict(of=[('area01a', (0, 0, 0))], zones=(POOL,), state='dock', deep=(-1550, .45), away=LANDING, whole_away=PANEL, own=VAULT),
+    's00a': dict(of=[('area01a', (0, 0, 0))], zones=(POOL,), state='dock', deep=(-1550, .45), away=LANDING, whole_away=PANEL + LIFT, own=VAULT),
     's01a': dict(of=[('area02a', (0, 0, 0))], reach=5000),
     's02a': dict(of=[('area04a', (0, 0, 0))], away=EDGE, through=CORNER, beyond=LEDGE),
     's02b': dict(of=[('area04a', (0, 0, 0))], away=GRATING + EDGE, own=GRATING, through=CORNER, beyond=LEDGE, whole_away=OUTSIDE),
@@ -181,7 +184,9 @@ STAGES = {
     's18a': dict(of=[('area26a', (0, 0, 15000))], more={0x0A7211E9: (3600, 0, 50), 0x0A81684B: (0, 0, 15000)}, bend=REX_BACK, twice=REX_GUN, sides=REX_RAILS, fill=[((-100, 8800, -8900), (5400, 12600, -1800))]),
     's19a': dict(of=[('2:area27a', (0, 0, 0))], away=GATE),
     's20a': dict(of=[('2:demo51a', (0, 0, 0))], things=WRECKS, fill=SNOW),
-    'd00a': dict(of=[('area01a', (0, 0, 0))], zones=(POOL,), deep=(-1550, .45), away=LANDING, whole_away=PANEL, own=VAULT),
+    # The film of the arrival: its camera dives. The new pool, waving with the game's water, rose in black spikes before the lens and hid
+    # the original's lit walls (owner, 2026-12-28). Below the water line this stage is the original's alone, as the film was made for.
+    'd00a': dict(of=[('area01a', (0, 0, 0))], dry=-1490, away=LANDING, whole_away=PANEL + LIFT, own=VAULT),
     'd01a': dict(of=[('area02a', (0, 0, 0))], reach=5000),
     'd03a': dict(of=[('area05a', (0, 0, 0))], **CELLS),
     'd16e': dict(of=[('2:area24a', (0, 0, -4325))], away=BALCONY, own=BALCONY),
@@ -1801,6 +1806,28 @@ def build(stage, scripts, cache, discs, state):
     return chunks, pictures
 
 
+def above(V, UV, F, T, level):
+    """Only what lies above a height; triangles across it are cut there. Also how many triangles there are up to each one of before."""
+    V, UV, out, kinds, made = list(V), list(UV), [], [], np.zeros(len(F) + 1, int)
+    for i, (f, t) in enumerate(zip(F, T)):
+        up = [V[k][1] >= level for k in f]
+        if all(up):
+            out.append(list(f)); kinds.append(t)
+        elif any(up):
+            corners = []
+            for a, b in zip(f, np.roll(f, -1)):
+                if V[a][1] >= level:
+                    corners.append(a)
+                if (V[a][1] >= level) != (V[b][1] >= level):
+                    s = (level - V[a][1]) / (V[b][1] - V[a][1])
+                    V.append(np.asarray(V[a]) + s * (np.asarray(V[b]) - V[a])); UV.append(np.asarray(UV[a]) + s * (np.asarray(UV[b]) - UV[a]))
+                    corners.append(len(V) - 1)
+            for k in range(1, len(corners) - 1):
+                out.append([corners[0], corners[k], corners[k + 1]]); kinds.append(t)
+        made[i + 1] = len(out)
+    return np.array(V, float), np.array(UV, float), np.array(out), kinds, made
+
+
 def wet(image):
     """A puddle without the dry floor around it."""
     w, h, px, more = image
@@ -1908,6 +1935,11 @@ def dress(stage, how, old, discs):
         print(f'  {off.sum()} triangles of a railing go', flush=True)
         F, T, before = F[~off], [t for t, o in zip(T, off) if not o], [b - int(off[:b].sum()) for b in before]
         of_the_room -= int(off[:of_the_room].sum())
+    if 'dry' in how:
+        was = len(F)
+        V, UV, F, T, made = above(V, UV, F, T, how['dry'])
+        before, of_the_room = [int(made[min(b, was)]) for b in before], int(made[min(of_the_room, was)])
+        print(f'  {was} triangles, {len(F)} of them above the water', flush=True)
     for low, high in how.get('beyond', ()):  # floors too, where the original has nothing at all
         off = ((V[F] > low) & (V[F] < high)).all((1, 2))
         k_, w_, _ = points(both(old.quads), 200.)

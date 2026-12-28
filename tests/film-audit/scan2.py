@@ -13,7 +13,7 @@ for q in range(1,len(keep)-1):
 P.sort(reverse=True); U=[]
 for x in P:
     if all(abs(x[2]-u[2])>6 for u in U): U.append(x)
-bad=[u for u in U if u[0]>9000][:8]; print(f'pictures {len(keep)} vblanks {K[0]}-{K[-1]}; flashes',[(int(K[q]),s) for s,k,q,j in bad])
+bad=[u for u in U if u[0]>4000][:14]; print(f'pictures {len(keep)} vblanks {K[0]}-{K[-1]}; flashes',[(int(K[q]),s) for s,k,q,j in bad])
 def grey(im): # 40x22 brightness of the middle 4:3 of ours, or the whole console picture
     return np.asarray(im.convert('L').resize((40,28),Image.BOX)).astype(float)
 R=[]
@@ -43,8 +43,12 @@ if rows:
         for x,r in enumerate([g[0],g[len(g)//2],g[-1]]): cell(I,d,x*640,y*192,Image.fromarray(pic(r[2])),f'{r[0]} ours {r[1]:.2f}'); cell(I,d,x*640+320,y*192,Image.open(r[3]).convert('RGB').resize((240,180)),'console')
     I.save(D+f'films3/{o}-unlike.png')
 if bad:
-    I=Image.new('RGB',(6*320,len(bad)*192)); d=ImageDraw.Draw(I)
+    I=Image.new('RGB',(7*320,len(bad)*192)); d=ImageDraw.Draw(I); CP=sorted((int(re.findall(r'(\d+)\.ppm',p)[0]),p) for p in glob.glob(L+'*.ppm'))
     for y,(s,k,q,j) in enumerate(bad):
+        if CP:
+            cv,cp=min(CP,key=lambda c:abs(c[0]-int(K[q])))
+            try: cell(I,d,6*320,y*192,Image.open(cp).convert('RGB').resize((240,180)),f'console {cv}')
+            except Exception: pass
         for x in range(6):
             if 0<=q-2+x<len(keep): cell(I,d,x*320,y*192,Image.fromarray(pic(q-2+x)),str(K[q-2+x]))
     I.save(D+f'films3/{o}-flash.png')

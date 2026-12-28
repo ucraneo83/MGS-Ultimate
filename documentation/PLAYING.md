@@ -52,6 +52,9 @@ Walls to bump into, guards and cameras are the original's, so here and there a c
 If the AppImage does not start, the Windows ZIP can be tried through Proton in the same way.
 
 ### Deck checklist
+- [ ] New on 2026-12-28, afternoon (candidate 29, **all three files are new**: AppImage, `characters.mgshd`, `rooms.mgshd`; allow running as a program again): the opening: does the small camera on the pod stay on its rail while
+  it moves? Arriving under water at the dock: are the black shapes gone? The lift coming down with Liquid: does it still come through the shaft's wall? The gear Snake leaves at the lift: can it be seen well now?
+  The forklift: are the specks along the edges of its frame gone (we could not look at it close up)? If the line in the middle of the pan over the dock is still there, a photo of that moment helps.
 - [ ] New on 2026-12-28, morning (candidate 28, **AppImage and `rooms.mgshd` are new**, `characters.mgshd` stays; allow running as a program again): the dock: does the water move calmly, is the pipe by the landing whole, does the siren by the lift hang free, do
   containers keep their sides close up? The pod: smooth pictures instead of blocks? The lift film: the puddles. Do the two boxes HD characters and HD rooms work each on their own? Then wherever you get to: does something hang in the air, is something missing, does a film flash?
   The place and a photo help most. And the speed: the rooms hold up to a quarter more triangles.

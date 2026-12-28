@@ -1,5 +1,26 @@
 # CHANGELOG
 
+## 2026-12-28 - What the owner saw in candidate 28: dock, pod, lift (Windows candidate 27, Steam Deck candidate 29, patch 0025, new `characters.mgshd` and `rooms.mgshd`)
+The owner played candidate 28 on the Deck and sent faults with photos. Each was looked for in recordings with every second picture, ours beside the console's.
+- **Black shapes flickering under water at the dock.** Our fault, from candidate 28: the new pool waves with the game's water, and in the film of the arrival the camera dives into it. Its dark floor rose in jagged spikes before the lens, another
+  shape in every picture. In the film's stage (`d00a`) everything below the water line is the original's again (`dry`); the stage one plays in keeps the new pool. Seen in the film: the shapes are gone. Still unlike the original: the lamps in
+  the pool's walls above the line are Twin Snakes' dim grilles.
+- **The lift came through the wall of its shaft.** The dock's lift is the original's, 3000 deep and flush with the original's back wall; Twin Snakes' shaft is about 250 shallower. Its rails and two beams on the back wall stood inside the cage. They
+  are left out (`LIFT`), in the film's stage and in play. Measured: nothing of the new room reaches into the lift's way any more; in the film the original's lamp tubes show again beside it.
+- **The camera on the pod was askew after moving.** It went with the original's camera part, which swings up to 60 units before Twin Snakes' rounder nose and turns 29 degrees further than its place on the rail. It goes with the first of the
+  original's three arms now, which turns about the rail's middle. Seen in the film: it stays on the rim and square to it.
+- **The gear Snake leaves at the lift could hardly be seen.** Twin Snakes' fins, vest and goggles are nearly black and the new floor there is a dark grating; the original's lie on a light floor. Their pictures are 1.7 times brighter. Seen in the film.
+- **Specks along the edges of the forklift's frame** (patch 0025). The smooth enlarging of candidate 28 mixed every texel with its neighbours, and one of the original's pictures holds several pieces side by side: half a texel of the neighbour
+  showed along each edge. Neighbours now come from the face's own piece. **Not seen on the forklift itself**: the test walk did not get close to it; elsewhere the picture is unchanged.
+- **Looked at and the original's own, no change:** the mist under the helicopter lies over its hull on the console too (ours draws it as a cleaner patch, which reads as a hole; to hide the mist behind the hull the drawing of see-through
+  effects has to learn depth, not done yet); the red light at the lift pulses about twice a second; white flashes in the Ninja's fight; Snake's head thrown about in the pod; the snow of the heliport lies where the original has it.
+- **All films picture by picture again**, with the rooms, which the last full check did not have: 29 of 126 runs done when this was written, with the old files up to run 24. No flash of single pictures found that the console does not have too.
+  `flick4.py` (new) looks for small places that jump only in ours.
+- Not found: a line in the middle of the picture during the pan over the dock. Not done: the story played from start to end.
+- Tests: launcher and tools 213 passed (8 skipped); a real NEW GAME to the dock with the installed files (rooms entered: 2); the installed Windows version in a film and in play without errors. The AppImage's 33 graphics programs are the same
+  bytes as the tested ones. The game program itself is unchanged (SHA-256 2e5f48c6...), three graphics programs are new.
+- AppImage: 93,088,248 bytes, SHA-256 5f28f309...; `characters.mgshd`: 149,678,396 bytes, SHA-256 bc6f22fc...; `rooms.mgshd`: 241,693,056 bytes, SHA-256 f8889378...
+
 ## 2026-12-28 - Every room toured, and the cameras of all films (Windows candidate 26, Steam Deck candidate 28, patches 0023 and 0024, new `rooms.mgshd`; `characters.mgshd` stays)
 The owner played candidate 27 and found faults within minutes that our spot checks had missed. The check is another one now.
 - **A tour of every area** (`tests/room-tools/tour.sh`): the test version takes Snake across the original's walkable fields, with the game's own camera, and lays our picture beside the console's. Films and Codec calls are waited for.

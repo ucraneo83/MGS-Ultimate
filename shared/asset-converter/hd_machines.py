@@ -37,6 +37,7 @@ RAVEN = {0: (0, 0, None, 0, None), 1: (6, 1, None, 6, None), 2: (1, 2, None, 1, 
 
 ARM = {8: (0, 8, 9, 0, 1), 9: (1, 9, 10, 1, 2), 10: (2, 10, None, 2, None)}
 FIN_L, FIN_R, VEST = ('demo01a', 0x0A4EC423), ('demo01a', 0x0AAEC423), ('demo02a', 0x0AA52C5C)
+GEAR = (1.7, 1.7, 1.7)
 
 SNOWMOBILE = dict(scale=.94, shift=(0, 0, 324), drop=lambda m: m == 13)  # its windshield is a see-through model of its own
 # Deer: the trunk runs from the first neck joint to the hips; the hooves (their own lengths in `stretch`) meet the ground.
@@ -107,7 +108,7 @@ MACHINES = {
     # a black shape in the opening, and with that light laid on it pieces of both jumped from picture to picture (seen by the owner, 2026-12-28).
     # Only the closed pod: the films are staged for the original's cabin and hatch, and Snake goes through walls and pipes of this one.
     'pod closed': M((19154,), [('demo50a', 0x0A81738D)], 'move', scale=(5.26, 5.26, 6.25), shift=(1927.8, -565.5, 2060), part=0, gain=1.9,
-        rail=(3, (0, 0, 1800), -23.3)),
+        rail=(1, (0, 0, 1800), -23.3)),
     'pod far': M((19157,), [('demo50a', 0x0A81738D)], 'move', scale=(5.26, 5.26, 6.25), shift=(1927.8, -565.5, 2060), part=0, gain=1.9),
     # The moving light on both hulls is a model of its own (19143, 19160), just outside: these stay a little smaller.
     'raven gun': M((967, 12425), [('area23a', 0x0AB44798), ('area23a', 0x0A8438CD)], 'free', onto=((0, 1), (6, 7, 8, 9)),
@@ -115,12 +116,14 @@ MACHINES = {
     'chief lying': M((965,), [('area05a', 0x0AA61074)], 'yaw', scale=.98),
     'johnny lying': M((4536,), [('area05a', 0x0ABB4645)], 'yaw', scale=1, turn=-90),
     # Things in the rooms. `yaw` finds how they are turned; `onto` names the original parts which each piece replaces.
-    'fins': M((382,), [FIN_L, FIN_R], 'yaw', onto=((0,), (1,)), scale=1.1),
-    'fins with shadow': M((378,), [FIN_L, FIN_R], 'yaw', onto=((0,), (1,)), scale=1.1, keep=(2,)),
-    'diving vest': M((383,), [VEST], 'yaw', scale=.83),
-    'diving vest with shadow': M((380,), [VEST], 'yaw', onto=((0,),), scale=.83, keep=(1,)),
-    'diving goggles': M((384,), [('demo01a', 0x0AD8FC85)], 'yaw', onto=((1,),), scale=1.15),
-    'diving gear': M((375,), [VEST, FIN_L, FIN_R, ('demo01a', 0x0AD8FC85)], 'yaw', onto=((0,), (4,), (3,), (2,)), scale=(.83, 1.1, 1.1, 1.15)),
+    # The gear he leaves at the lift: Twin Snakes' is nearly black, and on the dark grating of the new dock it could hardly be seen
+    # (owner, 2026-12-28). The original's lies on a light floor; brightened to about what the console shows.
+    'fins': M((382,), [FIN_L, FIN_R], 'yaw', onto=((0,), (1,)), scale=1.1, tint=GEAR),
+    'fins with shadow': M((378,), [FIN_L, FIN_R], 'yaw', onto=((0,), (1,)), scale=1.1, keep=(2,), tint=GEAR),
+    'diving vest': M((383,), [VEST], 'yaw', scale=.83, tint=GEAR),
+    'diving vest with shadow': M((380,), [VEST], 'yaw', onto=((0,),), scale=.83, keep=(1,), tint=GEAR),
+    'diving goggles': M((384,), [('demo01a', 0x0AD8FC85)], 'yaw', onto=((1,),), scale=1.15, tint=GEAR),
+    'diving gear': M((375,), [VEST, FIN_L, FIN_R, ('demo01a', 0x0AD8FC85)], 'yaw', onto=((0,), (4,), (3,), (2,)), scale=(.83, 1.1, 1.1, 1.15), tint=GEAR),
     'missile': M((715, 10646), [('area19a', 0x0A0CE62A)], 'move', scale=1, shift=(0, 0, 140), part=0, gain=1.8),
     'missile in flight': M((10371,), [('area19a', 0x0A0CE62A)], 'move', scale=.75, shift=(0, 0, 105), part=0, gain=1.8),
     'camera': M((1558,), [('area02a', 0x0A7F8D0A)], 'move', scale=(1, 1, 1.2), shift=(-19, -205, -339), parts={1: 0}, drop=lambda m: m == 0),
@@ -494,7 +497,10 @@ def build(name, cache, disc, picture, pack):
                 V[:, 1] = np.maximum(V[:, 1], m['floor'])
             if 'touch' in m:
                 m['touch'](V)
-            if 'rail' in m:  # the camera at the tip runs on a rail round the nose: here it stands in the middle, the original's part begins aside
+            # The camera at the tip runs on a rail round the nose: here it stands in the middle, the original's begins aside. It goes with
+            # the first arm of the original's three, which turns about the rail's middle: the camera stays on this nose and square to it.
+            # With the original's own camera part it stood up to 60 units before this rounder nose and 29 degrees askew (owner, 2026-12-28).
+            if 'rail' in m:
                 p, middle, angle = m['rail']
                 tip = (np.abs(V[F][..., :2]) < 56).all((1, 2)) & (V[F][..., 2] > 2227).all(1)
                 k, g = np.unique(F[tip]), np.radians(angle)

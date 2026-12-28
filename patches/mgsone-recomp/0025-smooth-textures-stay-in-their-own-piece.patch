@@ -1,0 +1,37 @@
+--- /dev/null a/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
++++ b/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
+@@ -83,15 +83,21 @@
+ 
+ // The original's pictures on things of the scene, enlarged smoothly: beside the
+ // HD bodies and rooms their hard blocks stood out. Neighbours are taken from the
+-// same picture only. False: read it as the console does (letters, the radar and
+-// whatever has no place in the room).
++// same picture only, and from the face's own part of it: one picture holds
++// several (the forklift's black frame lies beside its yellow stripes), and half
++// a texel of the neighbour showed along every edge. False: read it as the
++// console does (letters, the radar and whatever has no place in the room).
+ bool mgs_smooth_texel(vec2 uv, out vec3 rgb, out bool stp, out bool visible) {
+   rgb=vec3(0); stp=false; visible=false;
+   int kind=u_draw.mgs_texture_origin.z;
+   if(kind==0 || kind==4 || u_draw.mgs_projection.w<1.0 ||
+      (u_draw.texture_window.x|u_draw.texture_window.y)!=0u) return false;
+-  if((u_draw.texture_state.z & (1u<<5))!=0u)
++  ivec2 first=ivec2(-65536), last=ivec2(65536);
++  if((u_draw.texture_state.z & (1u<<5))!=0u) {
+     uv=clamp(uv,u_draw.uv_domain.xy,u_draw.uv_domain.zw);
++    first=ivec2(floor(u_draw.uv_domain.xy));
++    last=max(first,ivec2(ceil(u_draw.uv_domain.zw))-1);
++  }
+   ivec2 here=ivec2(floor(uv)), low=u_draw.mgs_texture_origin.xy,
+         high=low+ivec2(u_draw.mgs_texture_data.zw)-1, own=here&ivec2(255);
+   if(any(lessThan(own,low)) || any(greaterThan(own,high))) return false;
+@@ -101,7 +107,8 @@
+   float opaque=0.0,masked=0.0;
+   for(int y=0;y<2;++y) for(int x=0;x<2;++x) {
+     uint texel=0u;
+-    mgs_original_texel(uvec2(clamp(own+side*ivec2(x,y),low,high)),texel);
++    ivec2 beside=clamp(here+side*ivec2(x,y),min(first,here),max(last,here))&ivec2(255);
++    mgs_original_texel(uvec2(clamp(beside,low,high)),texel);
+     if(texel==0u) continue;
+     float weight=(x==0 ? 1.0-f.x : f.x)*(y==0 ? 1.0-f.y : f.y);
+     uvec3 c=uvec3(texel,texel>>5u,texel>>10u)&uvec3(31u);
