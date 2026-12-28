@@ -67,6 +67,10 @@ FLOATING = [((2600, 1280, 15090), (3390, 2000, 16390)), ((380, 3680, 17260), (11
 # The balcony before REX: closed panels there, open bars in the original, and a film shows Liquid through them. The original's stand there.
 BALCONY = [((-7560, -5, 4450), (2160, 1060, 4640)), ((-9100, -5, 4450), (-7400, 1060, 6100))]
 # The grating on which Snake lies in the duct over the tank hangar: a close mesh there, nearly black; the original's is open and lit from below.
+# The tank hangar: the top of the wall between walkway and office, and a beam over the office, reach up to the game's camera; the original has
+# nothing there. And a camera stands below the corner of the walkway.
+EDGE = [((12400, 6880, -5600), (13650, 7750, 700)), ((12400, 6880, -4850), (21100, 7750, -3350))]
+CORNER = [((7400, 2500, 1600), (10600, 3900, 6300))]
 GRATING = [((9900, 7480, 8720), (10640, 7530, 9500))]
 # The tower wall Snake climbs down: Twin Snakes has frames with struts and hoses standing out of it, he would pass through them. The original's wall is bare.
 SCAFFOLD = [((6240, -12800, -13160), (6248, -12420, -12780)), ((30, -12700, -15714), (6256, -12516, -12862)),
@@ -115,13 +119,13 @@ MOUND = [((7440, 1500, -16060), (8560, 1660, -14940))]  # snow round a tree, rig
 # A door which stands further along the same wall there: the two stretches of wall change places. Across from, to; along from, middle, to.
 LAB = [(0, 5240, 5660, 2, 5850, 6850, 9150)]
 STAGES = {
-    's00a': dict(of=[('area01a', (0, 0, 0))], zones=(POOL,), state='dock', away=LANDING, own=VAULT),
+    's00a': dict(of=[('area01a', (0, 0, 0))], zones=(POOL,), state='dock', deep=(-1550, .45), away=LANDING, own=VAULT),
     's01a': dict(of=[('area02a', (0, 0, 0))]),
-    's02a': dict(of=[('area04a', (0, 0, 0))]),
-    's02b': dict(of=[('area04a', (0, 0, 0))], away=GRATING, own=GRATING),
-    's02c': dict(of=[('area07a', (0, 0, 0))]),
-    's02d': dict(of=[('area07a', (0, 0, 0))]),
-    's02e': dict(of=[('area07a', (0, 0, 0))]),
+    's02a': dict(of=[('area04a', (0, 0, 0))], away=EDGE, through=CORNER),
+    's02b': dict(of=[('area04a', (0, 0, 0))], away=GRATING + EDGE, own=GRATING, through=CORNER),
+    's02c': dict(of=[('area07a', (0, 0, 0))], away=EDGE, through=CORNER),
+    's02d': dict(of=[('area07a', (0, 0, 0))], away=EDGE, through=CORNER),
+    's02e': dict(of=[('area07a', (0, 0, 0))], away=EDGE, through=CORNER),
     's03a': dict(of=[('area05a', (0, 0, 0))], **CELLS),
     's03b': dict(of=[('area16a', (6550, 0, 0))]),
     's03c': dict(of=[('area16a', (6550, 0, 0))], dead=CHIEF),
@@ -170,7 +174,7 @@ STAGES = {
     's18a': dict(of=[('area26a', (0, 0, 15000))], more={0x0A7211E9: (3600, 0, 50), 0x0A81684B: (0, 0, 15000)}, bend=REX_BACK, twice=REX_GUN, sides=REX_RAILS),
     's19a': dict(of=[('2:area27a', (0, 0, 0))], away=GATE),
     's20a': dict(of=[('2:demo51a', (0, 0, 0))], things=WRECKS),
-    'd00a': dict(of=[('area01a', (0, 0, 0))], zones=(POOL,), away=LANDING, own=VAULT),
+    'd00a': dict(of=[('area01a', (0, 0, 0))], zones=(POOL,), deep=(-1550, .45), away=LANDING, own=VAULT),
     'd01a': dict(of=[('area02a', (0, 0, 0))]),
     'd03a': dict(of=[('area05a', (0, 0, 0))], **CELLS),
     'd16e': dict(of=[('2:area24a', (0, 0, -4325))], away=BALCONY, own=BALCONY),
@@ -884,6 +888,8 @@ def compiled():
     number, place = ctypes.c_long, ctypes.c_void_p
     lib.down.argtypes, lib.down.restype = [number, place] * 2 + [place] * 2, None
     lib.nearest.argtypes, lib.nearest.restype = [number, place, place, number, place, place, ctypes.c_double, place], None
+    lib.in_the_way.argtypes, lib.in_the_way.restype = [number, place, place, number, place, number, place, place], None
+    lib.look.argtypes, lib.look.restype = [number, place, place, number, place, place, place], None
     lib.whose.argtypes, lib.whose.restype = [number, place, place, number] + [place] * 4, None
     return lib
 
@@ -1124,6 +1130,22 @@ def standing_out(V, F, tri):
         a, b = at[use][order], way[use][order]
         keys, first = np.unique(cell(a), return_index=True)
         groups[name] = a, b, free[use][order], dict(zip(keys.tolist(), zip(first.tolist(), np.append(first[1:], len(a)).tolist())))
+    # Pipes and the like, made of small faces: where the original has one beside the wall, nobody leans, and the new one stays where it is.
+    # Moved back to the wall, half of the pipe at the landing lay below the floor.
+    _, whole_ = np.unique(together(tri), return_inverse=True)
+    face = np.linalg.norm(np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]), axis=1) / 2
+    low_, high_, widest = np.full((whole_.max() + 1, 3), np.inf), np.full((whole_.max() + 1, 3), -np.inf), np.zeros(whole_.max() + 1)
+    np.minimum.at(low_, whole_, tri.min(1)); np.maximum.at(high_, whole_, tri.max(1)); np.maximum.at(widest, whole_, face)
+    fine = (np.bincount(whole_) >= 16) & (widest < 1.3e6) & ((high_ - low_).max(1) < 7000)
+    pipes = at[fine[whole_][which]]
+    known = {}
+    for p_ in pipes:
+        known.setdefault(tuple(np.floor(p_ / 300).astype(int)), []).append(p_)
+    known = {k_: np.array(v_) for k_, v_ in known.items()}
+    def beside_pipe(p):
+        c_ = np.floor(p / 300).astype(int)
+        found_ = [known[k_] for k_ in ((c_[0] + a, c_[1] + b, c_[2] + c) for a in (-1, 0, 1) for b in (-1, 0, 1) for c in (-1, 0, 1)) if k_ in known]
+        return any((((f_ - p) ** 2).sum(1) < 260 ** 2).any() for f_ in found_)
     offsets = np.array(np.meshgrid(*[range(-3, 4), (0,), range(-3, 4)])).reshape(3, -1).T
     near = np.array(np.meshgrid(*[(-1, 0, 1)] * 3)).reshape(3, -1).T
     def around(kind, p, steps):
@@ -1144,7 +1166,7 @@ def standing_out(V, F, tri):
             d = ((V[i] - a) * b).sum(1)
             aside = np.linalg.norm(V[i] - a - d[:, None] * b, axis=1)
             good = c & (d > 60) & (d < 950) & (aside < 170)
-            if good.any():
+            if good.any() and not beside_pipe(V[i]):
                 there, facing, _ = around('flat' if lies else 'wall', V[i], near)
                 if lies and len(there) and ((np.abs(there[:, 1] - V[i][1]) < 40) & (np.hypot(*(there - V[i])[:, [0, 2]].T) < 250) & (np.abs(facing[:, 1]) > .7)).any():
                     continue  # its floor lies as high there, grating or not
@@ -1314,6 +1336,57 @@ def in_the_way(new, tri):
     return drop[group]
 
 
+def before_cameras(new, n, clear, tri, eyes):
+    """Surfaces which take a fifth or more of a film's or the game's picture where the original shows something farther, and which it has not
+    in any form about there: its camera flies through rock and walls. The whole of such a surface."""
+    out = np.zeros(len(new), bool)
+    if not DOWN or not len(eyes):
+        return out
+    mine = np.flatnonzero(~clear)
+    x, y = (a.reshape(-1, 1) for a in np.meshgrid(np.linspace(-.48, .48, 11), np.linspace(-.27, .27, 7)))
+    right = np.cross([0, 1., 0], eyes[:, 3:])
+    right /= np.maximum(np.linalg.norm(right, axis=1), 1e-6)[:, None]
+    up = np.cross(eyes[:, 3:], right)
+    way = (eyes[:, None, 3:] + x * right[:, None] + y * up[:, None]).reshape(-1, 3)
+    way /= np.linalg.norm(way, axis=1)[:, None]
+    start = np.repeat(eyes[:, :3], len(x), 0)
+    def look(faces):
+        given, far, which = [np.ascontiguousarray(a, float) for a in (start, way, faces)], np.zeros(len(way)), np.full(len(way), -1, np.int64)
+        DOWN.look(len(way), given[0].ctypes.data, given[1].ctypes.data, len(faces), given[2].ctypes.data, far.ctypes.data, which.ctypes.data)
+        return far, which
+    m = -np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    m /= np.maximum(np.linalg.norm(m, axis=1), 1e-9)[:, None]
+    k, w, _ = points(tri, 200.)
+    there, facing = np.einsum('ij,ijk->ik', w, tri[k]), m[k]
+    group = np.column_stack([np.round(n * 4), np.round((new[:, 0] * n).sum(1) / 60), together(new)]).astype(int)
+    _, group = np.unique(group, axis=0, return_inverse=True)
+    group = group.ravel()
+    old, _ = look(tri[:, [0, 2, 1]])
+    for _ in range(4):  # behind the first there can be another
+        left = mine[~out[mine]]
+        far, which = look(new[left])
+        bad = (far < old * .6 - 150) & (which >= 0)
+        share = bad.reshape(len(eyes), -1).mean(1)
+        bad &= np.repeat(share > .2, len(x))
+        if not bad.any():
+            break
+        camera = np.repeat(np.arange(len(eyes)), len(x))[bad]
+        hit = group[left[which[bad]]]
+        pair, rays = np.unique(np.column_stack([camera, hit]), axis=0, return_counts=True)
+        done = False
+        for g in np.unique(pair[rays >= 5, 1]):
+            own = np.flatnonzero(group == g)
+            spot = (start[bad] + way[bad] * far[bad][:, None])[hit == g]
+            near = there[(facing @ n[own[0]] > .6) & ((there > spot.min(0) - 450) & (there < spot.max(0) + 450)).all(1)]
+            some = spot[np.linspace(0, len(spot) - 1, min(len(spot), 60)).astype(int)]
+            if len(near) and (((some[:, None] - near[None]) ** 2).sum(2).min(1) < 450 ** 2).mean() > .3:
+                continue  # the original has it too, a little aside
+            out[own] = done = True
+        if not done:
+            break
+    return out
+
+
 def standing_low(new, n, tri):
     """Low things with ground of the original on both sides, railings: seen from there as well, and too low to hide a room."""
     own = np.flatnonzero(np.abs(n[:, 1]) < .5)
@@ -1472,8 +1545,16 @@ def wet(image):
     return w, h, a.tobytes(), more
 
 
+def cameras(stage):
+    """Place and direction of the cameras of this stage's films and of its play (film_cameras.py), beside the cache of the original."""
+    file = Path(sys.argv[3]).parent / 'cameras.json' if len(sys.argv) > 3 else Path('none')
+    every = json.loads(file.read_text()) if DOWN and file.is_file() else {}
+    return np.array(every.get(stage.split()[0], []), float).reshape(-1, 6)
+
+
 def dress(stage, how, old, discs):
     """One stage or piece: a body for each of the original's models which the new room covers, and the pictures."""
+    eyes = cameras(stage)
     both = lambda a: np.concatenate([a[:, [0, 1, 2]], a[:, [0, 2, 3]]])
     V, UV, F, T, images = [], [], [], [], {}
     before = []  # triangles up to the end of each piece
@@ -1575,6 +1656,12 @@ def dress(stage, how, old, discs):
         extra = in_the_way(V[F], lit_) & (np.arange(len(F)) < of_the_room - edge[:of_the_room].sum())
         F, T, before = F[~extra], [t for t, e in zip(T, extra) if not e], [b - int(extra[:b].sum()) for b in before]
         print(f'  {extra.sum()} triangles belong to things which stand where one walks', flush=True)
+    if not skin:
+        t = V[F]
+        n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        extra = before_cameras(t, n / np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None], np.array([bool(x[1] or x[2]) for x in T]), both(old.quads), eyes)
+        F, T, before = F[~extra], [t for t, e in zip(T, extra) if not e], [b - int(extra[:b].sum()) for b in before]
+        print(f'  {extra.sum()} triangles stand before {len(eyes)} cameras of the films and the game', flush=True)
     puddle = [i for i, x in enumerate(T) if x[0] in PUDDLES]
     if puddle:  # the floor beside it goes on below
         t = V[F]
@@ -1939,6 +2026,15 @@ def dress(stage, how, old, discs):
     for low, high in how.get('through', ()):  # a camera of the game stands inside this thing and looks out
         may &= ~((t.max(1) > low) & (t.min(1) < high)).all(1)
     back = np.flatnonzero(may & (full & (inside_things(t.mean(1) - n * 200, tri) & inside_things(t.mean(1) - n * 60, tri) | standing_low(t, n, lit_)) | whole_ & faced_there(t, n, lit_)))
+    if len(back) and len(eyes):  # a film's camera often stands in a wall and looks through it: such a wall keeps its back open
+        out = np.zeros(len(back), np.uint8)
+        given = [np.ascontiguousarray(x, float) for x in (t[back].mean(1), -n[back], eyes, tri[:, [0, 2, 1]])]
+        DOWN.in_the_way(len(back), given[0].ctypes.data, given[1].ctypes.data, len(eyes), given[2].ctypes.data, len(tri), given[3].ctypes.data, out.ctypes.data)
+        flat = np.column_stack([np.round(n[back] * 4), np.round((t[back][:, 0] * n[back]).sum(1) / 60), together(t[back])]).astype(int)
+        _, flat = np.unique(flat, axis=0, return_inverse=True)  # the whole of a wall, not single triangles
+        off = (np.bincount(flat.ravel(), out) > 0)[flat.ravel()]
+        print(f'  {off.sum()} of {len(back)} backs would stand before one of {len(eyes)} cameras', flush=True)
+        back = back[~off]
     F, which = np.concatenate([F, F[back][:, [0, 2, 1]]]), np.append(which, which[back])
     print(f'  {len(back)} triangles around solid things get a back', flush=True)
     stay, tail = {}, []  # which face of the original each of the last triangles is

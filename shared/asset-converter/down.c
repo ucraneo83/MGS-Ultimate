@@ -54,3 +54,45 @@ void whose(long places, const double *p, const double *n, long count, const doub
     far[i] = best;
   }
 }
+/* Which of these places would stand in the way of a camera: it sees their front, and the original shows something farther there, or
+   nothing. t: the original's triangles, seen from the side to which their normal points. */
+static double seen(const double *e, const double *d, long count, const double *t, long *which) {
+  double best = 1e30;
+  for (long i = 0; i < count; ++i) {
+    const double *a = t + i * 9;
+    const double ux = a[3] - a[0], uy = a[4] - a[1], uz = a[5] - a[2], vx = a[6] - a[0], vy = a[7] - a[1], vz = a[8] - a[2];
+    const double px = d[1] * vz - d[2] * vy, py = d[2] * vx - d[0] * vz, pz = d[0] * vy - d[1] * vx, det = ux * px + uy * py + uz * pz;
+    if (det < 1e-9) /* from behind, or along it */
+      continue;
+    const double sx = e[0] - a[0], sy = e[1] - a[1], sz = e[2] - a[2], u = sx * px + sy * py + sz * pz;
+    if (u < 0 || u > det)
+      continue;
+    const double qx = sy * uz - sz * uy, qy = sz * ux - sx * uz, qz = sx * uy - sy * ux, v = d[0] * qx + d[1] * qy + d[2] * qz;
+    if (v < 0 || u + v > det)
+      continue;
+    const double far = (vx * qx + vy * qy + vz * qz) / det;
+    if (far > 1 && far < best) {
+      best = far;
+      if (which)
+        *which = i;
+    }
+  }
+  return best;
+}
+void in_the_way(long places, const double *p, const double *n, long cameras, const double *c, long count, const double *t, unsigned char *out) {
+  for (long i = 0; i < places; ++i)
+    for (long k = 0; k < cameras && !out[i]; ++k) {
+      const double *e = c + k * 6;
+      double d[3] = {p[i * 3] - e[0], p[i * 3 + 1] - e[1], p[i * 3 + 2] - e[2]};
+      const double far = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+      if (far > 15000 || far < 1 || d[0] * e[3] + d[1] * e[4] + d[2] * e[5] < .76 * far || d[0] * n[i * 3] + d[1] * n[i * 3 + 1] + d[2] * n[i * 3 + 2] > -1e-3 * far)
+        continue;
+      for (int a = 0; a < 3; ++a)
+        d[a] /= far;
+      out[i] = seen(e, d, count, t, 0) > far * 1.1 + 120;
+    }
+}
+void look(long rays, const double *e, const double *d, long count, const double *t, double *far, long *which) {
+  for (long i = 0; i < rays; ++i)
+    far[i] = seen(e + i * 3, d + i * 3, count, t, which + i);
+}
