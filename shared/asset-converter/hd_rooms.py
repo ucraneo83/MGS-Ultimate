@@ -1400,6 +1400,16 @@ def never_seen(new, full, tri, dim):
         twin[i] = any((x + a, y + b, z + c) in cells for a in (-1, 0, 1) for b in (-1, 0, 1) for c in (-1, 0, 1))
     if mirror.any() and twin[mirror].mean() < .5:  # a pit, a hatch: that is to be seen
         mirror = mirror & False
+    if mirror.any():  # piece by piece: a wall which ends just beside the floor has nothing below it either, and is no image of anything
+        where_ = np.flatnonzero(mirror)
+        _, piece = np.unique(together(new[where_]), return_inverse=True)
+        sure = (np.bincount(piece, twin[where_]) / np.bincount(piece))[piece] > .3
+        floor_, much = np.unique(level[where_[sure]].round(-1), return_counts=True)
+        floor_ = floor_[(much >= 20) & (much >= .15 * much.sum())]  # and what else lies below such a floor, but no wall which stands on it
+        rest = where_[~sure]
+        under = ((high[rest, 1][:, None] < floor_[None] + 25) & (high[rest, 1][:, None] > floor_[None] - 6000)).any(1) if len(floor_) else np.zeros(len(rest), bool)
+        mirror[rest] = under
+        print(f'  floors with a mirror image below: {floor_.tolist()}', flush=True)
     print(f'  {twin.sum()} surfaces below the floor have a twin above it', flush=True)
     flat = np.flatnonzero(n[:, 1] > .9)
     heights = np.unique(level[mirror].round())
