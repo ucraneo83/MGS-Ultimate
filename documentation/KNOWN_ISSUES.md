@@ -36,7 +36,10 @@
 - **Only checked as still pictures beside the original, not in the game:** Wolf (all three), tank gunner, tower
   soldiers, bandaged Ocelot, unmasked Mantis, Liquid unwounded, Ninja with gun arm, unmasked or red, Snake in the
   tuxedo, wounded Snake, Meryl's bandages, and Meryl without her trousers (cell area and `s07c`).
-- Not checked: every weapon in HD hands, first-person view, ladders, ropes, a complete playthrough.
+- **Not drawn in any run of 2026-12-27** (31 of 188; all compared with the original as still pictures): Snake in the wet suit's vest and in the tuxedo, tank gunner, tower soldier, the Ninja's gun arm and his red versions, cut-off arm, Raven's gun
+  apart, fins and diving gear apart, helicopter missile, Johnny kneeling, broken bust, REX's open cockpit, missile and Liquid at the controls, snowmobile from afar, Baker sitting, gold card, drums of the tank fight and burst ones, Stinger lying
+  about, body in the cell, empty uniform, Meryl handing the card over, light of the submarine. The blood in the snow and the live floor were seen apart from the count.
+- Not checked: first-person view, ladders, a complete playthrough.
 - Colours and faces are those of Twin Snakes: the Ninja is greyer, the gas suits lighter.
 - When the Ninja fades in from stealth, the original body shows until the effect ends, then the HD body replaces it.
 - **Animals and machines seen in the game:** wolves, raven, tank (film, hangar), helicopter (films, fight, crash), REX (fight start),
@@ -46,7 +49,8 @@
   bow in the launch shot, flashing lights, the white raven (a see-through effect), vase, optical disc, small box in `s03b`.
 - **Glass seen in the game:** canopy, snowmobile, broken jeep windscreen, diving goggles. Drawn there but not seen up close: visors of
   the gas soldiers, Mantis's lenses, the jeep's whole windscreen; tower soldiers only as models. Glass does not mirror its surroundings.
-- Meryl's hair has the original's red but the cut of Twin Snakes: off her forehead, without the fringe.
+- Hair does not swing: fringe, wigs and Liquid's dog tags are fixed to the head or chest, Twin Snakes moves them by a simulation.
+- Over the door where Wolf catches Snake a narrow dark gap shows left of the door's head in one shot. The guard room before the cells lacks the bright monitor which the console shows in the foreground.
 - Once in 22 runs Meryl's ending film stood still at the snowmobile (test start by stage jump, busy PC). Not seen again; cause unknown.
 - On an overloaded PC the program can take over 2 seconds to stop and then ends with code 45, older versions too.
 - **Found through the films, seen in the game:** inside of the pod, dock lift, overturned jeep, Liquid's reaching hand,
@@ -80,10 +84,12 @@
 - **Talking faces:** only in the films streamed from the disc. In-game remarks, the briefing and the Codec's portraits are as before. The
   mouth follows the sound, not the letters; under loud music or noise it can open a little wrongly. Speakers were assigned from the script
   and checked against the voices (90% agreement by voice alone; the rest judged by the text), so a single line may have the wrong mouth.
-  Eyes and brows do not move yet. Seen in the game: Meryl and Snake in the ending and under the jeep, Raven before his fight.
+  Eyelids blink since patch 0017; eyes and brows do not move yet. Seen in the game: Meryl and Snake in the ending and under the jeep, Raven before his fight.
 - Doorways of the new rooms fit the game's doors since Windows candidate 20 and Deck candidate 21 (all 173 doors measured). Opening each of them in play is not checked.
 - **Open:** once in 14 runs the film which begins in Otacon's lab showed one picture in plain grey while the sliding door passed close to the camera; it did not come back, so its cause is not known.
-- **Flat layer in 4:3:** radar, life bar and item windows now stand further in from the edges. Not seen yet: pause menu, scope, camera,
+- **Test starts of REX's hall need story value 253.** At 252, which the game never brings there, the script goes to `select`, a menu of the developers left on the disc. It is not translated (nor are the other test menus and the
+  VR stages on the disc), so the program stops with "unmapped call to 0x800C5BDC". Every constructor in the tables of the 73 translated stages has its code (checked 2026-12-27).
+- **Flat layer in 4:3:** radar, life bar and item windows now stand further in from the edges. Seen since: sniper scope, night and heat goggles, gas mask. Not seen yet: pause menu, camera,
   disc change, results, a video clip inside a film.
 - The 24 original models packed several to a file in `s11a`, `s11c` and `s14e` are rooms, not parts of the helicopter as noted here before: 18 floors
   of the communication tower's stairwell and 6 versions of the big lift platform. They are new since 2026-12-25.

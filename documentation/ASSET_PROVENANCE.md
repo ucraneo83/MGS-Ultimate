@@ -32,10 +32,10 @@ aa25db27a170c43d39e0c4e7ca17b317e6c9357116f9ab74a0ed70a62f535a53  incoming: Meta
 f6af6fc1148ab7adb6066d71bf817599c127759f37cac6c70da7bfd82fba1ebe  incoming: Metal Gear Solid_ The Twin Snakes.zip.7z
 ```
 Derived, local only: `derived/hd/characters.mgshd`, SHA-256
-387e6a59a327a2c60f77b6164c622958538c0c46aa56c223522e099e3806e3d5, made by `hd_cast.py`
+5904fbb58369a6f0256353ccc3c8eab3b36c6ce1171c538b14b97e6fe4f260ee, made by `hd_cast.py`
 from Twin Snakes discs 1 and 2 (groups and model numbers in its tables `CAST`, `MACHINES`, `WEAPONS`, `POSED` and `LIMBS`) and MGS1 disc 1 (joints, and a few kept pieces).
 
-Derived, local only: `derived/hd/rooms.mgshd`, SHA-256 d88e6204128379d96f40f5ef99a903783a14d477dbc318182b5b54df4212e3b6, made by `hd_rooms.py` from Twin Snakes discs 1 and 2
+Derived, local only: `derived/hd/rooms.mgshd`, SHA-256 213484c01f94d1ba99f396d6c2c60f9a9804fdc52a6f7d43d5dbbe05fa90d7ac, made by `hd_rooms.py` from Twin Snakes discs 1 and 2
 and saved states of MGS1 disc 1 (light, a few kept surfaces).
 
 Disc 2 of Twin Snakes came from the owner's Drive on 2026-12-24 with a gap, and whole on 2026-12-25; `stage.dat`, `demo.dat`, `movie.dat`, `vox.dat`,

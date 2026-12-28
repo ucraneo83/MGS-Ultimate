@@ -4,9 +4,10 @@
 
 Needs numpy (and Pillow for previews); run it in WSL. The output holds game data: keep it on the owner's machines.
 
-File (little-endian): 'MGSHD006', u32 bodies, then per body: u32 n, u32[n] original assets, u64 the original's parts which
+File (little-endian): 'MGSHD007', u32 bodies, then per body: u32 n, u32[n] original assets, u64 the original's parts which
 it replaces (0: all; the others stay), u32 length, a body, u32 who it is (hd_face.SPEAKERS, 0: nobody who talks), u32 points
-which move with the mouth, each: u32 vertex, i16[3][3] its way in steps for open, wide and round, i16 0. After the bodies the
+which move with the mouth, each: u32 vertex, i16[4][3] its way in steps for open, wide, round and eyes shut, u32 limbs with
+joints of their own, each: u32[4] parts (what it hangs on, upper, lower, end), f32[3][3] where upper, lower and end begin at rest. After the bodies the
 speech of the films (shared/cinematic-tools/mgs_speech.py), or nothing. A body:
 'MGSHD001', u32 first asset, parts, vertices, triangles, textures, byte length; parts x f32[3] rest joint; vertices x
 (i16[3] position x steps, i16 steps per unit (0: 16), f32[2] uv, i8[4] inward normal, u8[4] parts, u8[4] weights adding up to 255); triangles x
@@ -49,9 +50,12 @@ SNAKE_HAIR = (0xDE1E74, 0xE01E74)
 CAPS = {0xDC1E74: (0, 1), 0x33B709: (.83, .6)}  # where the scalp is in its picture: from this column, down to this row
 # Textures whose alpha is glass: the game mixes them with what is behind.
 # How much of it is kept: under 1 it is clearer than in Twin Snakes.
-SEE_THROUGH = {0x0D4B57: .75,  # diving goggles: the eyes show better
+SEE_THROUGH = {0x0D4B57: 2.15,  # diving goggles: see SMOKED
                0xE5B2C0: 1, 0x2E7E5B: 1, 0x7D4616: 1,  # visors of the gas and tower soldiers, lenses of Mantis's mask
                0x309FB3: .9, 0x2968B8: 1, 0x4191A7: 1, 0x991BE0: 1}  # helicopter, snowmobile, jeep, broken windshield
+# Glass which is too light in Twin Snakes: how much of its colour is kept. The original's diving goggles are black with a
+# small glint; bright orange shone out of the dark pod. Now dark amber, and the eyes just show.
+SMOKED = {0x0D4B57: .18}
 FINNED, BOOTED = 369, 370  # Twin Snakes has no swim fins: the original's own are kept
 
 
@@ -78,7 +82,15 @@ GLASSES = P('area11a', 0x0A0BCCEC, shift=(0, 534, 68))  # Otacon's; measured fro
 EYES = {0x0A26E012: P('area01a', 0x0AC205A8, shift=(0, 540, 0)), 0x0A23E574: P('area04a', 0x0A3FED55, shift=(0, 540, 0)),
         0x0A914575: P('area04a', 0x0A220AA6, shift=(0, 540, 0)), 0x0A112BEC: P('area09a', 0x0AB7DA9B, shift=(0, 540, 0)),
         0x0A656E74: P('demo09a', 0x0AAF0E86, shift=(0, 540, 0))}
-WOLF_HAIR = P('demo15a', 0x0A92C28C, long=True)
+# Without his coat Ocelot's hair hangs down (under the collar it is not seen, as in the original), and Liquid wears his dog tags: models apart as well.
+MANE, TAGS = P('demo16c', 0x0A480647, at=12), P('area26a', 0x0A11FD24, at=2, hold=2)
+# The DARPA chief's tie, and of the coat over Baker's shoulders the empty sleeves and what hangs from the belt.
+TIE = P('area05a', 0x0A41776B, at=2, hold=2)
+COAT = [P('demo06b', 0x0A69841E, at=3, centre=True, hold=2), P('demo06b', 0x0A63841E, at=3, centre=True, hold=2), P('demo06b', 0x0A66BA44, at=1, hold=1, legs=True)]
+# Meryl's fringe hangs in the wind of its own, as a model apart; without it her forehead is bare and far too high.
+FRINGE = P('mrd_nop', 0x0A2916F0, at=12)
+# Wolf's whole wig. (The films' other one, 0x0A92C28C, is made for a turned shot: open at the back, the fringe over the wrong eye.)
+WOLF_HAIR, WOLF_HAIR_SNOW = P('demo15a', 0x0A2945F8, at=12, long=True), P('area20a', 0x0A0ABCE3, at=12, long=True)
 # held things: Twin Snakes model in the frame of the hand bone, that bone, the original's part, scale along and across
 SWORD = dict(model=('demo06b', 0x0ADEB3A9), bone=6, part=4, along=.95, deep=.97)
 CANE = dict(model=('demo06b', 0x0A26380B), bone=10, part=3, along=.86)
@@ -108,24 +120,24 @@ CAST = {
     'tower guard': ((9851,), [P('demo09a', 0x0A656E74), EYES[0x0A656E74]], {}),
     'sailor khaki': ((19155,), [P('demo50a', 0x0A31368F)], {}),
     'sailor blue': ((19156,), [P('demo50a', 0x0AA136B1)], {}),
-    'meryl': ((4535, 9670), [P('mrl_def', 0x0AF13930)], {}),
-    'meryl without trousers': ((4534, 8444), [P('mrl_nop', 0x0A664C91)], {}),
+    'meryl': ((4535, 9670), [P('mrl_def', 0x0AF13930), FRINGE], {}),
+    'meryl without trousers': ((4534, 8444), [P('mrl_nop', 0x0A664C91), FRINGE], {}),
     'meryl disguised': ((4537,), [P('mrl_dis', 0x0A1030A2)], {}),
-    'meryl wounded': ((1952, 1953), [P('area15a', 0x0AF4985C, lambda g: not is_leg(g)), P('mrl_vst', 0x0AF13930, BANDAGED)], {}),
-    'meryl vest': ((1948, 19330), [P('mrl_vst', 0x0AF13930)], {}),
-    'darpa chief': ((964,), [P('area05a', 0x0A4136EC)], {}),
-    'darpa chief dying': ((966,), [P('demo05a', 0x0A4137F5)], {}),
-    'baker': ((6623, 6947), [P('demo06b', 0x0ABCF8F7)], {'held': CANE}),
-    'baker no cane': ((6624, 6949), [P('demo06b', 0x0ABCF8F7)], {}),
+    'meryl wounded': ((1952, 1953), [P('area15a', 0x0AF4985C, lambda g: not is_leg(g)), P('mrl_vst', 0x0AF13930, BANDAGED), FRINGE], {}),
+    'meryl vest': ((1948, 19330), [P('mrl_vst', 0x0AF13930), FRINGE], {}),
+    'darpa chief': ((964,), [P('area05a', 0x0A4136EC), TIE], {}),
+    'darpa chief dying': ((966,), [P('demo05a', 0x0A4137F5), TIE], {}),
+    'baker': ((6623, 6947), [P('demo06b', 0x0ABCF8F7), *COAT], {'held': CANE}),
+    'baker no cane': ((6624, 6949), [P('demo06b', 0x0ABCF8F7), *COAT], {}),
     'raven': ((963,), [P('area08a', 0x0AF13B76)], {}),
     # The boss carries his gun's drum on the back: the original's own is kept.
     'raven armed': ((12421,), [P('area08a', 0x0AF13B76)], {'like': 963, 'keep': 'pack'}),
     'raven last stand': ((12423,), [P('2:demo23a', 0x0AC85014)], {'like': 963, 'keep': 'pack'}),
     'raven dying': ((12422,), [P('2:demo23b', 0x0AF882E5)], {'like': 963, 'keep': 'pack'}),
     'otacon': ((1178,), [P('area11a', 0x0A6139B4), P('area11a', 0x0A29275E, at=11), GLASSES], {}),
-    'liquid coat': ((366, 4926), [P('r_dmo01', 0x0AF38A4A), LIQUID_HAIR], {'keep': 'skirt'}),
-    'liquid': ((1542,), [P('area26a', 0x0AF39FE5), LIQUID_HAIR], {}),
-    'liquid wounded': ((1947, 15391, 15657), [P('r_dmo02', 0x0A15AB45), LIQUID_HAIR], {}),
+    'liquid coat': ((366, 4926), [P('r_dmo01', 0x0AF38A4A), {**LIQUID_HAIR, 'back': 24}, P('r_dmo01', 0x0AE346C1, at=1, hold=1, legs=True)], {}),
+    'liquid': ((1542,), [P('area26a', 0x0AF39FE5), LIQUID_HAIR, TAGS], {}),
+    'liquid wounded': ((1947, 15391, 15657), [P('r_dmo02', 0x0A15AB45), LIQUID_HAIR, TAGS], {}),
     'mantis coat': ((4533,), [P('demo05a', 0x0AF38C73)], {}),
     'mantis': ((8094,), [P('area13a', 0x0AC139F3)], {}),
     'mantis dying': ((8095,), [P('area13a', 0x0AC139F3), P('demo13a', 0x0AD2EFA1, decal=True)], {}),
@@ -133,11 +145,11 @@ CAST = {
     'ocelot': ((4925,), [P('area06b', 0x0A938C32), OCELOT_SKIRT], {}),
     'ocelot armed': ((6621,), [P('area06b', 0x0A938C32), OCELOT_SKIRT], {'held': REVOLVER}),
     'ocelot maimed': ((6622,), [P('demo06b', 0x0A1CDBCF), OCELOT_SKIRT], {}),
-    'ocelot one hand': ((4929,), [P('area16a', 0x0AF86750)], {'fold': (124, 24, 255)}),
-    'ocelot one hand armed': ((14123,), [P('area16a', 0x0AF86750)], {'fold': (124, 24, 255), 'held': {**REVOLVER, 'bone': 10, 'part': 10, 'mirror': True}}),
+    'ocelot one hand': ((4929,), [P('area16a', 0x0AF86750), MANE], {'fold': (124, 24, 255)}),
+    'ocelot one hand armed': ((14123,), [P('area16a', 0x0AF86750), MANE], {'fold': (124, 24, 255), 'held': {**REVOLVER, 'bone': 10, 'part': 10, 'mirror': True}}),
     'wolf': ((4927, 9669), [P('area15a', 0x0A313AA9), WOLF_HAIR], {}),
-    'wolf snow': ((11290,), [P('area20a', 0x0AD38CEA), WOLF_HAIR], {}),
-    'wolf dying': ((11291,), [P('area20a', 0x0A5292DF), WOLF_HAIR], {}),
+    'wolf snow': ((11290,), [P('area20a', 0x0AD38CEA), WOLF_HAIR_SNOW], {}),
+    'wolf dying': ((11291,), [P('area20a', 0x0A5292DF), WOLF_HAIR_SNOW], {}),
     'ninja': ((5306,), [P('nja_def', 0x0AF3A0E7)], {'held': SWORD}),
     'ninja red': ((5307,), [P('njR_def', 0x0AF3A0E7)], {'held': SWORD}),
     'ninja bare hands': ((6625,), [P('nja_def', 0x0AF3A0E7)], {}),
@@ -237,8 +249,8 @@ class Pieces:
     def __init__(self):
         self.V, self.N, self.UV, self.W, self.F, self.T, self.far, self.wig, self.M = [], [], [], [], [], [], [], [], []
 
-    def add(self, model, piece, joints):
-        mouth = hd_face.shapes(model) if hd_face.talks(model) else None
+    def add(self, model, piece, joints, mouth=None):
+        mouth = mouth or (hd_face.shapes(model) if hd_face.talks(model) else None)
         for g in model.groups:
             if piece['pick'] and not piece['pick'](g) or piece.get('face') and not hd_face.of_head(model, g):
                 continue
@@ -247,8 +259,13 @@ class Pieces:
                 w = np.zeros(len(ROLE))
                 p = np.array(c['p'], float)
                 if 'at' in piece:  # a wig with its own strand bones
-                    p += joints[piece['at']]
-                    w[12] = 1
+                    p += joints[piece['at']] * (0 if 'centre' in piece else 1, 1, 1)
+                    w[piece.get('hold', 12)] = 1
+                    if 'legs' in piece:  # a coat below the belt: the lower, the more it goes with the thighs, each side with its own
+                        down, left = .85 * np.clip(-p[1] / 380, 0, 1), np.clip(.5 + p[0] / 200, 0, 1)
+                        w[piece['hold']], w[13], w[17] = 1 - down, down * (1 - left), down * left
+                    if 'back' in piece and p[2] < -20:  # the lower strands lie over the collar of the coat, not in it
+                        p[2] -= piece['back'] * np.clip((575 - p[1]) / 45, 0, 1)
                 elif 'shift' in piece:
                     p += piece['shift']
                     w[12] = 1
@@ -257,15 +274,70 @@ class Pieces:
                 else:
                     for b, x in c['w']:
                         w[fold(model, b, g['bone'], piece.get('fingers'))] += x
-                self.M.append([hd_face.moved(x, p, c['w']) for x in mouth] if mouth else np.zeros((3, 3)))
+                self.M.append([hd_face.moved(x, p, c['w']) for x in mouth] if mouth else np.zeros((4, 3)))
                 if piece.get('decal'):
                     p += 1.5 * np.array(c['n'])
-                self.V.append(p); self.N.append(c['n']); self.UV.append(c['uv']); self.W.append(w)
+                self.V.append(p); self.N.append(hd_face.shaded(c['n'], self.M[-1]) if mouth else c['n']); self.UV.append(c['uv']); self.W.append(w)
                 self.far.append(bool(piece.get('long')))
                 self.wig.append('at' in piece or 'long' in piece)
             kept = [t for t in g['triangles'] if not stray_lock(g, t)]
             self.F += [[first + i for i in t] for t in kept]
             self.T += [(g['textures'][1], bool(g['flags'] & 0x1000))] * len(kept)  # flag: drawn with transparency
+
+    def complete(self, film, piece, joints, game):
+        """A piece of the film's head counts as head by its first corner. One whose first corner hangs on the spine was left out
+        and tore a hole into Meryl's hair. So: what the game's head has, and is not here yet, comes from the rest of the film model."""
+        middle = lambda g, t: np.mean([g['corners'][i]['p'] for i in t], 0)
+        layer = lambda g: (g['textures'][1], bool(g['flags'] & 0x1000))  # hair has a solid layer and one of loose ends, close together
+        here = np.array(self.V, float)[np.array(self.F)].mean(1)
+        # a picture which the game has above the neck only, such as hair: all of it
+        neck = game.bones[11]['world'][1]
+        low = {g['textures'][1] for g in game.groups if any(g['corners'][i]['p'][1] < neck - 15 for t in g['triangles'] for i in t)}
+        hair = {g['textures'][1] for g in game.groups if is_head(g)} - low
+        use = {(k, j) for k, g in enumerate(film.groups) if g['textures'][1] in hair and not hd_face.of_head(film, g) for j in range(len(g['triangles']))}
+        for kind in {None} | {layer(g) for g in game.groups if is_head(g)}:  # None: all of them, for heads with other pictures
+            wanted = np.array([middle(g, t) for g in game.groups if is_head(g) and kind in (None, layer(g)) for t in g['triangles']]).reshape(-1, 3)
+            mine = here[[i for i, t in enumerate(self.T) if kind in (None, t)]]
+            if len(mine):
+                wanted = wanted[nearest(wanted, mine) > 1.5]
+            rest = [(k, j, middle(g, t)) for k, g in enumerate(film.groups) if kind in (None, layer(g)) and not hd_face.of_head(film, g) for j, t in enumerate(g['triangles'])]
+            if len(wanted) and rest:
+                use |= {(k, j) for (k, j, _), d in zip(rest, nearest(np.array([c for *_, c in rest]), wanted)) if d < 1.5}
+        count = 0
+        for k, g in enumerate(film.groups):
+            mine = [t for j, t in enumerate(g['triangles']) if (k, j) in use]
+            if mine:
+                part = type('Part', (), {'bones': film.bones, 'groups': [{**g, 'triangles': mine}]})
+                self.add(part, {**{x: y for x, y in piece.items() if x != 'face'}, 'pick': None}, joints, hd_face.shapes(film) if hd_face.talks(film) else None)
+                count += len(mine)
+        return count
+
+    def welded(self, reach=1.6):
+        """Head and body come from different models, whose edges at the neck lie one unit apart and follow the bones differently: a
+        fine dark line, which opened when the head turned. Loose edges so close to each other become one. Not those of the mouth."""
+        V, N, W, F, M = np.array(self.V, float), np.array(self.N, float), np.array(self.W), np.array(self.F), np.array(self.M)
+        place = np.unique(np.round(V * 2).astype(int), axis=0, return_inverse=True)[1].ravel()
+        edges = np.sort(np.concatenate([place[F[:, [a, b]]] for a, b in ((0, 1), (1, 2), (2, 0))]), 1)
+        edges, times = np.unique(edges, axis=0, return_counts=True)
+        loose = np.unique(edges[(times == 1) & (edges[:, 0] != edges[:, 1])])
+        first = np.unique(place, return_index=True)[1]
+        neck = np.zeros(len(first), bool)
+        np.logical_or.at(neck, place, (W[:, [2, 11]].sum(1) > 0) & (np.abs(M[:, :3]).max((1, 2)) < .5))
+        loose = [i for i in loose if neck[i]]
+        count = 0
+        for n, i in enumerate(loose):
+            near = [j for j in loose[n + 1:] if np.linalg.norm(V[first[i]] - V[first[j]]) < reach]
+            if not near:
+                continue
+            together = np.isin(place, [i, *near])
+            V[together], W[together], M[together] = V[together].mean(0), W[together].mean(0), M[together].mean(0)
+            way = N[together].sum(0)
+            size = np.linalg.norm(N[together], axis=1)
+            if np.linalg.norm(way) > .7 * size.sum():  # the light runs over the seam as well
+                N[together] = way / np.linalg.norm(way) * size.mean()
+            count += 1
+        self.V, self.N, self.W, self.M = list(V), list(N), list(W), list(M)
+        return count
 
     def arrays(self):
         return np.array(self.V, float), np.array(self.N, float), np.array(self.UV, float), np.array(self.W), np.array(self.F)
@@ -447,6 +519,60 @@ class Fit:
         return out
 
 
+LIMBS = ((1, (2, 3, 4), (4, 5, 6)), (1, (7, 8, 9), (8, 9, 10)), (0, (10, 11, 12), (13, 14, 15)), (0, (13, 14, 15), (17, 18, 19)))
+FOOT = {15: 16, 19: 20}  # toes go with their foot
+
+
+def turn(a, b):
+    """The smallest turn which brings direction a to direction b."""
+    a, b = a / np.linalg.norm(a), b / np.linalg.norm(b)
+    v, c = np.cross(a, b), a @ b
+    if c < -.999:
+        return np.eye(3)
+    K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + K + K @ K / (1 + c)
+
+
+class Own:
+    """The body in Twin Snakes' own shape. The original's joints lie elsewhere (thighs a quarter shorter, shins longer, the waist
+    stretched): fitted to them the body lost its shape. Now it only gets the original's height, and its hands and feet go where the
+    original's are, because they hold things and stand on the floor. The program bends arms and legs at the joints given here."""
+    def __init__(self, fit, raw, W, bones, joints, shape):
+        s = fit.scale
+        self.move = np.array([0, fit.marks['leg'][1][0] - fit.marks['leg'][0][0] * s, fit.lines[0][1][1]])
+        at = np.array([b['world'] for b in bones], float) * s + self.move
+        self.ways = [(np.eye(3) * s, self.move)] * len(ROLE)
+        owner, self.limbs, self.note = W.argmax(1), [], []
+        native, fitted = raw * s + self.move, fit.place(raw, W)
+        for root, roles, chain in LIMBS:
+            parts = [shape[root]] + [shape[r] for r in roles]
+            ends = [b for b in (chain[2], FOOT.get(chain[2])) if b is not None]
+            here = np.isin(owner, ends)
+            if len(set(parts)) < 4 or here.sum() < 8:
+                continue
+            box = lambda q: (q.min(0) + q.max(0)) / 2
+            off = box(fitted[here]) - box(native[here])
+            if root == 0:  # feet stand on the floor with their own height
+                off[1] = 0
+            a, k, e = at[list(chain)]
+            new = e + off
+            u, long = (e - a) / np.linalg.norm(e - a), np.linalg.norm(new - a) / np.linalg.norm(e - a)
+            R = turn(e - a, new - a) @ (np.eye(3) + (long - 1) * np.outer(u, u))
+            for b in chain[:2]:
+                self.ways[b] = (R * s, a + R @ (self.move - a))
+            for b in ends:
+                self.ways[b] = (np.eye(3) * s, self.move + off)
+            self.limbs.append((parts, (a, a + R @ (k - a), new)))
+            self.note.append(f'{long:.2f} ({off.round().astype(int).tolist()})')
+
+    def place(self, V, W):
+        out = np.zeros_like(V, float)
+        for b, (M, t) in enumerate(self.ways):
+            if W[:, b].any():
+                out += W[:, b:b + 1] * (V @ M.T + t)
+        return out
+
+
 def tucked(V, N, F, hem, deep=45.):
     """The trousers under a long coat lie only a finger's breadth below it and come through its back when he bends.
     What another surface covers from outside goes deeper, from the hem upwards; seen from below all stays closed."""
@@ -497,19 +623,43 @@ NAPE = (0x842931, 0x96A758, 0xF5AF9C)  # her clothes, with a small patch of hair
 
 
 def tanned(rgb):
+    """The whole face a little warmer, by the same change everywhere: lips, cheeks and shadows keep their own shades. (Pulling every
+    point to one skin colour, as before 2026-12-27, took the red from her lips and made her a shop window doll.)"""
     light = rgb @ (.3, .59, .11)
-    skin = np.clip((light - 95) / 40, 0, 1) * np.clip((rgb[..., 0] - rgb[..., 2] - 12) / 15, 0, 1)
-    warm = np.minimum(light[..., None] * .95, 178) * ARM / (ARM @ (.3, .59, .11))
-    return rgb + (warm - rgb) * (.7 * skin)[..., None]
+    skin = np.clip((light - 60) / 50, 0, 1) * np.clip((rgb[..., 0] - rgb[..., 2] - 8) / 15, 0, 1)
+    tone = np.median(rgb[light > 150], 0) if (light > 150).any() else ARM
+    aim = ARM / (ARM @ (.3, .59, .11)) * (tone @ (.3, .59, .11)) * .96
+    warm = np.minimum(rgb * (1 + (aim / tone - 1) * .6), 232)
+    out = rgb + (warm - rgb) * skin[..., None]
+    red = np.clip((rgb[..., 0] / np.maximum(rgb[..., 1], 1) - 1.32) / .15, 0, 1) * np.clip((light - 85) / 25, 0, 1)  # lips
+    return out * (1 + red[..., None] * (np.array([1.06, .84, .86]) - 1))
 
 
 def reddened(rgb, texture):
     """Brown to red, as light as before; skin, teeth and buckles in the same picture stay."""
     h, w = rgb.shape[:2]
     light = rgb @ (.3, .59, .11)
+    if texture in PALE:  # a face: only its hair, which comes in from the border; not the dark of eyes, brows, ears and nostrils
+        dark, hair = light < 78, np.zeros((h, w), bool)
+        hair[[0, -1]], hair[:, [0, -1]] = dark[[0, -1]], dark[:, [0, -1]]
+        while True:
+            grown = hair.copy()
+            for step, axis in ((1, 0), (-1, 0), (1, 1), (-1, 1)):
+                grown |= np.roll(hair, step, axis)
+            grown &= dark
+            if (grown == hair).all():
+                break
+            hair = grown
+        ear = np.zeros((h, w), bool)
+        if texture == PALE[0]:
+            ear[int(.42 * h):int(.78 * h), int(.215 * w):int(.365 * w)] = True
+        near = hair & ~ear
+        for _ in range(max(3, h // 34)):  # its fine ends over the skin
+            near = near | np.roll(near, 1, 0) | np.roll(near, -1, 0) | np.roll(near, 1, 1) | np.roll(near, -1, 1)
+        share = np.clip((158 - light) / 100, 0, 1) * (near & ~ear)
+        part, own = np.minimum(light, 64)[..., None], np.median(rgb[hair], 0) if hair.any() else np.array([48., 33, 22])
+        return rgb + share[..., None] * part * (1.12 * RED / (RED @ (.3, .59, .11)) - own / max(own @ (.3, .59, .11), 1))
     brown = np.clip((rgb[..., 0] - rgb[..., 2] - 6) / 10, 0, 1) * np.clip((rgb[..., 0] / np.maximum(rgb[..., 1], 1) - 1.08) / .12, 0, 1)
-    if texture in PALE:
-        brown = brown * np.clip((100 - light) / 30, 0, 1)
     if texture in LASHES:
         brown[:int(.43 * h), int(.7 * w):] = 0
     if texture in NAPE:
@@ -530,7 +680,8 @@ def picture(name, images):
     w, h, rgba, fmt = images[texture]
     a = np.frombuffer(rgba, np.uint8).reshape(h, w, 4).copy()
     if transparent and texture in SEE_THROUGH:
-        a[..., 3] = np.round(a[..., 3] * SEE_THROUGH[texture])
+        a[..., 3] = np.clip(np.round(a[..., 3] * SEE_THROUGH[texture]), 0, 255)
+        a[..., :3] = np.round(a[..., :3] * SMOKED.get(texture, 1))
         return a.view(Pane)
     rgb = a[..., :3].astype(float)
     if texture in SNAKE_SUITS:
@@ -660,8 +811,15 @@ def with_film_heads(pieces):
         if old is not is_head:
             out.append({**p, 'pick': (lambda g, old=old: not is_head(g) and (not old or old(g)))})
         if old not in (NOT_HEAD, BANDAGED):
-            out.append(P(*film, face=True))
+            out.append(P(*film, face=True, stands_for=(p['group'], p['id'])))
     return out
+
+
+def game_head(piece, disc, groups):
+    group, ident = piece['stands_for']
+    if groups.get(group) is None:
+        groups[group] = disc.group(group)
+    return tts_model.Model(groups[group][ident])
 
 
 def build(name, cache, disc, groups):
@@ -698,6 +856,8 @@ def build(name, cache, disc, groups):
     for p, (_, m) in zip(pieces, models):
         if not p.keys() & {'to', 'decal', 'shift'}:
             base.add(m, p, B)
+            if 'stands_for' in p:
+                base.complete(m, p, B, game_head(p, disc, groups))
     solid = base.arrays()
     for p, (_, m) in zip(pieces, models):
         if 'away' in p:  # only what this model adds to the first one, such as a coat skirt
@@ -716,18 +876,22 @@ def build(name, cache, disc, groups):
             print(f'  {len(tri)} of {len(f)} triangles added from {p["group"]} {p["id"]:08X}')
         else:
             parts.add(m, p, B)
+            if 'stands_for' in p and (more := parts.complete(m, p, B, game_head(p, disc, groups))):
+                print(f'  {more} triangles of the head found elsewhere in the film model')
     snake = name.startswith('snake') and name not in ('snake bare', 'snake wounded')
     fit = Fit(solid[0], solid[3], solid[4], np.array(base.wig), bones, joints, measured, shape)
     after = fit.error()
     if 'hem' in extra:  # the coat reaches as far down as the original's
         fit.marks['torso'][1][0], fit.marks['leg'][1][3] = extra['hem']
         fit.lines = [fit.line(b) for b in range(len(ROLE))]
-    if name.endswith((' soldier', ' guard')) or name in ('soldier', 'guard'):
-        fit.slimmer()
+    if any('stands_for' in p for p in pieces) and (seams := parts.welded()):
+        print(f'  {seams} corners of the neck joined')
     raw, N, UV, W, F = parts.arrays()
-    V = fit.place(raw, W)
+    own = Own(fit, raw, W, bones, joints, shape)
+    print('  arms and legs longer by', ', '.join(own.note))
+    V = own.place(raw, W)
     ways = np.array(parts.M)  # raw ways of the mouth, then as they are on the fitted body
-    ways = np.stack([fit.place(raw + ways[:, i], W) - V for i in range(3)], 1)
+    ways = np.stack([own.place(raw + ways[:, i], W) - V for i in range(4)], 1)
     if 'hem' in extra:
         V = tucked(V, N, F, extra['hem'][0])
     if 'held' in extra:
@@ -746,6 +910,7 @@ def build(name, cache, disc, groups):
         V += w[:, None] * ((V - c) @ R.T + c - V)
         N += w[:, None] * (N @ R.T - N)
         shape = (0, 1, 1, 1, 1) + tuple(shape[5:])
+        own.limbs = [x for x in own.limbs if set(x[0][1:]) <= set(shape)]
     if 'legless' in extra:
         stay = [i for i, t in enumerate(F) if W[t, 13:].sum(1).max() < .5]
         F, parts.T = F[stay], [parts.T[i] for i in stay]
@@ -809,7 +974,7 @@ def build(name, cache, disc, groups):
     err = ' '.join(f'{n} {fit.before[n]:.0f}>{after[n]:.0f}' for n in GROUPS)
     print(f'{name:20} {assets}: {len(F)} triangles, scale {fit.scale:.2f}, distance {err}', flush=True)
     shown = (V[np.array(F)], UV[np.array(F)], N[np.array(F)], [pictures[t] for t in T], faces, assets[0])
-    return labelled(assets, chunk, (), hd_face.speaker(name), ways), shown
+    return labelled(assets, chunk, (), hd_face.speaker(name), ways, own.limbs), shown
 
 
 def preview(name, shown, cache, folder):
@@ -840,15 +1005,16 @@ def preview(name, shown, cache, folder):
     sheet.save(Path(folder) / f'{name.replace(" ", "_")}.png')
 
 
-def labelled(assets, chunk, partial=(), speaker=0, ways=None):
+def labelled(assets, chunk, partial=(), speaker=0, ways=None, limbs=()):
     """partial: the parts of the original which this replaces; the others stay. None: everything.
-    ways: for each of the first vertices, how far open, wide and round carry it."""
+    ways: for each of the first vertices, how far open, wide, round and shut eyes carry it. limbs: arms and legs with joints of their own."""
     mask = sum(1 << p for p in partial)
-    move = np.zeros((0, 3, 3)) if ways is None or not speaker else np.round(ways * 16).astype(int)
+    move = np.zeros((0, 4, 3)) if ways is None or not speaker else np.round(ways * 16).astype(int)
     use = np.nonzero(np.abs(move).max((1, 2)) > 0)[0] if len(move) else []
     if len(use) == 0:
         speaker = 0
-    tail = struct.pack('<2I', speaker, len(use)) + b''.join(struct.pack('<I10h', i, *move[i].ravel(), 0) for i in use)
+    tail = struct.pack('<2I', speaker, len(use)) + b''.join(struct.pack('<I12h', i, *move[i].ravel()) for i in use)
+    tail += struct.pack('<I', len(limbs)) + b''.join(struct.pack('<4I9f', *p, *np.ravel(q)) for p, q in limbs)
     return struct.pack(f'<{len(assets) + 4}I', len(assets), *assets, mask & 0xFFFFFFFF, mask >> 32, len(chunk)) + chunk + tail
 
 
@@ -889,7 +1055,7 @@ def main():
     if len(sys.argv) > 5:
         Path(sys.argv[5]).mkdir(parents=True, exist_ok=True)
     names, failed = sys.argv[6:] or ALL, []
-    with ProcessPoolExecutor(5) as pool:
+    with ProcessPoolExecutor(int(os.environ.get('JOBS', 5))) as pool:
         jobs = {pool.submit(job, n): n for n in names}
         for done in as_completed(jobs):
             try:
@@ -904,7 +1070,7 @@ def main():
     if failed or missing:
         raise SystemExit(f'not written; failed: {failed}, missing: {missing}')
     speech = parts.parent / 'speech.bin'
-    out = struct.pack('<8sI', b'MGSHD006', len(ALL)) + b''.join((parts / f'{n}.bin').read_bytes() for n in ALL)
+    out = struct.pack('<8sI', b'MGSHD007', len(ALL)) + b''.join((parts / f'{n}.bin').read_bytes() for n in ALL)
     out += speech.read_bytes() if speech.exists() else b''
     Path(sys.argv[4]).write_bytes(out)
     print(f'{len(ALL)} bodies, {len(out) / 1e6:.1f} MB')

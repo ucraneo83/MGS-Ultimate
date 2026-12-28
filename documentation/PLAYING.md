@@ -52,6 +52,9 @@ Walls to bump into, guards and cameras are the original's, so here and there a c
 If the AppImage does not start, the Windows ZIP can be tried through Proton in the same way.
 
 ### Deck checklist
+- [ ] New on 2026-12-27, evening (candidate 23, **replace all three files together**: AppImage, `characters.mgshd`, `rooms.mgshd`; an older AppImage refuses the new characters; allow running as a program again): do films still flash?
+  Meryl's face, hair and shut eyes; Wolf's hair and her death in the snow, the trees there; Liquid on REX without the beam before him; the electrified floor before the laboratory; Snake's white dot in the middle of the radar, black all round the
+  sniper scope; the climb down the tower. Is the speed still right now that the soft shading is there in every picture?
 - [ ] New on 2026-12-27 (candidate 22, **copy all three files**: AppImage, `characters.mgshd`, `rooms.mgshd`, and allow running as a program again): the launcher must say 'HD characters and HD rooms found'. Is the dock in Twin Snakes' pictures? The soldier with Liquid at the lift, Wolf's last film, trees, fences and railings from all sides, Liquid on the balcony before REX, the film on REX's wreck. Is the speed still right at the heliport and in the snow?
 - [ ] New on 2026-12-26, night (**only `rooms.mgshd` is new**; with candidate 21's AppImage): the walkway of tower A with the helicopter, the film with Meryl in the ladies' room, the cell with the dead DARPA chief, Otacon's films, Baker's film.
 - [ ] New in candidate 21 (**copy the AppImage and `rooms.mgshd`**, `characters.mgshd` stays; allow running as a program again): no black slits beside closed doors. Go through

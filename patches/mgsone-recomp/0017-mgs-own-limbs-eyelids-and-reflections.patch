@@ -1,0 +1,848 @@
+--- a/engine/ps1Runtime/include/runtime/games/mgs_scene.h
++++ b/engine/ps1Runtime/include/runtime/games/mgs_scene.h
+@@ -58,6 +58,9 @@
+ void resetSceneCapture();
+ std::shared_ptr<const SceneSnapshot> latestSceneSnapshot();
+ uint32_t matchOriginalDefinition(const AssetCache &cache, const Memory &memory, uint32_t definition);
++// Some models have pieces beyond the ones with a matrix of their own (Wolf's long
++// hair): the game draws them with that of the piece they belong to.
++void placeExtendedPieces(const AssetCache &cache, SceneInstance &instance);
+ uint32_t matchSceneDefinition(const AssetCache &cache, const Memory &memory,
+                               uint32_t definition, bool &deformed);
+ void captureSceneBeforeBounds(recomp_context *ctx);
+--- a/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
++++ b/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
+@@ -72,6 +72,12 @@
+   if(fract(lod)>0.0) texel=mix(texel,mgs_hd_level(uv,low+1u),fract(lod));
+   uint white=u_draw.mgs_palette[0].x; // see bleachedPalette
+   if(white!=0u) texel.rgb=vec3(uvec3(white,white>>5u,white>>10u)&uvec3(31u))/31.0;
++  // The game's grey pictures (sepia.c): every texture turns to its second
++  // palette, thirty rows lower, as in mgs_original_filtered.
++  uint row=(u_draw.texture_state.y>>6u)&511u;
++  float mode=u_draw.mgs_surface_effect[3].w;
++  if(mode!=0.0 && row>=226u && row<256u)
++    texel.rgb=vec3(dot(texel.rgb,vec3(1.0/3.0))*(mode==1.0 ? 0.5 : 1.0));
+   return true;
+ }
+ 
+--- a/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl
++++ b/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl
+@@ -77,7 +77,11 @@
+     // raise of its primitive. Half of that thought is kept: the scene counts as
+     // farther by up to the blast's own radius, so what stands well before it
+     // still hides it.
+-    sceneDepth+=min(max(0.0,u_draw.mgs_surface_effect[2].x),radius);
++    // What is nearer than the place where the console sorts it, all of the raise
++    // before its middle, hides it: a wall beside the camera, for one.
++    float raise=max(0.0,u_draw.mgs_surface_effect[2].x);
++    float before=raise>0.0 ? smoothstep(1.02,1.1,sceneDepth/max(1.0,centerDepth-raise)) : 1.0;
++    sceneDepth+=min(raise,radius);
+     float halfDepth=radius*sqrt(max(0.0,1.0-dot(p,p)));
+     float front=centerDepth-halfDepth,back=centerDepth+halfDepth;
+     if(radius>1.0 && u_draw.mgs_projection.w!=0.0) {
+@@ -121,9 +125,9 @@
+       float fraction=smoothstep(front,back,sceneDepth);
+       // Emission through a dense fire volume saturates continuously with
+       // visible path length, while a fully blocked ray contributes zero.
+-      return (1.0-exp(-3.0*fraction))/(1.0-exp(-3.0));
++      return before*(1.0-exp(-3.0*fraction))/(1.0-exp(-3.0));
+     }
+-    return smoothstep(-1.0,max(8.0,centerDepth*0.0025),sceneDepth-centerDepth);
++    return before*smoothstep(-1.0,max(8.0,centerDepth*0.0025),sceneDepth-centerDepth);
+   }
+   float particle=max(1.0,centerDepth-u_draw.mgs_surface_effect[2].x);
+   return smoothstep(-1.0,max(8.0,particle*0.025),sceneDepth-particle);
+--- a/engine/ps1Runtime/src/games/mgs_hd_model.cpp
++++ b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
+@@ -1,6 +1,7 @@
+ #include "runtime/games/mgs_hd_model.h"
+ #include "runtime/metrics.h"
+ #include <algorithm>
++#include <atomic>
+ #include <chrono>
+ #include <cmath>
+ #include <cstdio>
+@@ -37,14 +38,26 @@
+                                            // 256: offset is the number of a picture of the rooms' file,
+                                            // 512: see-through and lying on a surface
+ };
+-struct FileMove { // a point which goes with the mouth
++struct FileMove { // open, wide and round mouth, shut eyes
+   uint32_t vertex;
+-  int16_t way[3][3], none; // open, wide, round; 16 steps per unit
++  int16_t way[4][3];
++};
++struct OldMove { // before MGSHD007 the eyes stayed open
++  uint32_t vertex;
++  int16_t way[3][3], none;
+ };
+ #pragma pack(pop)
++// An arm or a leg with joints of its own: the original's elbows and knees lie
++// elsewhere than those of the body which is drawn. What the limb hangs on and
++// its end follow the game; elbow and knee are worked out in between.
++struct Limb {
++  uint32_t part[4]; // what it hangs on, upper, lower, end
++  float rest[3][3]; // where upper, lower and end begin
++};
+ struct Model {
+   uint32_t speaker = 0;
+   std::vector<FileMove> mouth;
++  std::vector<Limb> limbs;
+   std::vector<uint32_t> assets; // originals which this body replaces
+   std::vector<std::array<float, 3>> joints;
+   std::vector<FileVertex> vertices;
+@@ -99,6 +112,7 @@
+   std::vector<uint8_t> pixels;
+ };
+ RoomFile rooms;
++std::atomic<uint64_t> stageNow{0};
+ std::future<LoadedRoom> roomOnItsWay;
+ std::mutex roomPixelsMutex;
+ std::vector<HdRoomPixels> roomPixels; // on their way to the graphics device
+@@ -316,7 +330,8 @@
+ // MGSHD004 adds which parts of the original each body replaces; MGSHD005 tells
+ // that some textures are glass.
+ // MGSHD006 adds who a body is and how its mouth moves, and after the bodies the
+-// speech of the films ('SPEECH01'), or nothing.
++// speech of the films ('SPEECH01'), or nothing. MGSHD007 adds the limbs which
++// have joints of their own.
+ bool parseSpeech(const std::vector<uint8_t> &file, size_t at, std::vector<Film> &out) {
+   if (at == file.size())
+     return true;
+@@ -364,8 +379,9 @@
+                             std::memcmp(file.data(), "MGSHD003", 8) == 0 ||
+                             std::memcmp(file.data(), "MGSHD004", 8) == 0 ||
+                             std::memcmp(file.data(), "MGSHD005", 8) == 0 ||
+-                            std::memcmp(file.data(), "MGSHD006", 8) == 0)) {
+-    const bool partial = file[7] >= '4', talks = file[7] >= '6';
++                            std::memcmp(file.data(), "MGSHD006", 8) == 0 ||
++                            std::memcmp(file.data(), "MGSHD007", 8) == 0)) {
++    const bool partial = file[7] >= '4', talks = file[7] >= '6', bends = file[7] >= '7';
+     const uint32_t bodies = word(8);
+     size_t at = 12;
+     if (bodies == 0 || bodies > 256)
+@@ -405,11 +421,34 @@
+         next.speaker = word(at);
+         const uint32_t points = word(at + 4);
+         at += 8;
+-        if (!take(next.mouth, points, file, at) ||
+-            std::any_of(next.mouth.begin(), next.mouth.end(),
++        std::vector<OldMove> older;
++        if (bends ? !take(next.mouth, points, file, at) : !take(older, points, file, at))
++          return false;
++        for (const auto &m : older) {
++          next.mouth.push_back({m.vertex, {}});
++          std::memcpy(next.mouth.back().way, m.way, sizeof(m.way));
++        }
++        if (std::any_of(next.mouth.begin(), next.mouth.end(),
+                         [&](const FileMove &m) { return m.vertex >= next.vertices.size(); }))
+           return false;
+       }
++      if (bends) {
++        if (file.size() - at < 4)
++          return false;
++        const uint32_t limbs = word(at);
++        at += 4;
++        if (limbs > 8 || !take(next.limbs, limbs, file, at))
++          return false;
++        for (const auto &limb : next.limbs) {
++          for (const uint32_t part : limb.part)
++            if (part >= next.joints.size())
++              return false;
++          for (const auto &place : limb.rest)
++            for (const float v : place)
++              if (!std::isfinite(v))
++                return false;
++        }
++      }
+       loaded.push_back(std::move(next));
+     }
+     if (talks ? !parseSpeech(file, at, speech) : at != file.size())
+@@ -533,6 +572,7 @@
+ } // namespace
+ 
+ void enterHdStage(uint64_t stage, bool wait) {
++  stageNow = stage;
+   if (rooms.path.empty())
+     return;
+   if (stage != rooms.entered) {
+@@ -633,6 +673,125 @@
+   return model && std::all_of(model->glass.begin(), model->glass.end(),
+                               [](uint8_t glass) { return glass == 1; });
+ }
++namespace {
++using V3 = std::array<float, 3>;
++V3 operator+(const V3 &a, const V3 &b) { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }
++V3 operator-(const V3 &a, const V3 &b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
++V3 operator*(const V3 &a, float f) { return {a[0] * f, a[1] * f, a[2] * f}; }
++float dot(const V3 &a, const V3 &b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
++float size(const V3 &a) { return std::sqrt(dot(a, a)); }
++V3 unit(const V3 &a) { return a * (1.f / std::max(size(a), 1e-6f)); }
++struct M3 {
++  float m[3][3];
++  V3 operator*(const V3 &v) const {
++    V3 out;
++    for (unsigned r = 0; r < 3; ++r)
++      out[r] = m[r][0] * v[0] + m[r][1] * v[1] + m[r][2] * v[2];
++    return out;
++  }
++  M3 operator*(const M3 &b) const {
++    M3 out{};
++    for (unsigned r = 0; r < 3; ++r)
++      for (unsigned c = 0; c < 3; ++c)
++        for (unsigned k = 0; k < 3; ++k)
++          out.m[r][c] += m[r][k] * b.m[k][c];
++    return out;
++  }
++};
++// The smallest turn which brings direction a to direction b, both of length one.
++M3 turnTo(const V3 &a, const V3 &b) {
++  const float c = dot(a, b);
++  if (c < -.999f)
++    return {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
++  const V3 v{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
++  const M3 k{{{0, -v[2], v[1]}, {v[2], 0, -v[0]}, {-v[1], v[0], 0}}};
++  const M3 kk = k * k;
++  M3 out{};
++  for (unsigned r = 0; r < 3; ++r)
++    for (unsigned c2 = 0; c2 < 3; ++c2)
++      out.m[r][c2] = (r == c2) + k.m[r][c2] + kk.m[r][c2] / (1 + c);
++  return out;
++}
++struct Placed { // rest pose to world: turn * v + place
++  M3 turn;
++  V3 place;
++  V3 operator()(const V3 &v) const { return turn * v + place; }
++};
++// Both ends of the limb are where the game has them. The joint between them goes
++// where the limb's own lengths put it, on the side to which the game bends it. A
++// limb bent far, as when someone kneels, takes on the original's share of upper
++// and lower again: its knee must not go through the floor.
++bool bend(const Limb &limb, const std::vector<V3> &joints, const Placed *placed, Placed &upper,
++          Placed &lower) {
++  const auto &root = placed[0], &up = placed[1], &low = placed[2], &end = placed[3];
++  V3 rest[3];
++  for (unsigned i = 0; i < 3; ++i)
++    rest[i] = {limb.rest[i][0], limb.rest[i][1], limb.rest[i][2]};
++  const V3 &j0 = joints[limb.part[1]], &j1 = joints[limb.part[2]], &j2 = joints[limb.part[3]];
++  const V3 begin = root(rest[0]), stop = end(rest[2]);
++  const V3 was0 = up(j0), was1 = low(j1), was2 = end(j2);
++  const V3 own0 = rest[1] - rest[0], own1 = rest[2] - rest[1], old0 = j1 - j0, old1 = j2 - j1;
++  const float a = size(own0), b = size(own1), a0 = size(old0), b0 = size(old1);
++  const V3 went0 = was1 - was0, went1 = was2 - was1, way = stop - begin;
++  const float reach = size(way);
++  if (!(std::min({a, b, a0, b0}) > 1) || !(std::min(size(went0), size(went1)) > 1) || !(reach > 1))
++    return false; // a part which the game has not placed yet
++  const float turned = std::acos(std::clamp(dot(unit(went0), unit(went1)), -1.f, 1.f));
++  float far = std::clamp((turned - .7f) / 1.05f, 0.f, 1.f); // from 40 to 100 degrees
++  far = far * far * (3 - 2 * far);
++  const float share = a / (a + b) * (1 - far) + a0 / (a0 + b0) * far;
++  const float whole = std::max(a + b, reach * 1.0001f);
++  const float la = share * whole, lb = whole - la;
++  const V3 along = unit(way);
++  // to which side: as in the game; nearly straight, as at rest
++  const auto aside = [](const V3 &v, const V3 &line) { return v - line * dot(v, line); };
++  const V3 restLine = unit(rest[2] - rest[0]);
++  V3 side = aside(went0, unit(was2 - was0)) + up.turn * (unit(aside(own0, restLine)) * 4.f);
++  side = unit(aside(side, along));
++  const float cosine = std::clamp((la * la + reach * reach - lb * lb) / (2 * la * reach), -1.f, 1.f);
++  const V3 joint = begin + along * (la * cosine) + side * (la * std::sqrt(1 - cosine * cosine));
++  const auto segment = [](const Placed &game, const V3 &own, const V3 &old, const V3 &from, const V3 &to,
++                          const V3 &restFrom) {
++    const V3 u = unit(own), o = unit(old), now = to - from;
++    const float longer = size(now) / size(own) - 1;
++    M3 stretch{};
++    for (unsigned r = 0; r < 3; ++r)
++      for (unsigned c = 0; c < 3; ++c)
++        stretch.m[r][c] = (r == c) + longer * u[r] * u[c];
++    Placed out;
++    out.turn = turnTo(unit(game.turn * o), unit(now)) * (game.turn * (turnTo(u, o) * stretch));
++    out.place = from - out.turn * restFrom;
++    return out;
++  };
++  upper = segment(up, own0, old0, begin, joint, rest[0]);
++  lower = segment(low, own1, old1, joint, stop, rest[1]);
++  for (const auto *p : {&upper, &lower})
++    for (unsigned r = 0; r < 3; ++r)
++      if (!std::isfinite(p->place[r]) || !std::isfinite(p->turn.m[r][0] + p->turn.m[r][1] + p->turn.m[r][2]))
++        return false;
++  return true;
++}
++} // namespace
++namespace {
++// How far the lids are down, 0 to 1. Nobody stares without a blink: one every
++// few seconds, not the same for everyone. Meryl lies unconscious in Mantis's
++// room; the original has her eyes painted open, too coarse to be noticed.
++float eyesShut(uint32_t speaker, uint32_t asset, uint32_t vblank, float upright) {
++  constexpr uint32_t meryl = 2; // hd_face.SPEAKERS
++  constexpr uint64_t mantisRoom = 0x62373073; // "s07b"
++  if (speaker == meryl && stageNow == mantisRoom && std::abs(upright) < .55f) {
++    metrics::count("mgs.hd.eyes_shut");
++    return 1;
++  }
++  constexpr uint32_t every = 220; // ticks, 60 a second
++  const uint32_t turn = (vblank + asset * 37) / every, within = (vblank + asset * 37) % every;
++  const uint32_t start = (turn * 2654435761u ^ asset * 40503u) >> 16 & 127;
++  const float relaxed = speaker == meryl ? .22f : .12f; // wide open she stares
++  constexpr float half = 6;
++  const float away = std::abs(float(within) - float(start) - half) / half;
++  return std::max(relaxed, std::min(1.f, 1.35f * (1 - away)));
++}
++} // namespace
+ std::vector<HdDraw> poseHdModel(const SceneSnapshot &scene,
+                                 const SceneInstance &instance,
+                                 uint64_t hidden,
+@@ -673,6 +832,32 @@
+           return {};
+     }
+   }
++  for (const auto &limb : model.limbs) {
++    Placed placed[4], upper, lower;
++    for (unsigned i = 0; i < 4; ++i) {
++      const auto &from = parts[limb.part[i]];
++      std::memcpy(placed[i].turn.m, from.world, sizeof(from.world));
++      placed[i].place = {from.place[0], from.place[1], from.place[2]};
++    }
++    if (!bend(limb, model.joints, placed, upper, lower))
++      continue;
++    for (unsigned i = 1; i < 3; ++i) {
++      const auto &now = i == 1 ? upper : lower;
++      auto &out = parts[limb.part[i]];
++      std::memcpy(out.world, now.turn.m, sizeof(out.world));
++      for (unsigned row = 0; row < 3; ++row) {
++        const float scale = row == 1 ? 58.f / 64.f : (row == 0 && scene.widescreen ? .75f : 1.f);
++        out.place[row] = now.place[row];
++        const float view[3] = {float(scene.view[row]), float(scene.view[4 + row]), float(scene.view[8 + row])};
++        for (unsigned col = 0; col < 3; ++col)
++          out.eye[row][col] = scale * (view[0] * now.turn.m[0][col] + view[1] * now.turn.m[1][col] +
++                                       view[2] * now.turn.m[2][col]);
++        out.eye[row][3] = scale * (view[0] * now.place[0] + view[1] * now.place[1] +
++                                   view[2] * now.place[2] + float(scene.view[12 + row]));
++      }
++    }
++    metrics::count("mgs.hd.limbs_bent");
++  }
+   // A room stands still as a whole, and the game leaves the matrix of a part
+   // empty which it has not needed yet: any other one tells the place of all.
+   if (model.room) {
+@@ -686,14 +871,17 @@
+     std::fill(parts.begin(), parts.end(), whole);
+   }
+   std::vector<std::array<float, 8>> posed(model.vertices.size());
+-  std::vector<std::array<float, 3>> mouth; // where the speech carries each point
+-  if (const auto shape = mouthOf(model.speaker, scene.film); shape[0] + shape[1] + shape[2] > 0) {
++  std::vector<std::array<float, 3>> mouth; // where speech and lids carry each point
++  if (!model.mouth.empty()) {
++    const auto shape = mouthOf(model.speaker, scene.film);
++    const float shut = eyesShut(model.speaker, instance.asset, scene.vblank, parts[0].world[1][1]);
+     mouth.resize(posed.size());
+     for (const auto &m : model.mouth)
+       for (unsigned axis = 0; axis < 3; ++axis)
+         mouth[m.vertex][axis] = (shape[0] * m.way[0][axis] + shape[1] * m.way[1][axis] +
+-                                 shape[2] * m.way[2][axis]) / 16.f;
+-    metrics::count("mgs.hd.speaking");
++                                 shape[2] * m.way[2][axis] + shut * m.way[3][axis]) / 16.f;
++    if (shape[0] + shape[1] + shape[2] > 0)
++      metrics::count("mgs.hd.speaking");
+   }
+   for (size_t i = 0; i < posed.size(); ++i) {
+     const auto &v = model.vertices[i];
+--- a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
++++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
+@@ -436,6 +436,8 @@
+       {14488, 0xf9fd8aed, 48, 119},
+       {14488, 0xf9fd8aed, 151, 160},
+       {4929, 0x9068d825, 3700, 3844}, // Ocelot, right at the lens
++      {3034, 0x8d3db76e, 0, 77}, // a guard's leg before the duct, right at the lens
++      {3037, 0x8d3db76e, 0, 77}, // whichever of the two models of a guard it is
+   };
+   for (const auto &shot : shots)
+     if (shot.asset == asset && shot.cast == film.cast &&
+@@ -473,7 +475,10 @@
+   // submarine wears the light of the water as a skin of its own.
+   const auto plainSurface = [&](const gpu::replay::DrawPacket &draw) {
+     using Kind = gpu::replay::MgsSurfaceKind;
++    // Who stands before a mirror has a turned copy behind it (mirror.c). It is a
++    // body like any other; under stealth the mark has another meaning.
+     return draw.surfaceEffect.kind == Kind::None ||
++           (draw.surfaceEffect.kind == Kind::Mirror && draw.surfaceEffect.parameters[2][2] == 0) ||
+            (pane && (draw.surfaceEffect.kind == Kind::Environment ||
+                      draw.surfaceEffect.kind == Kind::Submarine));
+   };
+@@ -506,11 +511,12 @@
+       std::printf("[MGS HD] special %u: %zu of %zu faces, opcode %u thermal %u texture %u effect %u\n",
+                   instance.asset, special, count, why[0], why[1], why[2], why[3]);
+   }
+-  // Stealth spreads over the body piece by piece. The HD body stays up to the
+-  // half; then only the pieces under stealth remain, never the old model's rest.
++  // Stealth spreads over the body piece by piece, over little more than half of
++  // the Ninja's in all. The HD body stays up to a third; then only the pieces
++  // under stealth remain, never the old model's rest.
+   const bool stealth = camo && camo * 2 >= special;
+   const bool room = hdModelIsRoom(instance.asset);
+-  if (!count && !(room && borrowed) || !room && special * (stealth ? 2 : 4) > count) {
++  if (!count && !(room && borrowed) || !room && special * (stealth ? 3 : 4) > count) {
+     if (stealth && special < count)
+       for (auto &face : out.faces)
+         if (uint32_t(face.sourceFace >> 32) == body.instance && body.replaces(face) &&
+@@ -566,6 +572,9 @@
+   panes.bucket = projected ? 0 : nearest;
+   for (const auto &part : draws) {
+     auto draw = plain->draw;
++    const float grey = draw.surfaceEffect.parameters[3][3]; // see mgs_original_texture.glsl
++    if (draw.surfaceEffect.kind == gpu::replay::MgsSurfaceKind::Mirror)
++      draw.surfaceEffect = {};
+     if (pane) { // the mixing is done by its own pipeline, not as on the console
+       draw.opcode = 0x3c;
+       draw.surfaceEffect = {};
+@@ -573,6 +582,7 @@
+       draw.state.depth.writeEnabled = true;
+       draw.state.depth.invalidateOnAccepted = false;
+     }
++    draw.surfaceEffect.parameters[3][3] = grey;
+     auto &mesh = *draw.originalMesh;
+     mesh.hd = part.batch;
+     mesh.temporalIdentity = {};
+@@ -1807,6 +1817,62 @@
+         changedFaces.insert(face.sourceFace);
+       nativeFaces[face.sourceFace].push_back(node);
+     }
++    // Small lights and flecks right at a body: sparks on the Ninja's helmet, the
++    // tip of a cigarette. The console sorts them between the body's own faces. The
++    // new body comes as a whole and at its nearest slot, after them, and would
++    // paint them over; so it goes in front of them in the list, and their own test
++    // of the depth decides. Never in front of its shadow on the ground: that one
++    // has no such test and would lie on the legs.
++    struct Sprite {
++      uint8_t slot;
++      std::array<float, 3> at;
++    };
++    std::vector<Sprite> sparks, shadows;
++    for (uint32_t slot = 255; uint32_t node : traversal) {
++      if (node > source.orderingTable && node <= source.orderingTable + 256 * 4) {
++        slot = (node - source.orderingTable) / 4 - 1;
++        continue;
++      }
++      const auto it = faces[selected].find(node);
++      if (it == faces[selected].end() || !it->second.procedural || !(it->second.opcode & 2))
++        continue;
++      const auto &face = it->second;
++      const double wide = std::hypot(face.view[1][0] - face.view[0][0], face.view[1][1] - face.view[0][1],
++                                     face.view[1][2] - face.view[0][2]),
++                   high = std::hypot(face.view[2][0] - face.view[0][0], face.view[2][1] - face.view[0][1],
++                                     face.view[2][2] - face.view[0][2]);
++      const auto &p = face.geometry.lighting.positions;
++      const Sprite sprite{uint8_t(slot), {p[0][0], p[0][1], p[0][2]}};
++      if (wide < 200 && high < 200)
++        sparks.push_back(sprite);
++      else if (std::abs(p[1][1] - p[0][1]) < 30 && std::abs(p[2][1] - p[0][1]) < 30 &&
++               std::hypot(p[1][0] - p[0][0], p[1][2] - p[0][2]) > 200)
++        shadows.push_back(sprite);
++    }
++    const auto slotOf = [&](const HdBody &body) {
++      uint8_t slot = body.bucket;
++      if (sparks.empty() || hdModelDrawnFirst(body.asset))
++        return slot;
++      std::array<float, 3> low{1e9f, 1e9f, 1e9f}, high{-1e9f, -1e9f, -1e9f};
++      for (const auto &face : source.faces)
++        if (body.replaces(face) && face.draw.originalMesh)
++          for (const auto &corner : face.draw.originalMesh->lighting.positions)
++            for (unsigned a = 0; a < 3; ++a)
++              low[a] = std::min(low[a], corner[a]), high[a] = std::max(high[a], corner[a]);
++      const auto within = [&](const Sprite &sprite, float reach) {
++        for (unsigned a = 0; a < 3; ++a)
++          if (sprite.at[a] < low[a] - reach || sprite.at[a] > high[a] + reach)
++            return false;
++        return true;
++      };
++      for (const auto &spark : sparks)
++        if (within(spark, 60))
++          slot = std::max(slot, spark.slot);
++      for (const auto &shadow : shadows)
++        if (within(shadow, 400) && shadow.slot <= slot)
++          slot = std::max(body.bucket, uint8_t(shadow.slot ? shadow.slot - 1 : 0));
++      return slot;
++    };
+     // An HD body replaces its original (or its parts of it) as a whole or not
+     // at all.
+     std::unordered_map<uint32_t, const HdBody *> replaced;
+@@ -1844,7 +1910,7 @@
+         for (size_t d = 0; d < body.draws.size(); ++d)
+           result->buckets[body.slots[d]].push_back(body.draws[d]);
+       } else {
+-        auto &slot = result->buckets[body.bucket];
++        auto &slot = result->buckets[slotOf(body)];
+         slot.insert(slot.end(), body.draws.begin(), body.draws.end());
+       }
+       recovered += body.draws.size();
+--- a/engine/ps1Runtime/src/games/mgs_scene.cpp
++++ b/engine/ps1Runtime/src/games/mgs_scene.cpp
+@@ -123,7 +123,8 @@
+ }
+ bool match(const AssetCache &cache, uint32_t asset, const Memory &m,
+            uint32_t definition, bool geometry = false,
+-           const DeformationProof *deform = nullptr, bool *changed = nullptr) {
++           const DeformationProof *deform = nullptr, bool *changed = nullptr,
++           bool reflected = false) {
+   if (cache.word(AssetCache::Assets, asset, 8) != 'k') return false;
+   const uint32_t sourceOffset = cache.word(AssetCache::Assets, asset, 12);
+   const uint32_t sourceSize = cache.word(AssetCache::Assets, asset, 13);
+@@ -156,7 +157,9 @@
+     if (std::memcmp(src + 4, live + 4, 52) || u32(src + 64) != u32(live + 64))
+       return false;
+     // Runtime shading can toggle bit 1 without changing topology.
+-    if (((u32(src) ^ u32(live)) & (geometry ? ~2u : ~0u)) != 0)
++    // A reflection (mirror.c) is a copy which shows its other side: bit 10.
++    const uint32_t flags = (u32(src) ^ u32(live)) ^ (reflected ? 0x400u : 0u);
++    if ((flags & (geometry ? ~2u : ~0u)) != 0)
+       return false;
+     const uint32_t faces = u32(src + 4), vertices = u32(src + 52), normals = u32(src + 64);
+     const uint32_t fields[] = {56, 60, 68, 72, 76, 80};
+@@ -272,7 +275,11 @@
+         candidates.push_back(a);
+   }
+   uint32_t found = ~0u;
++  bool turned = false;
++  for (const bool reflected : {false, true})
+   for (uint32_t a : candidates) {
++    if (reflected && (found != ~0u && !turned || !named.empty()))
++      break; // the thing itself is known
+     if (cache.word(AssetCache::Assets, a, 8) != 'k' ||
+         cache.word(AssetCache::Assets, a, 10) !=
+             u32(ram(memory, definition) + 4))
+@@ -284,7 +291,7 @@
+     bool changed = false;
+     if (!match(cache, a, memory, definition, true,
+                provenance && deformation.points ? &deformation : nullptr,
+-               &changed))
++               &changed, reflected))
+       continue;
+     if (found != ~0u) {
+       // Both candidates already match the live topology. Compare the original
+@@ -316,11 +323,25 @@
+       }
+     } else {
+       found = a;
++      turned = reflected;
+       deformed = changed;
+     }
+   }
+   return found;
+ }
++void placeExtendedPieces(const AssetCache &cache, SceneInstance &instance) {
++  if (instance.asset == ~0u || instance.primaryModels >= instance.models.size())
++    return;
++  const uint32_t first = cache.word(AssetCache::Assets, instance.asset, 9), total = instance.models.size();
++  for (uint32_t root = 0; root < instance.primaryModels; ++root)
++    for (uint32_t piece = root, steps = 0; steps < total; ++steps) {
++      const uint32_t next = cache.word(AssetCache::Models, first + piece, 2);
++      if (next == ~0u || next < first || next - first >= total || next - first < instance.primaryModels)
++        break;
++      piece = next - first;
++      instance.models[piece].presentationWorld = instance.models[root].presentationWorld;
++    }
++}
+ void setSceneAssetCache(const AssetCache *cache) {
+   assets = cache;
+   const char *poseMode = std::getenv("PS1_MGS_PRECISE_POSE");
+@@ -494,8 +515,11 @@
+   std::erase_if(instanceLifetimes, [&](const auto &entry) {
+     return entry.second.capture != snap->sequence;
+   });
+-  if (precisePose) {
++  if (precisePose)
+     reconstructScenePoses(m, *snap);
++  for (auto &instance : snap->instances)
++    placeExtendedPieces(*assets, instance);
++  if (precisePose) {
+     for (const auto &instance : snap->instances) {
+       const auto &pose = instance.pose;
+       if (pose.source == ScenePoseSource::Rotations ||
+--- a/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
++++ b/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
+@@ -194,6 +194,11 @@
+       // particles (e.g. blast=2000, bubbles=300/3000), not a world transform.
+       // Retain this metadata separately from physical particle dimensions.
+       e.parameters[2][0] = float(int16_t(m.half(p + 46)));
++      // The console sorts in slots 256 deep, and within one the effects come last:
++      // a spark at the Ninja's visor (raise 250) shows from behind as well. With a
++      // depth for every pixel, and a helmet with a back to it, that slot counts too.
++      if (kind == SurfaceKind::Glow && (type & 0x600) == 0x400 && e.parameters[2][0] > 0)
++        e.parameters[2][0] += 256.f;
+       if (kind == SurfaceKind::Explosion && (type & 0x600) == 0x400) {
+         const auto rect = m.word(p + 60);
+         if (m.valid(rect, 8)) {
+@@ -829,8 +834,16 @@
+     domain.maxU=std::ceil(moved(domain.maxU));
+   }
+   const double middle=buffer+160;
++  // The black around a sight reaches the border: there it stays, only its opening
++  // keeps its shape. Else the room shows left and right of the scope.
++  bool black=!packet.textured && !packet.state.blend.enabled;
++  for(unsigned k=0;k<packet.vertexCount;++k) {
++    const auto &c=packet.vertices[k].color;
++    black&=!(c.r|c.g|c.b);
++  }
+   for(unsigned k=0;k<packet.vertexCount;++k) {
+     auto &v=packet.vertices[k];
++    if(black && (v.x<=buffer || v.x>=buffer+320)) continue;
+     v.x=middle+(v.x-middle)*0.75;
+   }
+   if(area.right-area.left<300) { // the radar's window
+--- a/engine/ps1Runtime/src/gpu/gpu.cpp
++++ b/engine/ps1Runtime/src/gpu/gpu.cpp
+@@ -5413,6 +5413,19 @@
+         metrics::count("host.gpu.projected_point_captured");
+     }
+   }
++  // On a wide screen a flat dot, Snake's on the radar, goes where the rest of its
++  // picture goes. The world's own dots count from the middle of the screen buffer.
++  if (!projectedPoint && opcode == 0x68u && replayRecorder_.enabled() && games::mgs::active() &&
++      games::mgs::wideNow() && !(drawOffsetX_ % 320 == 160 && drawOffsetY_ == 112)) {
++    std::array<Vertex, 4> corners{v, v, v, v};
++    for (uint32_t i = 0; i < 4; ++i) {
++      corners[i].x += i & 1;
++      corners[i].y += i >> 1;
++    }
++    projectedPointCaptured = capturePolygonPacket(
++        corners.data(), nullptr, &commandColor, 4, 0, currentTexpage_,
++        PGXPSemanticDecision::intrinsicScreen2D(), 0, false, false, false, false);
++  }
+   const bool capturePoint =
+       replayRecorder_.enabled() && opcode == 0x68 && !projectedPointCaptured;
+   if (capturePoint) {
+--- a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
++++ b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+@@ -27133,7 +27133,11 @@
+       for (unsigned s = 0; s < draw->segmentCount; ++s) {
+         const auto &segment = draw->segments[s];
+         const auto &projection = segment.uniforms.mgsProjection;
+-        if ((projection[3] != 1 && projection[3] != 3) || projection[0] <= 0 ||
++        // 1 the console's own model, .5 one of ours, 2 more in the heat goggles. A
++        // shot with nothing but our models kept the lens of the shot before, on
++        // one of the two pages: its shading came and went from picture to picture.
++        const float lens = projection[3] > 2 ? projection[3] - 2 : projection[3];
++        if ((lens != 1 && lens != .5f) || projection[0] <= 0 ||
+             !std::all_of(projection.begin(), projection.end(),
+                          [](float v) { return std::isfinite(v); }))
+           continue;
+--- a/engine/ps1Runtime/src/main_host.cpp
++++ b/engine/ps1Runtime/src/main_host.cpp
+@@ -1,4 +1,5 @@
+ #include <runtime/games/mgs_profile.h>
++#include "runtime/games/mgs_scene.h"
+ #include "runtime/timeline.h"
+ #include "runtime/games/mgs_disc.h"
+ // ps1Runtime -- PS1 Hardware Simulation Runtime
+@@ -1992,8 +1993,20 @@
+ 
+     const uint64_t inputVblank =
+         ps1::psyq::psyq_state().vsyncCounter.load(std::memory_order_acquire);
+-    if (!autoSaveRequested && autoSaveVblank != 0 &&
+-        inputVblank >= autoSaveVblank &&
++    // PS1_AUTOSAVE_FILM=<cast of the film, as the audit prints it>:<its frame>,
++    // for tests: the clock of a run drifts, the frame of a film does not.
++    static const std::pair<uint32_t, uint32_t> filmSave = [] {
++      unsigned cast = 0, frame = 0;
++      if (const char *text = std::getenv("PS1_AUTOSAVE_FILM"))
++        std::sscanf(text, "%x:%u", &cast, &frame);
++      return std::pair<uint32_t, uint32_t>(cast, frame);
++    }();
++    bool filmReached = false;
++    if (filmSave.first && !autoSaveRequested)
++      if (const auto scene = ps1::games::mgs::latestSceneSnapshot())
++        filmReached = scene->film.cast == filmSave.first && scene->film.frame >= filmSave.second;
++    if (!autoSaveRequested && (filmReached || autoSaveVblank != 0) &&
++        (filmReached || inputVblank >= autoSaveVblank) &&
+         stateCoordinator.request(ps1::SaveStateCoordinator::Action::Save,
+                                  saveStatePath())) {
+       autoSaveRequested = true;
+--- a/engine/ps1Test/runtime/test_mgs_asset_cache.cpp
++++ b/engine/ps1Test/runtime/test_mgs_asset_cache.cpp
+@@ -910,6 +910,13 @@
+   EXPECT_EQ(matchOriginalDefinition(cache, memory, definition), ~0u);
+   EXPECT_EQ(matchSceneDefinition(cache, memory, definition, deformed), 0u);
+   EXPECT_FALSE(deformed);
++  // Its reflection in a mirror is a copy which shows the other side.
++  memory.write32(definition + 32, 0x402);
++  EXPECT_EQ(matchSceneDefinition(cache, memory, definition, deformed), 0u);
++  EXPECT_FALSE(deformed);
++  memory.write32(definition + 32, 0x802); // any other flag is another thing
++  EXPECT_EQ(matchSceneDefinition(cache, memory, definition, deformed), ~0u);
++  memory.write32(definition + 32, 2);
+   memory.write8(definition + 120, 99);
+   EXPECT_EQ(matchSceneDefinition(cache, memory, definition, deformed), ~0u);
+   memory.write8(definition + 120, 0);
+--- a/engine/ps1Test/runtime/test_mgs_hd_model.cpp
++++ b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
+@@ -1,6 +1,7 @@
+ #include "runtime/games/mgs_mesh_replay.h"
+ #include "runtime/games/mgs_hd_model.h"
+ #include <gtest/gtest.h>
++#include <cmath>
+ #include <cstdlib>
+ #include <cstring>
+ #include <filesystem>
+@@ -78,6 +79,143 @@
+ }
+ } // namespace
+ 
++// Wolf's long hair (piece 16 of asset 4927) has no matrix of its own in the
++// game: it is drawn with that of her head. Read as it stood it was empty, and the
++// hair became a blade which reached to the middle of the world.
++TEST(MgsHdModel, HairWithoutAMatrixGoesWithTheHead) {
++  auto cache = realCache();
++  if (cache.bytes().empty())
++    GTEST_SKIP() << "needs the local asset cache";
++  mgs::SceneInstance instance;
++  instance.asset = 4927;
++  instance.primaryModels = 16;
++  instance.models.resize(17);
++  for (unsigned p = 0; p < 16; ++p)
++    instance.models[p].presentationWorld[12] = float(100 + p);
++  mgs::placeExtendedPieces(cache, instance);
++  EXPECT_EQ(instance.models[16].presentationWorld[12], 106); // the head is 6
++  for (unsigned p = 0; p < 16; ++p)
++    EXPECT_EQ(instance.models[p].presentationWorld[12], float(100 + p));
++  instance.asset = ~0u; // unknown things are left alone
++  instance.models[16].presentationWorld[12] = 0;
++  mgs::placeExtendedPieces(cache, instance);
++  EXPECT_EQ(instance.models[16].presentationWorld[12], 0);
++}
++// One point is a lid which goes 10 down. It blinks now and then, and stays shut
++// while Meryl lies in Mantis's room.
++TEST(MgsHdModel, BlinksAndShutsTheEyesOfTheUnconscious) {
++  auto cache = realCache();
++  if (cache.bytes().empty())
++    GTEST_SKIP() << "needs the local asset cache";
++  const auto one = body(0);
++  Bytes file;
++  for (char c : std::string("MGSHD007"))
++    file << c;
++  file << 1u << 1u << 0u << uint64_t(0) << uint32_t(one.size());
++  file.insert(file.end(), one.begin(), one.end());
++  file << 2u << 1u << 0u; // Meryl, one point, the first corner
++  for (int way = 0; way < 4; ++way)
++    file << int16_t(0) << int16_t(way == 3 ? -160 : 0) << int16_t(0);
++  file << 0u;
++  ASSERT_TRUE(load(file, cache));
++  mgs::SceneSnapshot scene;
++  scene.view = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1000, 1};
++  mgs::SceneInstance instance;
++  instance.asset = 0;
++  instance.models.resize(2);
++  const auto lid = [&](bool lying, uint32_t vblank) { // how far down, 0 to 1
++    for (auto &m : instance.models)
++      m.presentationWorld = lying ? decltype(m.presentationWorld){1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1}
++                                  : decltype(m.presentationWorld){1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
++    scene.vblank = vblank;
++    const auto v = mgs::poseHdModel(scene, instance)[0].batch->vertices[0];
++    return lying ? (5 - (v[2] - 1000)) / 10 : (5 - v[1] / (58.f / 64.f)) / 10;
++  };
++  mgs::enterHdStage(0x62373073); // s07b
++  unsigned shut = 0, open = 0;
++  for (uint32_t t = 0; t < 1200; ++t) {
++    EXPECT_NEAR(lid(true, t), 1, 1e-3);
++    const float now = lid(false, t);
++    shut += now > .95f, open += now < .25f; // Meryl rests at .22
++  }
++  EXPECT_GE(shut, 5u); // about one in four seconds
++  EXPECT_LT(shut, 60u);
++  EXPECT_GT(open, 1000u);
++  mgs::enterHdStage(0x61303073); // elsewhere she is awake, also lying down
++  EXPECT_LT(lid(true, 200) + lid(true, 230) + lid(true, 260), 2.5f);
++}
++
++// A leg with a knee of its own: hip, thigh, shin, foot stand above one another at
++// 200, 200, 80 and 0 in the original; the drawn body's knee is at 120.
++TEST(MgsHdModel, BendsALimbAtItsOwnJoint) {
++  auto cache = realCache();
++  if (cache.bytes().empty())
++    GTEST_SKIP() << "needs the local asset cache";
++  Bytes b;
++  for (float y : {200.f, 200.f, 80.f, 0.f})
++    b << 0.f << y << 0.f;
++  for (const auto [y, part] : {std::pair{200, 1}, {120, 1}, {120, 2}, {0, 2}, {0, 3}, {200, 0}}) {
++    b << int16_t(0) << int16_t(y * 16) << int16_t(0) << int16_t(0) << 0.f << 0.f;
++    b << int8_t(0) << int8_t(0) << int8_t(127) << int8_t(0);
++    b << uint8_t(part) << uint8_t(0) << uint8_t(0) << uint8_t(0) << uint8_t(255) << uint8_t(0) << uint8_t(0) << uint8_t(0);
++  }
++  for (uint32_t v : {0u, 1u, 2u, 0u, 3u, 4u, 5u, 0u, 1u, 1u, 0u, 0u})
++    b << v;
++  b << 0xff0000ffu;
++  Bytes one;
++  for (char c : std::string("MGSHD001"))
++    one << c;
++  one << 0u << 4u << 6u << 2u << 1u << uint32_t(b.size());
++  one.insert(one.end(), b.begin(), b.end());
++  const auto file = [&](uint32_t lower) {
++    Bytes out;
++    for (char c : std::string("MGSHD007"))
++      out << c;
++    out << 1u << 1u << 0u << uint64_t(0) << uint32_t(one.size());
++    out.insert(out.end(), one.begin(), one.end());
++    out << 0u << 0u << 1u << 0u << 1u << lower << 3u;
++    for (float y : {200.f, 120.f, 0.f})
++      out << 0.f << y << 0.f;
++    return out;
++  };
++  auto broken = cache;
++  EXPECT_FALSE(load(file(9), broken)); // no such part
++  ASSERT_TRUE(load(file(2), cache));
++  mgs::SceneSnapshot scene;
++  scene.view = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1000, 1};
++  mgs::SceneInstance instance;
++  instance.asset = 0;
++  instance.models.resize(4);
++  const auto stand = [&](unsigned part, double y, double z, double angle) { // turned about x
++    const double c = std::cos(angle), n = std::sin(angle);
++    instance.models[part].presentationWorld = {1, 0, 0, 0, 0, c, n, 0, 0, -n, c, 0, 0, y, z, 1};
++  };
++  const auto corner = [&](float y, float z) {
++    for (const auto &draw : mgs::poseHdModel(scene, instance))
++      for (const auto &v : draw.batch->vertices)
++        if (std::abs(v[1] / (58.f / 64.f) - y) < .5f && std::abs(v[2] - 1000 - z) < .5f)
++          return true;
++    return false;
++  };
++  stand(0, 200, 0, 0), stand(1, 200, 0, 0), stand(2, 80, 0, 0), stand(3, 0, 0, 0);
++  EXPECT_TRUE(corner(200, 0) && corner(120, 0) && corner(0, 0)); // at rest nothing changes
++  // A little bent, 0.3 to the front and back again: hip and foot stay with the game.
++  const double t = .3, hipY = 120 * std::cos(t) + 80 * std::cos(t), kneeZ = 120 * std::sin(t);
++  stand(0, hipY, 0, 0), stand(1, hipY, 0, -t), stand(2, 80 * std::cos(t), kneeZ, t), stand(3, 0, kneeZ - 80 * std::sin(t), 0);
++  float knee = -1;
++  size_t both = 0;
++  for (const auto &draw : mgs::poseHdModel(scene, instance))
++    for (const auto &v : draw.batch->vertices) {
++      const float y = v[1] / (58.f / 64.f), z = v[2] - 1000;
++      if (y > 100 && y < 125 && z > 5) // the drawn knee: about 120 above the foot, at the front
++        knee = z, ++both;
++    }
++  EXPECT_GE(both, 2u); // thigh and shin meet there
++  EXPECT_GT(knee, 20);
++  EXPECT_TRUE(corner(float(hipY), 0));
++  EXPECT_TRUE(corner(0, float(kneeZ - 80 * std::sin(t))));
++}
++
+ TEST(MgsHdModel, FollowsTheLiveJointsAndBlendsBetweenThem) {
+   auto cache = realCache();
+   if (cache.bytes().empty())
+--- a/engine/ps1Test/runtime/test_mgs_surface_effects.cpp
++++ b/engine/ps1Test/runtime/test_mgs_surface_effects.cpp
+@@ -127,12 +127,14 @@
+ TEST_F(MgsSurfaceEffectsTest, AuthoredParticlesRetainSignedOrderingDepth) {
+   for(const auto &signature : animationSignatures) {
+     SCOPED_TRACE(signature.symbol);animation(signature);
+-    for(const int offset : {2000,0,-200}) {
++    // A small glow gets a slot of the console's table on top of its raise.
++    const bool small=signature.kind==SurfaceKind::Glow && (ram[(prim&0x1fffff)+37]&6)==4;
++    for(const int offset : {2000,250,0,-200}) {
+       half(prim+46,offset);const auto original=ram;
+       captureSurfaceEffects(ram);auto p=packet();const auto vertex=p.vertices[0];
+       bindSurfaceEffect(p,packs+4);
+       ASSERT_EQ(p.surfaceEffect.kind,signature.kind);
+-      EXPECT_EQ(p.surfaceEffect.parameters[2][0],float(offset));
++      EXPECT_EQ(p.surfaceEffect.parameters[2][0],float(offset+(small && offset>0 ? 256 : 0)));
+       EXPECT_EQ(p.vertices[0].x,vertex.x);EXPECT_EQ(p.vertices[0].w,vertex.w);
+       EXPECT_EQ(ram,original);
+     }

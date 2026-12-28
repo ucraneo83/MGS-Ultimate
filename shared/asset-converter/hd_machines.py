@@ -12,6 +12,7 @@ import itertools
 
 import numpy as np
 
+import hd_face
 import hd_weapons
 import tts_model
 
@@ -80,6 +81,14 @@ MACHINES = {
     'wolf dog': M((9380, 9384), [('area14a', 0x0A913BA4)], 'bones', bones=WOLF, scale=1.32),
     'raven bird': M((7304,), [('demo08a', 0x0A2137BA)], 'bones', bones=RAVEN, scale=1.1, stretch={5: 1.56, 7: 1.56, 8: 1.56, 10: 1.56},
                     drop=lambda m: 11 <= m <= 16),  # it flies: the original has no legs either
+    # The ground under Wolf is a model of its own, with her blood and without it. Twin Snakes' snow covers both by a hand's breadth;
+    # seen from high above the old rectangle came through.
+    'wolf blood': M((11309,), [], 'spill', above=10),
+    # The snow under her: in shots from above the game hides the field and shows only this piece. It lies just below the new snow,
+    # covered where the field is there (above it, it was a light rectangle around her).
+    'wolf snow': M((11310,), [], 'spill', above=-60, whole=True),
+    # The live floor before the laboratory lies in one plane with the grating over it; it glows through from below.
+    'live floor': M((8772,), [], 'spill', above=-40, whole=True),
     'mouse': M((379,), [('area01a', 0x0A713A4F)], 'move', scale=.638, shift=(0, 51, -37), part=0),
     'gun camera': M((4539,), [('area05a', 0x0A01A8CD)], 'boxes', parts={1: 0}, drop=lambda m: m == 0),
     'tank': M((7301,), [('area08a', 0x0A3750D1)], 'move', scale=.918, shift=(0, 341, 0), parts=TANK),
@@ -141,7 +150,8 @@ MACHINES = {
     'cut off arm': M((14493,), [('nj2_dmo', 0x0AA530FF)], 'bones', bones=ARM, scale=.95),
     'cut off arm red': M((18350,), [('nR2_dmo', 0x0AA530FF)], 'bones', bones=ARM, scale=.95),
     'pod in the distance': M((19159,), [('demo50a', 0x0A18ACE3)], 'boxes', part=0),
-    'meryl lying': M((1949,), [('mrl_lie', 0x0AA7AF24)], 'yaw', onto=((1, 2, 3, 4),), scale=1, keep=(0,), mirror=True, settle=(.82, 30)),
+    'meryl lying': M((1949,), [('mrl_lie', 0x0AA7AF24)], 'yaw', onto=((1, 2, 3, 4),), scale=1, keep=(0,), mirror=True, settle=(.82, 30),
+                     asleep=('mrd_ttp', 0x0AF13A39)),
     # From the second disc.
     'jeep': M((15112,), [('2:area27a', 0x0A844D1C)], 'move', scale=.83, shift=(0, 387, -110), part=0, touch=jeep_post, tint=(1.5, 1.45, 1.27)),
     'jeep wheels': M((15115,), [('2:area27a', 0x0A844D2E)], 'boxes', parts={1: 2, 5: 2, 2: 1, 6: 1, 3: 4, 7: 4, 4: 3, 8: 3}),
@@ -213,7 +223,7 @@ ONE_SIDED = {
 
 # Shadows on the floor which belong to a kept model: number of the picture: how dark. The original takes the first one away from the
 # floor and mixes the second one with it, half and half; as solid pictures they are a black square and a blue rag.
-FLOOR_SHADOWS = {0x3A13: .45, 0x207D: .5}
+FLOOR_SHADOWS = {0x3A13: .45, 0x207D: .5, 0x9C54: .45}  # the last one: Meryl's on REX
 
 
 def floor_shadow(a, dark):
@@ -418,6 +428,30 @@ def build(name, cache, disc, picture, pack):
         chunk = pack(m['assets'][0], joints, V, np.tile([0., 0, 1], (3, 1)), np.zeros((3, 2)), P, [[0, 1, 2]], [0], [clear])
         print(f'{name:20} hidden')
         return chunk, (V[None], np.zeros((1, 3, 2)), np.tile([0., 0, 1], (1, 3, 1)), [clear], faces, m['assets'][0])
+    if m['way'] == 'spill':  # of a piece of ground with blood on it only the blood, with soft edges: it lies on Twin Snakes' ground
+        V, N, UV, P, F, T, slots, pictures = [], [], [], [], [], [], {}, []
+        for t in dict.fromkeys(face[3] for face in faces):
+            slots[t] = len(pictures)
+            a = cache.image(m['assets'][0], t)
+            if not m.get('whole'):
+                a = a[..., :3].astype(float).repeat(4, 0).repeat(4, 1)
+                for axis in (0, 1):
+                    a = sum(np.roll(a, k, axis) * w for k, w in ((-2, .15), (-1, .2), (0, .3), (1, .2), (2, .15)))
+                red = np.clip((a[..., 0] / np.maximum(a[..., 1:].max(-1), 1) - 1.08) * 6, 0, 1)
+                a = np.dstack([a, red * 235]).astype(np.uint8).view(hd_weapons.KINDS[8])
+            pictures.append(a)
+        for q, uv, p, t in faces:
+            first = len(V)
+            V += [np.add(c, (0, m['above'], 0)) for c in q]
+            N += [np.array([0., 1, 0])] * 4
+            UV += [(u, 1 - v) if m.get('flip') else (u, v) for u, v in uv]
+            P += [np.eye(len(joints))[p]] * 4
+            F += [[first, first + 2, first + 1], [first, first + 3, first + 2]]
+            T += [slots[t]] * 2
+        V, N, UV, P = (np.array(x, float) for x in (V, N, UV, P))
+        chunk = pack(m['assets'][0], joints, V, N, UV, P, F, T, pictures)
+        print(f'{name:20} {len(F)} triangles, {"as they are" if m.get("whole") else "only what is red"}, {m["above"]} higher; covered {np.mean([(a[..., 3] > 60).mean() for a in pictures]):.2f}')
+        return chunk, (V[np.array(F)], UV[np.array(F)], N[np.array(F)], [pictures[t] for t in T], faces, m['assets'][0])
     box = {}
     for q, _, p, _ in faces:
         q = np.array(q)
@@ -433,6 +467,10 @@ def build(name, cache, disc, picture, pack):
         for t, v in tts_model.textures(files[group][0x13000000 | model.archive]).items():
             images.setdefault(t, v)
         V, N, UV, B, F, T = gather(model, m.get('drop'), m.get('without', ()))
+        if 'asleep' in m:  # unconscious, but Twin Snakes' sculpture has its eyes open
+            film, head = m['asleep']
+            V, said = hd_face.asleep(V, UV, F, T, tts_model.Model(disc.group(film)[head]))
+            note.append(said)
         if 'repeats' in m:
             V, N, UV, B, F = unwrapped(V, N, UV, B, F, m['repeats'])
         if 'only' in m:

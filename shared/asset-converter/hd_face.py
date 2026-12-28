@@ -1,12 +1,14 @@
-"""Faces which can talk: how far every point of a face moves when the mouth opens, widens or gets round.
+"""Faces which can talk and blink: how far every point of a face moves when the mouth opens, widens or gets round, and when the eyes shut.
 
 The models which play in The Twin Snakes' films have face bones; those for the game itself have none, but the same head in
 the same place with the same pictures. So the film's head goes on the game's body. Face bones (children of 21, the head):
-22-25 lower lip, 34-35 upper lip, 36-37 corners of the mouth, 42 jaw with 43-44.
+22-25 lower lip, 34-35 upper lip, 36-37 corners of the mouth, 42 jaw with 43-44, 26-27 the eyes, 45-46 lower lids,
+47-49 and 50-52 upper lids from the temple to the nose.
 """
 import numpy as np
 
 JAW, HEAD, NECK, TURN = 42, 12, 11, np.radians(13)
+SHUT = 1.  # how far the upper lid goes towards the lower one
 # head of the game's model: the same head as it is in the films
 FILM_HEADS = {
     ('r_sna', 0x0AF7A622): ('r_dmo0', 0x0A413BB1), ('sna_nod', 0x0A69B995): ('r_dmo0', 0x0A69BA9E),
@@ -52,8 +54,20 @@ def turn(a):
     return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
 
 
+def shaded(normal, way):
+    """The inside of the lips looks backwards and glowed in white specks at the corners of the mouth when light came from behind,
+    because nothing throws a shadow in there. It takes the light of the lip's outside instead."""
+    n, way = np.array(normal, float), np.array(way)
+    size = np.linalg.norm(n)
+    lip = np.abs(way[1]).max() > .5 or np.abs(way[2]).max() > 1
+    if not lip or size == 0 or n[2] / size >= .2:
+        return normal
+    n = np.array([.2 * n[0] / size, -.5, .85])
+    return n * size / np.linalg.norm(n)
+
+
 def shapes(model):
-    """For each of open, wide, round: {bone: (rotation, where its rest place goes)}."""
+    """For each of open, wide, round, eyes shut: {bone: (rotation, where its rest place goes)}."""
     at = [np.array(b['world'], float) for b in model.bones]
     jaw = at[JAW]
     size = (at[22][2] - jaw[2]) / 96  # Snake's is 96
@@ -67,7 +81,13 @@ def shapes(model):
         for b, w, r in ((low, (0, 0, 0), (-2, 0, 4)), (low2, (2, 0, 0), (-5, 0, 4)), (up, (0, .5, 0), (-2, 0, 4)), (corner, (5, 1.5, -2), (-7, 0, 3))):
             wide[b] = still, at[b] + np.array([side * w[0], w[1], w[2]]) * size
             rounded[b] = still, at[b] + np.array([side * r[0], r[1], r[2]]) * size
-    return [{b: (r, to, at[b]) for b, (r, to) in s.items()} for s in (opened, wide, rounded)]
+    shut = {}
+    for eye, low, (out, middle, inner) in ((26, 45, (47, 48, 49)), (27, 46, (50, 51, 52))):
+        tilt = lambda b: np.arctan2(at[b][1] - at[eye][1], at[b][2] - at[eye][2])  # how high a lid stands over the eye
+        gap = tilt(middle) - tilt(low)
+        for b, share in ((middle, SHUT * .93), (out, SHUT * .95), (inner, SHUT * .93), (low, -.1)):
+            shut[b] = turn(gap * share), at[eye] + turn(gap * share) @ (at[b] - at[eye])
+    return [{b: (r, to, at[b]) for b, (r, to) in s.items()} for s in (opened, wide, rounded, shut)]
 
 
 def moved(shape, point, weights):
@@ -78,3 +98,48 @@ def moved(shape, point, weights):
             rotation, to, rest = shape[b]
             out += w * (rotation @ (point - rest) + to - point)
     return out
+
+
+def asleep(V, UV, F, T, film):
+    """Shuts the eyes of a sculpture without bones which has the same face as a film model: its points are found again by their
+    places in the pictures, and go the way the film's lids would carry them. Returns the points and how well the two faces agree."""
+    shut = shapes(film)[3]
+    known = {}
+    for g in film.groups:
+        if of_head(film, g):
+            for c in g['corners']:
+                p = np.array(c['p'], float)
+                known.setdefault((g['textures'][1], *np.round(np.array(c['uv'], float), 3)), []).append((p, moved(shut, p, c['w'])))
+    place = {}  # corner: the points of the film's face with the same place in the same picture
+    for t, (texture, *_) in zip(F, T):
+        for i in t:
+            place[i] = known.get((texture, *np.round(UV[i], 3)), [])
+    sure = [i for i, k in place.items() if k and max(np.linalg.norm(p - k[0][0]) for p, _ in k) < .5]
+    a, b = np.array([place[i][0][0] for i in sure]), np.array([V[i] for i in sure])
+    good = np.ones(len(a), bool)
+    for _ in range(12):  # turn and place, without the points which do not agree
+        ca, cb = a[good].mean(0), b[good].mean(0)
+        u, _, w = np.linalg.svd((a[good] - ca).T @ (b[good] - cb))
+        R = (u @ np.diag([1, 1, np.sign(np.linalg.det(u @ w))]) @ w).T
+        off = np.linalg.norm((a - ca) @ R.T + cb - b, axis=1)
+        good = off <= max(1., np.median(off) * 2.5)
+    out, count, found = V.copy(), 0, set()
+    for (texture, *_), t in zip(T, F):  # places which were rounded the other way
+        for i in t:
+            place[i] = place[i] or [q for (other, x, y), k in known.items() if other == texture and abs(x - UV[i][0]) + abs(y - UV[i][1]) < .005 for q in k]
+    for i, k in place.items():
+        if k:
+            far = [np.linalg.norm(R @ (p - ca) + cb - V[i]) for p, _ in k]
+            p, way = k[int(np.argmin(far))]
+            if min(far) < 6:
+                found.add(i)
+            if min(far) < 6 and np.abs(way).max() > .05:
+                out[i] = V[i] + R @ way
+                count += 1
+    went = out - V
+    for t in F:  # the tips of the lashes go with their roots
+        root = [i for i in t if i in found and np.abs(went[i]).max() > .05]
+        for i in t:
+            if root and i not in found:
+                out[i] = V[i] + went[min(root, key=lambda r: np.linalg.norm(V[r] - V[i]))]
+    return out, f'eyes shut: {count} points, faces agree to {np.median(off):.2f}, {good.mean():.0%} of {len(a)}'

@@ -1,5 +1,54 @@
 # CHANGELOG
 
+## 2026-12-27, evening - Bodies as in Twin Snakes, Meryl's face, reflections, no flicker (Windows candidate 21, Steam Deck candidate 23, patch 0017, all files new, file mark `MGSHD007`)
+**Program and `characters.mgshd` must be replaced together.** The program still reads files of the mark 006; older programs refuse 007.
+- **Meryl** (owner: "still creeps me out"). Her fringe was missing: Twin Snakes keeps it as a model apart, hung on the head. Our recolouring had also taken the red from her lips and coloured ears and eye sockets,
+  and a part of her hair at the back was a hole. All of it is put right, for her four outfits with open hair.
+- **Eyes:** the lids of the film heads have bones of their own. Everyone who talks blinks now, and Meryl's eyes are shut while she lies unconscious in Mantis's room and on REX.
+- **Hair and seams of the others:** when the film heads replaced the game's, pieces whose first corner hangs on the spine were left out. They are back on 17 bodies (Snake bare, Liquid, Ocelot, Wolf, Raven, ...).
+  Wolf had a wig which was open at the back and mirrored; she wears the whole one now, the fringe over the same eye as in the original. Ocelot without his coat has his long hair, Liquid his dog tags.
+- **Clothes which Twin Snakes keeps as models apart:** the tie of the DARPA chief, the empty sleeves and the lower part of the coat over Baker's shoulders (it had a hole at the arm and gaped at the back), the
+  lower half of Liquid's coat (the original's stood in for it). Coats follow hips and thighs. All 72 people were looked at from the front, back and side beside the original, as pictures.
+  Head and body are joined at the neck: a fine dark line showed there, and opened when the head turned. The inside of the lips no longer glows in light from behind.
+- **Wolf's hair stood off as a long blade** whenever she was seen from the side or behind, in the released versions too (missed in the film check of 2026-12-26). The lower hair is an extension piece: the
+  console draws it with the matrix of the head, its own stays empty, and ours read that. It goes with the head now; so do the same pieces of the Ninja without his visor.
+- **Proportions:** bodies keep the shape of Twin Snakes. Elbows and knees have places of their own, worked out for every picture; hands and feet stay where the original's are.
+- **Mirror in the ladies' room:** it showed the original Meryl and Snake. A reflection is a copy with one flag changed and was not recognised. The shattered mirror in Mantis's corridor shows Twin Snakes' glass.
+- **Holes in floors, walls and ceilings:** where Twin Snakes has nothing the original's surface stays, now also a part of it. Before, a face of which only a corner was open was left out, and one looked into
+  nothing there (last cubicle of the ladies' room and above it, the hall where Wolf waits, the pits in REX's hall). Walls and ceilings only under a roof, and only where nothing new is within 3000 units.
+- **Things in splinters:** new corners which stand out before a wall of the original are sorted as if they lay on it, so that nobody who leans there stands in the wall. That was done corner by corner for small things
+  too: a toilet broke into pieces, and over a door the black behind it came through. Things which the original has in the same place stay whole now, and what is out of a man's reach keeps its depth.
+- **The pillar beside the door where Wolf catches Snake** stood before the last camera; it is as wide as the original's now. All 62 rooms are built again.
+- **Cells:** the rod of the folding bed hung a hand's breadth before the camera which looks at Meryl; a black seat on the toilet stood before another one. The original has neither, they are gone.
+- **Rooms:** walls of the lift shaft down to the lift, ceilings where the camera looks up (the corridor with the dead soldiers), wrecks of jeeps in the ending. Mantis's black and white memory keeps the HD bodies.
+- Smaller: diving goggles as clear as in Twin Snakes, Meryl's shadow on REX is no black sheet any more.
+- **Seen in the game with these files:** all 91 scenes and the 25 films which only the test switch reaches, beside the console's picture; 40 of them once more after the last corrections (shading, rooms). 41 stages in play for half a minute
+  each, 8 runs from the film before a fight into the fight (tank, Ninja, Mantis, helicopter, Raven, REX twice, cell), nine weapons, cigarettes, gas mask, night and heat goggles. 157 of 188 bodies were drawn in these runs; the rest is listed
+  in `KNOWN_ISSUES.md`. Not done: a playthrough, the real Deck, the sound of the films at normal speed (unchanged since candidate 22).
+- **Second check of all films (2026-12-27)**, 91 scenes and 25 films which the test switch starts, beside the console's picture. Found and put right:
+  - *A beam in front of Liquid on REX* (`s18a`, `d18a`): Twin Snakes has REX's railgun there twice. The second one is gone; the original's faces close the gap.
+  - *Sparks behind the Ninja*: small sparks were drawn before the body they fly from.
+  - *The left fireball* came through things which stand before it. An explosion is now hidden by what is nearer than its front.
+  - *The Ninja's stealth* began too late: he counted as invisible only when almost all of him was.
+  - *A light rectangle around Wolf*: her blood was drawn as a sheet above the snow. It lies on the new snow now.
+  - *The grating under Snake in the duct* (`s02b`) was dark; the original's lights it.
+  - *A guard's leg right before the camera* was wider than the original's and hid the picture; that shot keeps the original's.
+  - *The electrified floor* (`s08a`): of its grating only a few bars were to be seen. The corners at the walls were pushed back into the depth, as is done for walls one can lean on, and the live plate below covered
+    the rest. A floor which has a face for each side counts as a floor now. The same fault sat in 21 other rooms.
+  - *Trees in the snow field* (`s12a` to `s12c`): the trunks hung in the air. Twin Snakes has a heap of snow at each tree but no trunk of its own; the heap counted as a replacement for the trunk's foot. The trunks,
+    the original's, stay whole now.
+  - *Snow under Wolf*: in shots from above the game hides the field and shows a piece of its own; it lies just below the new snow, so it is there when the field is not.
+  - *Flicker in films*: the soft shading in corners came and went from picture to picture. It takes the lens from what was drawn, but knew only the console's own models, not ours; in a shot with nothing but ours one of the
+    two picture pages had no lens, or that of the shot before. 36 of 105 films had this in a tenth of their pictures or more. Probably the "random flashes" the owner reported on 2026-12-24; to be confirmed on the Deck.
+- **Found in play:** on a wide screen Snake's white dot (and those of others) stood outside the radar, and left and right of the black of the sniper scope one saw the room.
+  - *The tower wall Snake climbs down* (`s11d`): Twin Snakes has frames with struts and hoses standing out of it, and he passed through them. They are gone, the original's wall is bare.
+  - *The lift hall* (`s14e`): grey shreds stood in the black of the shaft. The original has the shaft twice, as a wall and as a layer of pure shadow which belongs to another model, and single new triangles went to that layer.
+- 131 unit tests of the game's part pass, 16 need a graphics card and are skipped; three are new (own joints, eyelids, reflections). The original code with all 17 patches gives the working copy, file by file.
+
+- `characters.mgshd`: 188 bodies, 152.3 MB, SHA-256 5904fbb5...; `rooms.mgshd`: 234.0 MB, SHA-256 213484c0...; AppImage: SHA-256 481de4de...; `mgs-runtime.exe`: SHA-256 9b49f9c8...
+- The Windows program ran a film and a fight with its own files. The AppImage was started in WSL with software graphics: the launcher finds both files, the new rooms are drawn; the characters cannot be shown there (more than 128 MB in one
+  piece, as before). The Deck itself is the owner's to test.
+
 ## 2026-12-27 - The films past two minutes, HD files found (Steam Deck candidate 22, new `rooms.mgshd` and `characters.mgshd`)
 The parts of the films which the check of 2026-12-26 had left out, beside the console's picture: 25 long films from the second minute on, the ends of five films which follow one another, and 27 films which no
 test had reached before (started by the test switch). The Windows program stays candidate 20 with a new launcher.
