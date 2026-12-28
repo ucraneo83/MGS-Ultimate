@@ -57,6 +57,10 @@ STALLS = [((7200, -10, -20520), (9540, 3950, -15400))]  # the ladies' room has o
 CELLS = dict(rods=(0x6CAC4F,), less=(0x2E568A,))
 # The pillar beside the door where Wolf catches Snake: wider, and a wall before the last camera. Pulled to the original's line.
 PILLAR = (((6500, -30100, -27500), (10200, -26400, -22500)), [((-285, 0, 0), ((8500, 0), (8784, 1))), ((0, 0, -282), ((-10000, 1), (30000, 1)), ((-40000, 1), (0, 1)), ((-23976, 0), (-23694, 1)))], True)
+# The fallen mast on the roof: its foot stands on a block as high as a man, right before the camera when the helicopter comes. The original's stands on the floor.
+MAST = (((300, -20, 16400), (2100, 3950, 18100)), [((0, -800, 0), ((-1e5, 1), (1e5, 1)), ((0, 0), (900, 1), (930, 1), (3800, 0)))])
+SNOW = [((9900, -700, -4600), (18100, 100, 1000)), ((-10950, 300, -21100), (-8900, 2700, -20000))]  # the end: a hole in the snow before the camera, and the tank beside the pipes
+TOWER = [((-3050, 950, 5450), (-1950, 4050, 6550))]  # the tower of beams over Baker
 CABINET = [((5440, 740, -2770), (5885, 1510, -2150))]  # right under the camera when Otacon hears music
 PIPES = [((2200, 1400, 1650), (2390, 1560, 10350)), ((2100, 1160, 1400), (2250, 1310, 10420))]  # before Ocelot at the end of Baker's film
 # The walkway of tower A: the railings of Twin Snakes are a third higher and stand before Snake and the helicopter; boxes hang in the air.
@@ -103,8 +107,8 @@ REX_GUN = ((-7240, 3096, 3604),)
 # The one which stays is two bare rails: its sides were the other's. The original's sides close it: a place on its line, the way along it, how
 # far around, from where to where.
 REX_RAILS = ((-5772, 1981, 2916), (.311, .761, -.569), 1500, -2600, 9500)
-LANDING = [((-5800, -5, -1080), (-3500, 1060, -960)),  # the railing right before the camera when the game begins; the original has none
-           ((-3560, -1010, -1100), (-3490, -150, -40))]  # and one with a pane at the edge of the landing where Snake takes off his fins
+LANDING = [((-5800, -5, -1080), (-3500, 1060, -960))]  # the railing right before the camera when the game begins; the original has none
+PANEL = [((-3560, -1010, -1100), (-3490, 5, 5))]  # and the one at the edge of the landing where Snake takes off his fins
 PUDDLES = {0x169D84}  # their pictures hold concrete of their own around the water, another grey than the floor's, and there is no floor below: a square lay there
 POOL = 374  # walls and floor under the water: the game waves its corners, and it went up and down through the new pool, which stood still
 # The furnace: Twin Snakes has a wall across the way beside the melt. In the original one walks there, and its camera stood behind the wall.
@@ -121,7 +125,7 @@ MOUND = [((7440, 1500, -16060), (8560, 1660, -14940))]  # snow round a tree, rig
 # A door which stands further along the same wall there: the two stretches of wall change places. Across from, to; along from, middle, to.
 LAB = [(0, 5240, 5660, 2, 5850, 6850, 9150)]
 STAGES = {
-    's00a': dict(of=[('area01a', (0, 0, 0))], zones=(POOL,), state='dock', deep=(-1550, .45), away=LANDING, own=VAULT),
+    's00a': dict(of=[('area01a', (0, 0, 0))], zones=(POOL,), state='dock', deep=(-1550, .45), away=LANDING, whole_away=PANEL, own=VAULT),
     's01a': dict(of=[('area02a', (0, 0, 0))], reach=5000),
     's02a': dict(of=[('area04a', (0, 0, 0))], away=EDGE, through=CORNER, beyond=LEDGE),
     's02b': dict(of=[('area04a', (0, 0, 0))], away=GRATING + EDGE, own=GRATING, through=CORNER, beyond=LEDGE),
@@ -134,9 +138,9 @@ STAGES = {
     's03d': dict(of=[('area05a', (0, 0, 0))], **CELLS),
     's03e': dict(of=[('area05a', (0, 0, 0))], **CELLS),
     's04a': dict(of=[('area06a', (0, 0, 0))]),
-    's04b': dict(of=[('area06b', (0, 0, 0))], away=PIPES),
-    's04br': dict(of=[('area06b', (0, 0, 0))]),
-    's04c': dict(of=[('area06c', (0, 0, 0))]),
+    's04b': dict(of=[('area06b', (0, 0, 0))], away=PIPES, fill=TOWER),
+    's04br': dict(of=[('area06b', (0, 0, 0))], fill=TOWER),
+    's04c': dict(of=[('area06c', (0, 0, 0))], fill=TOWER),
     's05a': dict(of=[('area08a', (0, -1000, 0))]),
     's06a': dict(of=[('area09a', (-6500, 0, -6200))]),
     's07a': dict(of=[('area10a', (0, 0, 0))], swap=LAB, away=STALLS),
@@ -152,7 +156,7 @@ STAGES = {
     's10ar': dict(of=[('area15a', (0, -8100, -50))], bend=PILLAR, more={0x0A8B6257: (1500, -8100, -24600)}),
     's11b': dict(of=[('2:area17b', (0, 0, 0))], rails=RAILS, away=FLOATING),
     's11d': dict(of=[('2:area17d', (-250, -9075, 0))], away=SCAFFOLD),
-    's11g': dict(of=[('2:area17c', (0, 0, 0))], rails=RAILS, away=FLOATING),
+    's11g': dict(of=[('2:area17c', (0, 0, 0))], rails=RAILS, away=FLOATING, bend=MAST),
     # The roof: Twin Snakes has other holes in the floor. Hut, walls, pillars and rails stand in the same place; the floor is the
     # original's, with Twin Snakes' concrete and plates on it: number of the original's picture: (picture, size of one).
     # The boxes stay the original's: the hut's door is elsewhere in Twin Snakes, a duct is broken.
@@ -173,14 +177,14 @@ STAGES = {
     's16d': dict(of=[('2:area24b', (0, 0, -4325))]),
     's17a': dict(of=[('area25a', (500, 0, 0))], drop=(0x0A079B6F,)),
     's17ar': dict(of=[('area25a', (500, 0, 0))], drop=(0x0A079B6F,)),
-    's18a': dict(of=[('area26a', (0, 0, 15000))], more={0x0A7211E9: (3600, 0, 50), 0x0A81684B: (0, 0, 15000)}, bend=REX_BACK, twice=REX_GUN, sides=REX_RAILS, fresh=[((0, 8900, -8800), (4900, 12500, -2000))]),
+    's18a': dict(of=[('area26a', (0, 0, 15000))], more={0x0A7211E9: (3600, 0, 50), 0x0A81684B: (0, 0, 15000)}, bend=REX_BACK, twice=REX_GUN, sides=REX_RAILS, fill=[((-100, 8800, -8900), (5400, 12600, -1800))]),
     's19a': dict(of=[('2:area27a', (0, 0, 0))], away=GATE),
-    's20a': dict(of=[('2:demo51a', (0, 0, 0))], things=WRECKS),
-    'd00a': dict(of=[('area01a', (0, 0, 0))], zones=(POOL,), deep=(-1550, .45), away=LANDING, own=VAULT),
+    's20a': dict(of=[('2:demo51a', (0, 0, 0))], things=WRECKS, fill=SNOW),
+    'd00a': dict(of=[('area01a', (0, 0, 0))], zones=(POOL,), deep=(-1550, .45), away=LANDING, whole_away=PANEL, own=VAULT),
     'd01a': dict(of=[('area02a', (0, 0, 0))], reach=5000),
     'd03a': dict(of=[('area05a', (0, 0, 0))], **CELLS),
     'd16e': dict(of=[('2:area24a', (0, 0, -4325))], away=BALCONY, own=BALCONY),
-    'd18a': dict(of=[('area26a', (0, 0, 15000))], more={0x0A7211E9: (3600, 0, 50), 0x0A81684B: (0, 0, 15000)}, bend=REX_BACK, twice=REX_GUN, sides=REX_RAILS, fresh=[((0, 8900, -8800), (4900, 12500, -2000))]),
+    'd18a': dict(of=[('area26a', (0, 0, 15000))], more={0x0A7211E9: (3600, 0, 50), 0x0A81684B: (0, 0, 15000)}, bend=REX_BACK, twice=REX_GUN, sides=REX_RAILS, fill=[((-100, 8800, -8900), (5400, 12600, -1800))]),
     'ending': dict(of=[('2:demo51b', (4225, 0, -1325))]),
 }
 # Rooms made of pieces which repeat: stairs of storeys, a tunnel. (originals), (Twin Snakes group, model, shift, lowest, highest middle of a triangle), ...
@@ -1506,6 +1510,9 @@ def before_cameras(new, n, clear, tri, eyes, strict=False):
     there, facing = np.einsum('ij,ijk->ik', w, tri[k]), m[k]
     group = np.column_stack([np.round(n * 4), np.round((new[:, 0] * n).sum(1) / 60), together(new)]).astype(int)
     _, group = np.unique(group, axis=0, return_inverse=True)
+    # Only what hangs together within its plane: two walls of one house in line with each other are two walls, and one of them stands before no camera.
+    apart = new + np.stack([group.ravel() * 2e5, np.zeros(len(new)), np.zeros(len(new))], 1)[:, None]
+    _, group = np.unique(together(apart), return_inverse=True)
     group = group.ravel()
     old, _ = look(tri[:, [0, 2, 1]])
     for _ in range(4):  # behind the first there can be another
@@ -1571,6 +1578,35 @@ def tops_of_walls(new, n, tri, eyes):
     hit, rays = np.unique(group[which[bad]], return_counts=True)
     out[own[np.isin(group, hit[rays >= 3])]] = True
     return out
+
+
+def lost(q, new, keep, may, small, eyes):
+    """The last check of a room: faces of the original which its cameras show and where the finished room has nothing until much farther. All
+    the rules above can take a thing away and none put in its place. A small thing comes back as a whole."""
+    if not DOWN or not len(eyes):
+        return []
+    x, y = (a.reshape(-1, 1) for a in np.meshgrid(np.linspace(-.48, .48, 25), np.linspace(-.27, .27, 15)))
+    right = np.cross([0, 1., 0], eyes[:, 3:])
+    right /= np.maximum(np.linalg.norm(right, axis=1), 1e-6)[:, None]
+    way = (eyes[:, None, 3:] + x * right[:, None] + y * np.cross(eyes[:, 3:], right)[:, None]).reshape(-1, 3)
+    way = np.ascontiguousarray(way / np.linalg.norm(way, axis=1)[:, None])
+    start = np.ascontiguousarray(np.repeat(eyes[:, :3], len(x), 0))
+    def look(faces):
+        faces, far, which = np.ascontiguousarray(faces, float), np.zeros(len(way)), np.full(len(way), -1, np.int64)
+        DOWN.look(len(way), start.ctypes.data, way.ctypes.data, len(faces), faces.ctypes.data, far.ctypes.data, which.ctypes.data)
+        return far, which
+    turned = lambda a: np.concatenate([a[:, [0, 2, 1]], a[:, [0, 3, 2]]])
+    old, on = look(turned(q))
+    now, _ = look(np.concatenate([new, turned(q[sorted(keep)])]))
+    seen_ = (on >= 0) & (old < 20000)
+    gone = seen_ & (now > old + 700)
+    face = on % len(q)
+    rays, bad = np.bincount(face[seen_], minlength=len(q)), np.bincount(face[gone], minlength=len(q))
+    back = set(np.flatnonzero((bad >= 5) & (bad > .6 * rays)).tolist())
+    for own in small:
+        if bad[own].sum() >= 8 and bad[own].sum() > .5 * rays[own].sum():
+            back |= set(own.tolist())
+    return sorted(i for i in back if may[i] and i not in keep)
 
 
 def close_to_cameras(new, n, tri, eyes, reach=2000):
@@ -1686,6 +1722,7 @@ def whole(q, old, replaced, keep, over, new, spots, ways, reach=900):
         slim = np.sort(size)[1] < 900 and np.sort(size)[2] > 1500  # a pipe, a beam: however long
         if slim or max(size[0], size[2]) < 7000 and size[1] < 6000 and not flat and len(own) >= 3:
             small[g] = np.array(own)
+    old.small = list(small.values())
     # what of the new room is no wall or floor of the original's
     inside = np.zeros(len(q), bool)
     for own in small.values():
@@ -1854,6 +1891,11 @@ def dress(stage, how, old, discs):
         off = ((V[F] > low) & (V[F] < high)).all((1, 2)) & ((V[F][:, :, 1].max(1) > 30) | (high[1] < 0))  # the floor stays
         print(f'  {off.sum()} triangles before a film camera go', flush=True)
         F, T = F[~off], [t for t, o in zip(T, off) if not o]
+    for low, high in how.get('whole_away', ()):  # whatever lies in there, level with the floor as well
+        off = ((V[F] > low) & (V[F] < high)).all((1, 2))
+        print(f'  {off.sum()} triangles of a railing go', flush=True)
+        F, T, before = F[~off], [t for t, o in zip(T, off) if not o], [b - int(off[:b].sum()) for b in before]
+        of_the_room -= int(off[:of_the_room].sum())
     for low, high in how.get('beyond', ()):  # floors too, where the original has nothing at all
         off = ((V[F] > low) & (V[F] < high)).all((1, 2))
         k_, w_, _ = points(both(old.quads), 200.)
@@ -2169,6 +2211,11 @@ def dress(stage, how, old, discs):
     for low, high in how.get('own', ()):  # here the original's surfaces stay in any case
         inside = ((q > low) & (q < high)).all((1, 2)) & (q[:, :, 1].max(1) > 30) & np.isin(old.owner, replaced)
         keep += [i for i in np.flatnonzero(inside).tolist() if i not in set(keep) and old.tex.get(old.ids[i]) is not None]
+    for low, high in how.get('fill', ()):  # and here too, floors included: Twin Snakes has a gap
+        inside = ((q > low) & (q < high)).all((1, 2)) & np.isin(old.owner, replaced)
+        more = [i for i in np.flatnonzero(inside).tolist() if i not in set(keep) and old.tex.get(old.ids[i]) is not None]
+        keep, renewed = keep + more, renewed - set(more)
+        print(f'  {len(more)} faces of the original fill a gap', flush=True)
     if 'sides' in how:
         at, way, around, start, end = (np.array(v, float) for v in how['sides'])
         along = (q - at) @ way
@@ -2197,6 +2244,13 @@ def dress(stage, how, old, discs):
         print(f'  {len(here)} faces of the original put into an opening', flush=True)
     for _, (low, high) in how.get('things', ()):
         keep = [i for i in keep if not ((q[i].mean(0) > low) & (q[i].mean(0) < high)).all()]
+    if not skin and not how.get('floors') and 'wood' not in how and 'reach' not in how:
+        may = np.isin(old.owner, replaced) & ~dim & np.array([old.tex.get(k_) is not None for k_ in old.ids])
+        for _, (low, high) in how.get('things', ()):
+            may &= ~((q.mean(1) > low) & (q.mean(1) < high)).all(1)
+        more = lost(q, V[F], set(keep), may, getattr(old, 'small', []), eyes)
+        keep, renewed = keep + more, renewed - set(more)
+        print(f'  {len(more)} faces of the original come back: a camera shows them and nothing took their place', flush=True)
     there = set(keep) | renewed
     floors = [i for i in np.flatnonzero((-facing(tri)[:len(q), 1] > .9) & np.isin(old.owner, replaced)).tolist() if i not in there and old.tex.get(old.ids[i]) is not None]
     patches = [(i, w, np.array([0, low_, 0])) for i, w, low_ in open_floor(q, floors, ground)]

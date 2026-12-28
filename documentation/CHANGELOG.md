@@ -11,10 +11,12 @@ The owner played candidate 27 and found faults within minutes that our spot chec
 - **Things are taken whole from one game or the other**, and boxes which stand where one walks are left out.
 - **Armoury:** the red beams were invisible in every version of ours: a soft edge meant for smoke removed them where they lie on the floor.
 - **Found by the tours and the new checks, and never seen before by us:** the mirror image which Twin Snakes keeps below its shiny floors came through as black shards (cells); frames of ceiling lamps, tops of walls and lamps hung in the air as white
-  lines and squares when the camera looks from above (cells, laboratory, armoury); grilles and panels on walls were cut in half; REX's back was a patchwork of old and new plates; puddles without a floor below them; rocks before the snow (cave).
+  lines and squares when the camera looks from above (cells, laboratory, armoury); grilles and panels on walls were cut in half; the block of the mast on the roof stood before the camera when the helicopter comes; a railing with a pane stood beside Snake at the water; bright triangles of the pool's floor shone through the water there; a hole in the snow of the ending; puddles without a floor below them; rocks before the snow (cave).
 - **Films: one kind of flash.** The player's own Snake waits, unseen, where the camera of a film stands. For single pictures the inside of his suit lay across the picture as a dark beam (Otacon putting on the stealth suit). The console leaves out what touches
   the lens, and so do we now.
-- `light.py` is a third check: light where the original is black, and the other way round.
+- `light.py` is a third check: light where the original is black, and the other way round. `every_camera.py` with `SKY=` finds what stands before the open sky.
+- **A safety net.** Our own rules had taken things away and put nothing in their place: a tower of beams in the room where Baker is tied up, parts of a wall in the snipers' hallway, the plate of REX's back on which the last film stands, canvas of trucks. Now each room is
+  looked at from its cameras once more when it is finished, and what the original shows there and the room has lost comes back as the original's surface.
 - **Elsewhere:** splinters of old rock in the snow of the heliport, bright frames of lamps in the air (cells), a beam of the crane before the camera (tank hangar), rocks on the original's black lids (cave), a wall across a way and before a camera (blast furnace), a gate across
   the escape garage, too much frost on the tower's walkway.
 - **The original's pictures are enlarged smoothly** where they stand in the scene (the pod, screens, what is left of the old rooms); menus and letters stay as they were.
