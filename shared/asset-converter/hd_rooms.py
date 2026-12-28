@@ -120,7 +120,7 @@ MOUND = [((7440, 1500, -16060), (8560, 1660, -14940))]  # snow round a tree, rig
 LAB = [(0, 5240, 5660, 2, 5850, 6850, 9150)]
 STAGES = {
     's00a': dict(of=[('area01a', (0, 0, 0))], zones=(POOL,), state='dock', deep=(-1550, .45), away=LANDING, own=VAULT),
-    's01a': dict(of=[('area02a', (0, 0, 0))]),
+    's01a': dict(of=[('area02a', (0, 0, 0))], reach=5000),
     's02a': dict(of=[('area04a', (0, 0, 0))], away=EDGE, through=CORNER),
     's02b': dict(of=[('area04a', (0, 0, 0))], away=GRATING + EDGE, own=GRATING, through=CORNER),
     's02c': dict(of=[('area07a', (0, 0, 0))], away=EDGE, through=CORNER),
@@ -145,7 +145,7 @@ STAGES = {
     's08br': dict(of=[('area12b', (0, 0, 0))], away=CABINET),
     's08c': dict(of=[('area12c', (2250, 0, -6000))], dead=CORRIDOR, gap=250),
     's08cr': dict(of=[('area12c', (2250, 0, -6000))], dead=CORRIDOR, gap=250),
-    's09a': dict(of=[('area14a', (0, 0, 0))], zones=(9379, 9381, 9382, 9383, 9385, 9386), drop=(0x0AD6451B,)),
+    's09a': dict(of=[('area14a', (0, 0, 0))], zones=(9379, 9381, 9382, 9383, 9385, 9386), drop=(0x0AD6451B,), lids=True),
     's10a': dict(of=[('area15a', (0, -8100, -50))], bend=PILLAR, more={0x0A8B6257: (1500, -8100, -24600)}),
     's10ar': dict(of=[('area15a', (0, -8100, -50))], bend=PILLAR, more={0x0A8B6257: (1500, -8100, -24600)}),
     's11b': dict(of=[('2:area17b', (0, 0, 0))], rails=RAILS, away=FLOATING),
@@ -156,7 +156,7 @@ STAGES = {
     # The boxes stay the original's: the hut's door is elsewhere in Twin Snakes, a duct is broken.
     's11h': dict(of=[], fixed=[('area19a', 0x0A8164AB, (0, 0, 0), None, None, [((-4400, -50, -8200), (-3600, 3990, -1300)), ((3200, 20, -1200), (6480, 1600, 2050))])], gap=260, floors=True,
                  skin={0x997A: (0xAF9CD4, 2450), 0x997C: (0xAF9CD4, 2450), 0x2F94: (0xAF9CD4, 2450), 0x6B69: (0xAF9CD4, 2450), 0x6B68: (0x54AB66, 1500)}),
-    's11i': dict(of=[('2:area17e', (225, -9075, -225))], calm=.35),
+    's11i': dict(of=[('2:area17e', (225, -9075, -225))], calm=.12),
     's12a': dict(of=[('area20a', (0, 17875, 0))], away=MOUND, wood=True),
     's12b': dict(of=[('area20a', (0, 17875, 0))], wood=True),
     's12c': dict(of=[('area20a', (0, 17875, 0))], wood=True),
@@ -175,7 +175,7 @@ STAGES = {
     's19a': dict(of=[('2:area27a', (0, 0, 0))], away=GATE),
     's20a': dict(of=[('2:demo51a', (0, 0, 0))], things=WRECKS),
     'd00a': dict(of=[('area01a', (0, 0, 0))], zones=(POOL,), deep=(-1550, .45), away=LANDING, own=VAULT),
-    'd01a': dict(of=[('area02a', (0, 0, 0))]),
+    'd01a': dict(of=[('area02a', (0, 0, 0))], reach=5000),
     'd03a': dict(of=[('area05a', (0, 0, 0))], **CELLS),
     'd16e': dict(of=[('2:area24a', (0, 0, -4325))], away=BALCONY, own=BALCONY),
     'd18a': dict(of=[('area26a', (0, 0, 15000))], more={0x0A7211E9: (3600, 0, 50), 0x0A81684B: (0, 0, 15000)}, bend=REX_BACK, twice=REX_GUN, sides=REX_RAILS),
@@ -1219,6 +1219,8 @@ def inside_things(where, tri):
         side = np.array([0, 0, 1.]) if way[0] or way[1] else np.array([1., 0, 0])
         M = np.array([np.cross(way, side), way, side])
         cross = np.abs(n @ way) > .3
+        if not cross.any():
+            continue
         hit, deep = highest(where @ M.T, tri[cross] @ M.T)
         from_behind = (hit >= 0) & (deep < limit) & (n[cross][hit] @ way < 0)
         if way[1]:
@@ -1322,6 +1324,8 @@ def in_the_way(new, tri):
     ground, upright = tri[m[:, 1] > .9], tri[np.abs(m[:, 1]) < .7]
     k, w, _ = points(upright, 150.)
     there = np.einsum('ij,ijk->ik', w, upright[k])
+    k, w, _ = points(tri, 200.)
+    every = np.einsum('ij,ijk->ik', w, tri[k])
     grid = np.array([[x, y, z] for x in (.2, .5, .8) for y in (.3, .7) for z in (.2, .5, .8)])
     those = np.flatnonzero((size[:, [0, 2]].max(1) < 4000) & (size[:, [0, 2]].min(1) > 300) & (size[:, 1] > 250) & (size[:, 1] < 4000))
     drop = np.zeros(len(low), bool)
@@ -1332,13 +1336,22 @@ def in_the_way(new, tri):
         away = np.full(len(p), 1e9)
         if len(near):
             away = np.sqrt(((p[:, None] - near[None]) ** 2).sum(2).min(1))
-        drop[g] = ((deep < 1900) & (away > 380)).mean() > .7
+        if ((deep < 1900) & (away > 380)).mean() <= .7:
+            continue
+        # The canvas of a truck is hollow: what counts is whether the original has a surface about where this one's are, its ground aside.
+        own = new[group == g]
+        k_, w_, area_ = points(own, 200.)
+        spot = np.einsum('ij,ijk->ik', w_, own[k_])
+        near = every[((every > low[g] - 400) & (every < high[g] + 400)).all(1) & (every[:, 1] > low[g, 1] + 120)]
+        close = np.array([(((near - s) ** 2).sum(1) < 350 ** 2).any() for s in spot]) if len(near) else np.zeros(len(spot), bool)
+        drop[g] = (close * area_).sum() < .5 * area_.sum()
     return drop[group]
 
 
-def before_cameras(new, n, clear, tri, eyes):
+def before_cameras(new, n, clear, tri, eyes, strict=False):
     """Surfaces which take a fifth or more of a film's or the game's picture where the original shows something farther, and which it has not
-    in any form about there: its camera flies through rock and walls. The whole of such a surface."""
+    in any form about there: its camera flies through rock and walls. The whole of such a surface. Where the original shows nothing at all, the
+    new wall is welcome. strict: also what the original has about there, for the backs which we add."""
     out = np.zeros(len(new), bool)
     if not DOWN or not len(eyes):
         return out
@@ -1365,7 +1378,7 @@ def before_cameras(new, n, clear, tri, eyes):
     for _ in range(4):  # behind the first there can be another
         left = mine[~out[mine]]
         far, which = look(new[left])
-        bad = (far < old * .6 - 150) & (which >= 0)
+        bad = (far < old * .6 - 150) & (old < 25000) & (which >= 0)
         share = bad.reshape(len(eyes), -1).mean(1)
         bad &= np.repeat(share > .2, len(x))
         if not bad.any():
@@ -1379,7 +1392,7 @@ def before_cameras(new, n, clear, tri, eyes):
             spot = (start[bad] + way[bad] * far[bad][:, None])[hit == g]
             near = there[(facing @ n[own[0]] > .6) & ((there > spot.min(0) - 450) & (there < spot.max(0) + 450)).all(1)]
             some = spot[np.linspace(0, len(spot) - 1, min(len(spot), 60)).astype(int)]
-            if len(near) and (((some[:, None] - near[None]) ** 2).sum(2).min(1) < 450 ** 2).mean() > .3:
+            if not strict and len(near) and (((some[:, None] - near[None]) ** 2).sum(2).min(1) < 450 ** 2).mean() > .3:
                 continue  # the original has it too, a little aside
             out[own] = done = True
         if not done:
@@ -1409,7 +1422,7 @@ def standing_low(new, n, tri):
     return out
 
 
-def before_new(q, those, over, new):
+def before_new(q, those, over, new, reach=900):
     """Which of these walls of the original stand before a new one: one of them is enough. Slanting ones, cliffs, count as well."""
     n = -np.cross(q[:, 2] - q[:, 0], q[:, 3] - q[:, 1])
     n = n / np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None]
@@ -1426,11 +1439,11 @@ def before_new(q, those, over, new):
         own = [i for i in those if round(flat[i] / (np.pi / 4)) % 8 == turn]
         if own:
             _, deep = highest((np.einsum('ij,njk->nik', inner, q[own]).reshape(-1, 3) + way * 150) @ M.T, new[turned @ way > .2] @ M.T)
-            out |= {i for i, g in zip(own, (deep.reshape(-1, 5) < 2500).sum(1) >= 4) if g}
+            out |= {i for i, g in zip(own, (deep.reshape(-1, 5) < reach).sum(1) >= 4) if g}
     return out
 
 
-def whole(q, old, replaced, keep, over, new, spots, ways):
+def whole(q, old, replaced, keep, over, new, spots, ways, reach=900):
     """A thing is the original's or the new one, never both: half a forklift of each stood by the lift. A thing which the new room has
     in some shape goes as a whole, one it has not stays as a whole. Of what is no thing, walls, only that stays behind which there is nothing new."""
     n = -np.cross(q[:, 2] - q[:, 0], q[:, 3] - q[:, 1])
@@ -1498,13 +1511,14 @@ def whole(q, old, replaced, keep, over, new, spots, ways):
         there = (a * (d < 600)).sum() / max(a.sum(), 1)
         if there > .45 or kept.mean() <= .35:
             stays -= set(own.tolist())
-            renewed |= set(own.tolist())
+            if there > .45:
+                renewed |= set(own.tolist())
             count[0] += bool(kept.any())
         else:
             whole_ = [int(i) for i in own if old.tex.get(old.ids[i]) is not None]
             count[1] += not kept.all()
             stays.update(whole_)
-    before = before_new(q, [i for i in stays if not inside[i]], over, new)
+    before = before_new(q, [i for i in stays if not inside[i]], over, new, reach)
     stays -= before
     count[2] = len(before)
     print(f'  things: {count[0]} which were in part the original\'s are new, {count[1]} stay whole; {count[2]} faces of old walls before new ones go', flush=True)
@@ -1648,6 +1662,9 @@ def dress(stage, how, old, discs):
         n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
         _, deep = highest(t.mean(1) + [0, 200, 0], both(old.quads[dim]))
         cover = (n[:, 1] > .7 * np.maximum(np.linalg.norm(n, axis=1), 1e-9)) & (deep < 400)
+        if how.get('lids'):  # and the rocks which stand on them
+            _, foot = highest(np.column_stack([t.mean(1)[:, 0], t[:, :, 1].min(1) + 100, t.mean(1)[:, 2]]), both(old.quads[dim]))
+            cover |= (n[:, 1] > .25 * np.maximum(np.linalg.norm(n, axis=1), 1e-9)) & (foot < 200) & (np.ptp(t[:, :, 1], axis=1) < 1200)
         print(f'  {cover.sum()} triangles lie on black lids of the original', flush=True)
         edge |= cover
     F, T, before = F[~edge], [t for t, e in zip(T, edge) if not e], [b - int(edge[:b].sum()) for b in before]
@@ -1754,7 +1771,8 @@ def dress(stage, how, old, discs):
             grey_ = a[..., :3].astype(float) @ [.3, .5, .2]
             a[..., :3] = np.clip(grey_[..., None] + (a[..., :3] - grey_[..., None]) * how['calm'], 0, 255).astype(np.uint8)
             if alpha and grey_[a[..., 3] > 60].size and grey_[a[..., 3] > 60].mean() > 150:
-                a[..., :3] = (a[..., :3] * .62).astype(np.uint8)
+                a[..., :3] = (a[..., :3] * .55).astype(np.uint8)
+                a[..., 3] = (a[..., 3] * .45).astype(np.uint8)  # frost, no snow
         if alpha and ((a[..., 3] > 24) & (a[..., 3] < 232)).mean() > .04:  # soft edges, glass
             a = a.view(hd_cast.Pane)
             a.lying = lying
@@ -1885,9 +1903,9 @@ def dress(stage, how, old, discs):
     keep = [i for i in range(len(q)) if old.owner[i] in replaced and wall[i] and share[i] + share[i + len(q)] > (1.1 if gap == GAP else .4) and old.tex.get(old.ids[i]) is not None]
     renewed = set()  # faces of things which are the new ones now
     if not skin and not how.get('floors') and 'wood' not in how:
-        keep, renewed = whole(q, old, replaced, keep, over, V[F], where2, normal2)
+        keep, renewed = whole(q, old, replaced, keep, over, V[F], where2, normal2, how.get('reach', 900))
     elif 'wood' in how:
-        gone = before_new(q, [i for i in keep if np.ptp(q[i][:, [0, 2]], axis=0).max() > 700], over, V[F])  # trunks are slimmer
+        gone = before_new(q, [i for i in keep if np.ptp(q[i][:, [0, 2]], axis=0).max() > 700], over, V[F], 2500)  # trunks are slimmer
         keep = [i for i in keep if i not in gone]
         print(f'  {len(gone)} faces of old walls before new ones go', flush=True)
     if not skin:  # its own black lids: what lies below is hidden there on purpose, caves behind caves, and the new rooms have none
@@ -2033,6 +2051,7 @@ def dress(stage, how, old, discs):
         flat = np.column_stack([np.round(n[back] * 4), np.round((t[back][:, 0] * n[back]).sum(1) / 60), together(t[back])]).astype(int)
         _, flat = np.unique(flat, axis=0, return_inverse=True)  # the whole of a wall, not single triangles
         off = (np.bincount(flat.ravel(), out) > 0)[flat.ravel()]
+        off |= before_cameras(t[back][:, [0, 2, 1]], -n[back], np.zeros(len(back), bool), tri, eyes, True)  # right before the lens too
         print(f'  {off.sum()} of {len(back)} backs would stand before one of {len(eyes)} cameras', flush=True)
         back = back[~off]
     F, which = np.concatenate([F, F[back][:, [0, 2, 1]]]), np.append(which, which[back])

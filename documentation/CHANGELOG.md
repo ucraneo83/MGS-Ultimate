@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 2026-12-28 - Every room toured, and the cameras of all films (Windows candidate 26, Steam Deck candidate 28, patches 0023 and 0024, new `rooms.mgshd`; `characters.mgshd` stays)
+The owner played candidate 27 and found faults within minutes that our spot checks had missed. The check is another one now.
+- **A tour of every area** (`tests/room-tools/tour.sh`): the test version takes Snake across the original's walkable fields, with the game's own camera, and lays our picture beside the console's. Films and Codec calls are waited for.
+- **The cameras of all 119 films** are read from the owner's discs (`film_cameras.py`). For each the builder computes what a new wall puts before what the original shows; such walls and backs of walls go. `every_camera.py` checks it, `missing.py` looks for the
+  opposite: things which got lost.
+- **Dock:** the water. The game waves the corners of the pool's floor, and it went up and down through the new floor, which stood still. The new pool replaces it and waves itself. **The pipe** at the landing was half hidden: its corners were moved back to the
+  wall, for one who leans there, and lay below the floor. **The siren** by the lift hangs before its post. **Containers** have all their sides: what the original has solid ground behind is seen from both sides now. The forklift is
+  one vehicle, no longer half of each game's. Puddles have edges of their own, without a square of other concrete.
+- **Things are taken whole from one game or the other**, and boxes which stand where one walks are left out.
+- **Armoury:** the red beams were invisible in every version of ours: a soft edge meant for smoke removed them where they lie on the floor.
+- **Elsewhere:** splinters of old rock in the snow of the heliport, bright frames of lamps in the air (cells), a beam of the crane before the camera (tank hangar), rocks on the original's black lids (cave), a wall across a way and before a camera (blast furnace), a gate across
+  the escape garage, too much frost on the tower's walkway.
+- **The original's pictures are enlarged smoothly** where they stand in the scene (the pod, screens, what is left of the old rooms); menus and letters stay as they were.
+- **Launcher:** Play takes the switches as they are shown, saved or not. Before, a change without "Save settings" did nothing. HD characters and HD rooms no longer depend on each other.
+- Not done: the story played from start to end; the areas were looked at one by one, not through their doors and lifts.
+
 ## 2026-12-28 - What the owner saw on the Deck: opening and dock (Windows candidate 25, Steam Deck candidate 27, patch 0022, new `characters.mgshd`; `rooms.mgshd` stays)
 - **Submarine "very dark and plain":** Twin Snakes' hull was a black shape there, darkened by us to fit one measured spot, and pieces of it jumped from picture to picture against the moving light of the water, which the original has as a
   second skin. The original's submarine is back, in high resolution, with its textured hull and that light. The file has 186 bodies now.
