@@ -110,6 +110,7 @@ REX_GUN = ((-7240, 3096, 3604),)
 REX_RAILS = ((-5772, 1981, 2916), (.311, .761, -.569), 1500, -2600, 9500)
 LANDING = [((-5800, -5, -1080), (-3500, 1060, -960))]  # the railing right before the camera when the game begins; the original has none
 PANEL = [((-3560, -1010, -1100), (-3490, 5, 5))]  # and the one at the edge of the landing where Snake takes off his fins
+WORN = {0xC70A2E}  # the frame of the dock's forklift, 32 dots wide: close up its worn edges looked torn (owner, 2026-12-28)
 PUDDLES = {0x169D84}  # their pictures hold concrete of their own around the water, another grey than the floor's, and there is no floor below: a square lay there
 POOL = 374  # walls and floor under the water: the game waves its corners, and it went up and down through the new pool, which stood still
 # The furnace: Twin Snakes has a wall across the way beside the melt. In the original one walks there, and its camera stood behind the wall.
@@ -119,6 +120,23 @@ GATE = [((-6450, -5, -1850), (5600, 4050, -1360))]  # the escape garage: a slidi
 # The dock's lift is the original's, 3000 deep and flush with the original's back wall. Twin Snakes' shaft is some 250 shallower: its
 # rails and two beams on the back wall stood inside the cage as it came down (owner, 2026-12-28).
 LIFT = [((-1100, -1600, -30300), (3100, 19700, -30200)), ((-1100, 8700, -30850), (3100, 9100, -30250)), ((-700, 12500, -30700), (2700, 12950, -30400))]
+# A guard looks down the aisle to the lift, and the film's camera glides along the railing of the pool, over a thick beam and into the gap
+# which the original has in the middle. Twin Snakes' railing runs on without one, and of its front the rule for what stands before a camera
+# had left only the thin upper face: a line across the whole picture (owner, 2026-12-28). The gap is cut, the rest stays whole.
+RAILING = [((-3700, 380, -7700), (3700, 1050, -6000))]
+QUAY = [((-687, 20, -7640), (1500, 1040, -7510))]
+# Where the dock's old and new surfaces shared a place and flickered: the crate on Twin Snakes' higher one (1000, not 875), the wall beside the
+# landing 3 before the new one, a ledge under the vault 1 before a new beam. From, to, which way (x, y, z), where it goes.
+MEETING = [((-1505, 870, -10005), (-495, 880, -8995), 1, 1000), ((-9002, -1510, -5), (-8998, 4260, 2130), 0, -9012), ((-6010, 4240, -21502), (8010, 5010, -21497), 2, -21512)]
+# Puddles with a mirrored world below them: the original's floor has holes there, and under it hang a mirrored lamp with its glow, walls and the
+# front of the lift. Our floor went on below Twin Snakes' puddles and hid all that (owner, 2026-12-28: "opaque").
+SHINES = [((-800, -50, -25200), (2700, 50, -22800)), ((5450, -50, -20100), (7850, 50, -16500))]
+# By the lift door the original's containers are 1750 high, Twin Snakes has wooden crates of 1000 there: the old lid and the side at the aisle
+# hung in the air above them (owner, 2026-12-28, "floating box").
+OLD_BOX = [((-4600, 1700, -21600), (5600, 1800, -19990)), ((-520, 300, -21600), (-480, 1760, -19990))]
+# The dock's crane is Twin Snakes' box beam with its trolleys. The original's lattice beam, kept with the vault, stood around it, and between
+# its struts one saw the box as flat grey panels (owner, 2026-12-28).
+CRANE = [((-9100, 3480, -5050), (8490, 4300, -4200))]
 VAULT = [((-12000, 3600, -30000), (12000, 9000, 1000))]  # the dock's stone vault: Twin Snakes has none, one looked into the dark
 # Things made for hd_machines.py which are part of a room: their body, and where nothing of the original stays.
 WRECKS = [('jeep wrecks', ((3250, 25, -7990), (5420, 1450, -4800))), ('', ((8300, 25, -6300), (10250, 1300, -3000)))]
@@ -132,7 +150,7 @@ STAGES = {
     # The dock's pool: below the quay Twin Snakes has no walls, only painted mirror images of the dock for its own water. Seen from under
     # water they stood where the original has its lit wall, and its lamps were dark (owner, 2026-12-28). Below the quay both stages of the
     # dock are the original's: the pool which the game waves, with its lamps, under the original's water.
-    's00a': dict(of=[('area01a', (0, 0, 0))], state='dock', dry=-30, away=LANDING, whole_away=PANEL + LIFT, own=VAULT),
+    's00a': dict(of=[('area01a', (0, 0, 0))], state='dock', dry=-30, away=LANDING, whole_away=PANEL + LIFT, own=VAULT, fresh=CRANE + OLD_BOX, shifted=MEETING, shines=SHINES),
     's01a': dict(of=[('area02a', (0, 0, 0))], reach=5000),
     's02a': dict(of=[('area04a', (0, 0, 0))], away=EDGE, through=CORNER, beyond=LEDGE),
     's02b': dict(of=[('area04a', (0, 0, 0))], away=GRATING + EDGE, own=GRATING, through=CORNER, beyond=LEDGE, whole_away=OUTSIDE),
@@ -188,7 +206,7 @@ STAGES = {
     's19a': dict(of=[('2:area27a', (0, 0, 0))], away=GATE),
     's20a': dict(of=[('2:demo51a', (0, 0, 0))], things=WRECKS, fill=SNOW),
     # The film of the arrival: its camera dives. The new pool, waving with the game's water, rose in black spikes before the lens.
-    'd00a': dict(of=[('area01a', (0, 0, 0))], dry=-30, away=LANDING, whole_away=PANEL + LIFT, own=VAULT),
+    'd00a': dict(of=[('area01a', (0, 0, 0))], dry=-30, away=LANDING, whole_away=PANEL + LIFT, own=VAULT, fresh=CRANE + OLD_BOX, shifted=MEETING, shines=SHINES, opened=QUAY, stands=RAILING),
     'd01a': dict(of=[('area02a', (0, 0, 0))], reach=5000),
     'd03a': dict(of=[('area05a', (0, 0, 0))], **CELLS),
     'd16e': dict(of=[('2:area24a', (0, 0, -4325))], away=BALCONY, own=BALCONY),
@@ -1830,6 +1848,66 @@ def above(V, UV, F, T, level):
     return np.array(V, float), np.array(UV, float), np.array(out), kinds, made
 
 
+def with_gap(V, UV, F, T, low, high):
+    """A railing which runs on where the original's has a gap: what lies in the box goes, cut along x at both of its ends, which are closed."""
+    V, UV, out, kinds, made, ends = list(V), list(UV), [], [], np.zeros(len(F) + 1, int), {0: [], 1: []}
+
+    def cut(poly, at, side):
+        """The part of a polygon beyond x = at (side 1) or before it (side -1), and its corners on the cut."""
+        kept, on = [], []
+        for a, b in zip(poly, poly[1:] + poly[:1]):
+            here, there = side * (V[a][0] - at) >= 0, side * (V[b][0] - at) >= 0
+            if here:
+                kept.append(a)
+            if here != there:
+                s = (at - V[a][0]) / (V[b][0] - V[a][0])
+                V.append(np.asarray(V[a]) + s * (np.asarray(V[b]) - V[a])); UV.append(np.asarray(UV[a]) + s * (np.asarray(UV[b]) - UV[a]))
+                kept.append(len(V) - 1); on.append(len(V) - 1)
+        return kept, on
+
+    for i, (f, t) in enumerate(zip(F, T)):
+        p = np.array([V[k] for k in f])
+        if (p[:, 1:] > low[1:]).all() and (p[:, 1:] < high[1:]).all() and p[:, 0].max() > low[0] and p[:, 0].min() < high[0]:
+            for end, (at, side) in enumerate(((low[0], -1), (high[0], 1))):
+                kept, on = cut([int(k) for k in f], at, side)
+                for k in range(1, len(kept) - 1):
+                    out.append([kept[0], kept[k], kept[k + 1]]); kinds.append(t)
+                if len(on) == 2:
+                    ends[end].append((on, t))
+        else:
+            out.append([int(k) for k in f]); kinds.append(t)
+        made[i + 1] = len(out)
+    closed = 0
+    for cuts in ends.values():  # each bar's own outline
+        spots, bars = {}, {}
+        for on, _ in cuts:
+            a, b = (tuple(np.round(V[k][1:]).astype(int)) for k in on)
+            spots.setdefault(a, a), spots.setdefault(b, b)
+            find = lambda x: x if spots[x] == x else find(spots[x])
+            spots[find(b)] = find(a)
+        for on, t in cuts:
+            bars.setdefault(find(tuple(np.round(V[on[0]][1:]).astype(int))), []).append((on, t))
+        for own in bars.values():
+            ring = {tuple(np.round(V[k][1:]).astype(int)): k for on, _ in own for k in on}
+            at = np.array([V[k][1:] for k in ring.values()])
+            turn_ = np.argsort(np.arctan2(*(at - at.mean(0)).T))
+            ring = [list(ring.values())[k] for k in turn_]
+            for k in range(1, len(ring) - 1):
+                out += [[ring[0], ring[k], ring[k + 1]], [ring[0], ring[k + 1], ring[k]]]; kinds += [own[0][1]] * 2
+                closed += 1
+    return np.array(V, float), np.array(UV, float), np.array(out), kinds, made, closed
+
+
+def less_worn(a):
+    """Dark paint worn down to cream along its edges: the bare spots only a little lighter than the paint."""
+    c = a[..., :3].astype(float)
+    dark = np.median(c[:, a.shape[1] // 3:a.shape[1] * 2 // 3].reshape(-1, 3), axis=0)
+    bare = np.clip((c @ [.3, .5, .2] - 38) / 60, 0, 1)[..., None]
+    a = a.copy()
+    a[..., :3] = np.clip(c * (1 - bare) + (dark * 1.35 + c * .1) * bare, 0, 255).astype(np.uint8)
+    return a
+
+
 def wet(image):
     """A puddle without the dry floor around it."""
     w, h, px, more = image
@@ -1840,6 +1918,70 @@ def wet(image):
             dark = np.mean([np.roll(dark, k, axis) for k in range(-6, 7)], 0)
     a[..., 3] = (a[..., 3] * np.clip(dark * 1.7 - .25, 0, 1)).astype(np.uint8)
     return w, h, a.tobytes(), more
+
+
+def shining(P, U, water, floors):
+    """A puddle one looks into: one picture of the dry floor and the water, see-through where it is wet. P: its triangles, U: their places on
+    the picture of the water; floors: triangles of the floor around with their tiles and the way from (x, z, 1) to a place on them; each spot
+    has the one it is nearest to. Gives the picture and the triangles' places on it."""
+    low, high = P[..., [0, 2]].min((0, 1)), P[..., [0, 2]].max((0, 1))
+    wide, deep = high - low
+    w, h = (512, max(64, int(512 * deep / wide / 32) * 32)) if wide >= deep else (max(64, int(512 * wide / deep / 32) * 32), 512)
+    z, x = np.mgrid[0:h, 0:w]
+    at = np.column_stack([low[0] + (x.ravel() + .5) / w * wide, low[1] + (z.ravel() + .5) / h * deep, np.ones(w * h)])
+    out = np.zeros((w * h, 4))
+
+    def look(picture, uv):
+        a = np.frombuffer(picture[2], np.uint8).reshape(picture[1], picture[0], 4).astype(float)
+        p = uv * [picture[0], picture[1]] - .5
+        i, s = np.floor(p).astype(int), (p - np.floor(p))
+        get = lambda dx, dy: a[(i[:, 1] + dy) % picture[1], (i[:, 0] + dx) % picture[0]]
+        return (get(0, 0) * (1 - s[:, :1]) + get(1, 0) * s[:, :1]) * (1 - s[:, 1:]) + (get(0, 1) * (1 - s[:, :1]) + get(1, 1) * s[:, :1]) * s[:, 1:]
+
+    def away(p):
+        """How far each spot is from this triangle."""
+        c, d = p[:, [0, 2]], np.roll(p[:, [0, 2]], -1, 0) - p[:, [0, 2]]
+        s = np.clip(np.einsum('nkj,kj->nk', at[:, None, :2] - c, d) / np.maximum((d * d).sum(1), 1e-9), 0, 1)
+        far = np.linalg.norm(at[:, None, :2] - c - s[..., None] * d, axis=2).min(1)
+        side = np.cross(d[None], at[:, None, :2] - c)
+        far[(side > 0).all(1) | (side < 0).all(1)] = 0
+        return far
+
+    nearest = np.argmin([away(p) for p, _, _ in floors], 0)
+    floor_ = np.zeros((w * h, 3))
+    for i, (_, tile, plane) in enumerate(floors):
+        if (nearest == i).any():
+            floor_[nearest == i] = look(tile, at[nearest == i] @ plane)[:, :3]
+    wet_ = np.zeros((w * h, 4))
+    for p, u in zip(P, U):
+        share = at @ np.linalg.inv(np.column_stack([p[:, [0, 2]], np.ones(3)]))
+        inside = (share > -1e-3).all(1)
+        wet_[inside] = look(water, np.clip(share[inside] @ u, .002, .998))
+    cover = wet_[:, 3:] / 255
+    out[:, :3] = floor_ * (1 - cover) + wet_[:, :3] * cover
+    # The picture is dark in the damp rim and bright in the water: what the rim goes round is the water.
+    rim = np.pad(cover.reshape(h, w) > .45, 1, constant_values=False)
+    out_there = np.zeros_like(rim)
+    out_there[[0, -1]] = out_there[:, [0, -1]] = True
+    while True:
+        more = out_there | np.roll(out_there, 1, 0) | np.roll(out_there, -1, 0) | np.roll(out_there, 1, 1) | np.roll(out_there, -1, 1)
+        more &= ~rim
+        if (more == out_there).all():
+            break
+        out_there = more
+    core = np.pad((~out_there)[1:-1, 1:-1].astype(float), 40, mode='edge')
+    for _ in range(3):  # softly from the rim inwards
+        for axis in (0, 1):
+            total = np.cumsum(np.concatenate([np.zeros_like(core.take([0], axis)), core], axis), axis)
+            size = core.shape[axis]
+            a_, b_ = np.clip(np.arange(size) - 9, 0, size), np.clip(np.arange(size) + 10, 0, size)
+            core = (total.take(b_, axis) - total.take(a_, axis)) / (b_ - a_).reshape((-1, 1) if axis == 0 else (1, -1))
+    core = np.clip((core[40:-40, 40:-40].ravel() - .62) / .36, 0, 1)
+    core = core * core * (3 - 2 * core)
+    out[:, :3] += (np.array([20, 24, 26]) - out[:, :3]) * .8 * core[:, None]
+    out[:, 3] = 255 - 148 * core  # never below 107: the floor counts as there
+    places_ = (P[..., [0, 2]] - low) / (high - low)
+    return (w, h, out.round().astype(np.uint8).tobytes(), 0), places_
 
 
 def cameras(stage):
@@ -1942,6 +2084,11 @@ def dress(stage, how, old, discs):
         V, UV, F, T, made = above(V, UV, F, T, how['dry'])
         before, of_the_room = [int(made[min(b, was)]) for b in before], int(made[min(of_the_room, was)])
         print(f'  {was} triangles, {len(F)} of them above the water', flush=True)
+    for low, high in how.get('opened', ()):
+        was = len(F)
+        V, UV, F, T, made, closed = with_gap(V, UV, F, T, np.array(low, float), np.array(high, float))
+        before, of_the_room = [int(made[min(b, was)]) for b in before], int(made[min(of_the_room, was)])
+        print(f'  a gap in a railing: {was} triangles, now {len(F)}, {closed} of them close its ends', flush=True)
     for low, high in how.get('beyond', ()):  # floors too, where the original has nothing at all
         off = ((V[F] > low) & (V[F] < high)).all((1, 2))
         k_, w_, _ = points(both(old.quads), 200.)
@@ -1994,6 +2141,8 @@ def dress(stage, how, old, discs):
         tops = tops_of_walls(t, n / np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None], both(old.quads), eyes) & ~extra
         print(f'  {tops.sum()} triangles are tops of walls which float before the room', flush=True)
         extra |= tops
+        for low, high in how.get('stands', ()):  # the original has it before the camera as well
+            extra &= ~((t > low) & (t < high)).all((1, 2))
         F, T, before = F[~extra], [t for t, e in zip(T, extra) if not e], [b - int(extra[:b].sum()) for b in before]
         print(f'  {extra.sum()} triangles stand before {len(eyes)} cameras of the films and the game', flush=True)
     puddle = [i for i, x in enumerate(T) if x[0] in PUDDLES]
@@ -2001,6 +2150,21 @@ def dress(stage, how, old, discs):
         t = V[F]
         n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
         ground = np.flatnonzero((n[:, 1] > 1e5) & (n[:, 1] > .95 * np.linalg.norm(n, axis=1)) & np.array([x[0] not in PUDDLES and not x[1] and not x[2] for x in T]))
+        glass = [[i for i in puddle if (t[i] > low).all() and (t[i] < high).all()] for low, high in how.get('shines', ())]
+        for n_, own in enumerate(glass):
+            if not own:
+                continue
+            level = ground[np.abs(t[ground][:, :, 1].mean(1) - t[own][:, :, 1].mean()) < 40]
+            by = [k for k in level if (t[k].max(0) > t[own].min((0, 1)) - 300)[[0, 2]].all() and (t[k].min(0) < t[own].max((0, 1)) + 300)[[0, 2]].all()]
+            floors = [(t[k], images[T[k][0]], np.linalg.solve(np.column_stack([t[k][:, [0, 2]], np.ones(3)]), UV[F[k]])) for k in by]
+            name = f'mirror {n_}'
+            images[name], places_ = shining(t[own], UV[F[own]], images[T[own[0]][0]], floors)
+            for i, p in zip(own, places_):
+                first = len(V)
+                V, UV = np.concatenate([V, t[i]]), np.concatenate([UV, p])
+                F[i], T[i] = [first, first + 1, first + 2], (name, True, True)
+            print(f'  a puddle one looks into: {len(own)} triangles, picture {images[name][:2]}', flush=True)
+        puddle = [i for i in puddle if not any(i in own for own in glass)]
         for i in puddle:
             level = ground[np.abs(t[ground][:, :, 1].mean(1) - t[i][:, 1].mean()) < 40]
             if not len(level):
@@ -2084,6 +2248,8 @@ def dress(stage, how, old, discs):
         a = np.frombuffer(px, np.uint8).reshape(h, w, 4).copy()
         if not alpha:
             a[..., 3] = 255
+        if ident in WORN:
+            a = less_worn(a)
         if 'calm' in how:  # dark metal with coloured noise and white frost, lit up to the original's blue floor: garish
             grey_ = a[..., :3].astype(float) @ [.3, .5, .2]
             a[..., :3] = np.clip(grey_[..., None] + (a[..., :3] - grey_[..., None]) * how['calm'], 0, 255).astype(np.uint8)
@@ -2204,7 +2370,8 @@ def dress(stage, how, old, discs):
     # a floor only where one would look into nothing
     down = np.flatnonzero(-facing(tri)[:len(q), 1] > .9)
     down = down[(share[down] + share[down + len(q)] > 1.1) & np.isin(old.owner[down], replaced)]
-    soft = np.array([lying or isinstance(a, hd_cast.Pane) for (_, _, lying), a in zip(kinds, pictures)])[which]  # a puddle, a shadow: no floor
+    soft = np.array([lying or isinstance(a, hd_cast.Pane) for (ident, _, lying), a in zip(kinds, pictures)])[which]  # a puddle, a shadow: no floor
+    soft &= ~np.array([str(ident).startswith('mirror ') for ident, _, _ in kinds])[which]  # but this one is the floor
     ground = V[F][(facing(V[F])[:, 1] > .5) & ~soft]
     _, deep = highest(q[down].mean(1) + [0, 60, 0], ground)
     wall[down[deep > 1500]] = True
@@ -2249,14 +2416,14 @@ def dress(stage, how, old, discs):
             stays.update(near)
             keep, more = keep + near, more + len(near)
         print(f'  {more} faces stay with the trunks they belong to', flush=True)
+    for low, high in how.get('own', ()):  # here the original's surfaces stay in any case
+        inside = ((q > low) & (q < high)).all((1, 2)) & (q[:, :, 1].max(1) > 30) & np.isin(old.owner, replaced)
+        keep += [i for i in np.flatnonzero(inside).tolist() if i not in set(keep) and old.tex.get(old.ids[i]) is not None]
     for low, high in how.get('fresh', ()):  # here nothing of the original's stays
         inside = ((q.mean(1) > low) & (q.mean(1) < high)).all(1)
         renewed |= set(np.flatnonzero(inside).tolist())
         print(f'  {len([i for i in keep if inside[i]])} faces of the original go for a thing which is all new', flush=True)
         keep = [i for i in keep if not inside[i]]
-    for low, high in how.get('own', ()):  # here the original's surfaces stay in any case
-        inside = ((q > low) & (q < high)).all((1, 2)) & (q[:, :, 1].max(1) > 30) & np.isin(old.owner, replaced)
-        keep += [i for i in np.flatnonzero(inside).tolist() if i not in set(keep) and old.tex.get(old.ids[i]) is not None]
     for low, high in how.get('fill', ()):  # and here too, floors included: Twin Snakes has a gap
         inside = ((q > low) & (q < high)).all((1, 2)) & np.isin(old.owner, replaced)
         more = [i for i in np.flatnonzero(inside).tolist() if i not in set(keep) and old.tex.get(old.ids[i]) is not None]
@@ -2277,6 +2444,10 @@ def dress(stage, how, old, discs):
                 more.append(int(i))
         keep += more
         print(f'  {len(more)} of {len(near)} faces of the original close the sides of a thing', flush=True)
+    for low, high, axis, to in how.get('shifted', ()):  # corners of the original's which lay in the same place as something new
+        here = ((q > low) & (q < high)).all(2)
+        q[here, axis] = to
+        print(f'  {here.any(1).sum()} faces of the original moved out of the way of something new', flush=True)
     for (low, high), place, part in how.get('panels', ()):
         here = np.flatnonzero(((q > low) & (q < high)).all((1, 2)) & np.isin(old.owner, replaced))
         ends = [(q[here][..., x].min(), q[here][..., x].max()) for x in range(3)]

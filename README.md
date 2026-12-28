@@ -38,7 +38,7 @@ builds/ patches/ backups/   (git-ignored)                  documentation/  the d
 `CHANGELOG.md`, `KNOWN_ISSUES.md`, `BUILD_INSTRUCTIONS.md`.
 
 ## Next steps
-1. Branch B: Windows candidate 29 and Steam Deck candidate 31 are built, with the rooms of The Twin Snakes, HD people who talk in the films, animals, machines, weapons and objects. Next: play-test (`documentation/PLAYING.md`).
+1. Branch B: Windows candidate 30 and Steam Deck candidate 32 are built, with the rooms of The Twin Snakes, HD people who talk in the films, animals, machines, weapons and objects. Next: play-test (`documentation/PLAYING.md`).
 2. After the play test: fix what it shows.
 3. All rooms of the game now have new ones; small parts are still the original's (list in `documentation/KNOWN_ISSUES.md`).
 

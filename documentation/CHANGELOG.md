@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 2026-12-28 - The dock: line, crane, floating box, puddles, forklift (Windows candidate 30, Steam Deck candidate 32; only `rooms.mgshd` is new)
+What the owner saw in the dock, and what was found beside it. Each was traced to the surfaces which cause it; how it was looked at again stands under tests.
+- **"Weird line at the center of the camera"**: in the shot in which a guard looks down the aisle to the lift. The camera glides along the railing round the pool, over a thick beam and into a gap which the original has in the middle. Twin Snakes' railing has no gap, and
+  our rule for what stands before a film's camera had taken its front away and left the thin upper face: a line across the whole picture. In the film's stage (`d00a`) the railing is whole again and has the original's gap, with closed ends.
+- **Grey panels in the crane's beam**: two cranes in one place. Twin Snakes' is a closed box beam; the original's lattice beam around it had been kept together with the stone vault. The lattice is gone in both stages. The beam is solid now, which the original's is not.
+- **"Floating box" by the lift**: the original has containers of 1750 there, Twin Snakes wooden crates of 1000. The old lid and the side at the aisle still hung above them. Gone in both stages.
+- **The opaque puddles**: the original's floor has holes there, and under it hang a mirrored lamp with its glow, walls and the front of the lift. Our floor went on below Twin Snakes' puddles and hid it. By the lift and by the forklift floor and water are one picture now, see-through
+  where it is wet. What is mirrored is the original's; Snake is not, as on the console. The third puddle, by the pool, has nothing below it in the original and stays as it was.
+- **Flicker**: a crate in the same shot, the wall beside the landing and a ledge under the vault lay 0 to 3 units from a new surface. They are moved apart. The crate was seen to flicker and is calm now; the other two were found by measuring.
+- **The forklift's frame**: the bare cream spots of its worn edges are toned down.
+- Tests: a real NEW GAME to the dock with the installed files (HD rooms entered: 2), the installed Windows version in a film and in play without errors. The film of the arrival and both puddles seen beside the console's pictures, the puddles from the game's own camera in play. The crates by the lift: in the game from above (the lid
+  is gone), from the angle of the owner's photo only in a drawing of the finished room. The forklift's calmer frame: in the game only from right before it, whole only in a drawing. The programs are those of candidates 28 and 30.
+- `rooms.mgshd`: 241,832,480 bytes, SHA-256 14c73cd9...; AppImage (2729bb76...) and `characters.mgshd` (bc6f22fc...) as before.
+
 ## 2026-12-28 - Correction: the walks round the dock of candidates 29 and 31 did not happen
 - The test walk looks up Snake's place in memory once, at its first stop. In these two runs that was during the Codec call, and he never left the landing: every picture shows the landing. So the dock of those two versions was seen in play only there;
   the rest of it in the films of the arrival and the lift. A walk begun after the call (`WAIT=4600`) moves him; done so far for the corner with the forklift and the lift door, where the room looked right.
