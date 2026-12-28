@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-27, late night - No half minute of standing still at the first start (Windows candidate 23, Steam Deck candidate 25, patch 0019; both model files stay)
+- **Cause, measured:** at its first picture the program lets the graphics driver compile 32 programs, one after the other, ten of them for 2.5 to 4 seconds each: 27.9 of the 28 seconds. The driver (NVIDIA on this PC) remembers them by the
+  name of the program file, so it hit the very first start, and changed graphics programs after an update.
+- **Now they are kept in a file of our own** (`graphics.cache`, 2 MB, beside the saves) which stays valid over updates: 0.2 seconds instead of 28. A file which is damaged or comes from another graphics card is left aside and written anew.
+- **And they are made side by side** on several cores: the very first start takes 9 to 12 seconds instead of 28 (measured while other work ran on the PC). The launcher says so before it. It comes again when the driver or the graphics
+  programs themselves change. They are large because they are built without optimisation on purpose (upstream: optimised ones draw some surfaces wrongly).
+- Same picture: where two runs were in step, old and new are identical to the pixel. Unit tests: 131 passed, 16 skipped (GPU); 35 of 35 for the sound; launcher tests pass. Tried through the launcher on Windows. Not tried on a real Deck, where the
+  driver keeps such data itself and no freeze was reported.
+- `mgs-runtime.exe`: SHA-256 f8240eb5...; AppImage: SHA-256 68da5bc6...
+
 ## 2026-12-27, night - Sound on its way to the sound card (Windows candidate 22, Steam Deck candidate 24, patch 0018; both model files stay)
 - **All films at normal speed, sound compared with the disc's own stream** (released files of candidates 21 and 23, 96 runs of 17 to 60 seconds and five more, 118 of 119 films; of long films the first 35 seconds or so).
   In every film the sound the game makes has exactly the disc's speed and pitch (1.0000, no drift), begins within 0.2 seconds of the picture, has no holes and is never overdriven. The game ran at 99 to 100% of full speed.

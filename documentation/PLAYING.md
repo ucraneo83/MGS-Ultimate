@@ -52,6 +52,7 @@ Walls to bump into, guards and cameras are the original's, so here and there a c
 If the AppImage does not start, the Windows ZIP can be tried through Proton in the same way.
 
 ### Deck checklist
+- [ ] New on 2026-12-27, late night (candidate 25, **only the AppImage is new**; allow running as a program again): the same as candidate 24 with a quicker first start. Does the first picture come quickly?
 - [ ] New on 2026-12-27, night (candidate 24, **only the AppImage is new** if you already have candidate 23's `characters.mgshd` and `rooms.mgshd`; allow running as a program again): is the sound free of small ticks and crackles, and do voices
   fit the lips, also after a loading pause?
 - [ ] New on 2026-12-27, evening (candidate 23, **replace all three files together**: AppImage, `characters.mgshd`, `rooms.mgshd`; an older AppImage refuses the new characters; allow running as a program again): do films still flash?

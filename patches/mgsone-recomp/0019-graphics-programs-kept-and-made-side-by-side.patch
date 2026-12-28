@@ -1,0 +1,306 @@
+--- /dev/null a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
++++ b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+@@ -42,6 +42,7 @@
+ #include <algorithm>
+ #include <exception>
+ #include <array>
++#include <atomic>
+ #include <bit>
+ #include <charconv>
+ #include <chrono>
+@@ -53,6 +54,7 @@
+ #include <cstring>
+ #include <filesystem>
+ #include <fstream>
++#include <functional>
+ #include <limits>
+ #include <mutex>
+ #include <numeric>
+@@ -2214,6 +2216,11 @@
+   VkSurfaceKHR surface = VK_NULL_HANDLE;
+   VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+   VkDevice device = VK_NULL_HANDLE;
++  // What the driver compiled, kept from start to start. Drivers which keep it
++  // themselves go by the program file: after an update they began anew.
++  VkPipelineCache pipelineCache = VK_NULL_HANDLE;
++  std::filesystem::path pipelineCacheFile;
++  uint64_t pipelineCacheSaved = 0;
+   VkQueue graphicsQueue = VK_NULL_HANDLE;
+   std::function<void()> hostOverlay;
+   bool hostUiInitialized = false;
+@@ -2893,6 +2900,7 @@
+                      : "shaderInt64/shaderFloat64/clip-distance unavailable; "
+                        "exact CPU fallback");
+     }
++    openPipelineCache();
+     vkGetDeviceQueue(device, graphicsFamily, 0, &graphicsQueue);
+     vkGetDeviceQueue(device, presentFamily, 0, &presentQueue);
+   }
+@@ -6425,9 +6433,7 @@
+       pipelineInfo.layout = resources.seedPipelineLayout;
+       pipelineInfo.renderPass = resources.seedRenderPass;
+       pipelineInfo.subpass = 0;
+-      requireVulkan(vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1,
+-                                              &pipelineInfo, nullptr,
+-                                              &resources.seedPipeline),
++      requireVulkan(createPipeline(pipelineInfo, &resources.seedPipeline, "replay seed"),
+                     "vkCreateGraphicsPipelines(replay seed)");
+     } catch (...) {
+       if (fragment != VK_NULL_HANDLE)
+@@ -7136,9 +7142,7 @@
+                                     ? resources.crash3SemiInterlockRenderPass
+                                     : resources.renderPass;
+       pipelineInfo.subpass = 0;
+-      requireVulkan(vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1,
+-                                              &pipelineInfo, nullptr,
+-                                              &pipeline),
++      requireVulkan(createPipeline(pipelineInfo, &pipeline, operation),
+                     operation);
+     } catch (...) {
+       if (fragment != VK_NULL_HANDLE)
+@@ -7173,9 +7177,7 @@
+           VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+       info.stage = stage;
+       info.layout = resources.pipelineLayout;
+-      requireVulkan(vkCreateComputePipelines(
+-                        device, VK_NULL_HANDLE, 1u, &info, nullptr,
+-                        &resources.crash3SidecarMidpointComputePipeline),
++      requireVulkan(createPipeline(info, &resources.crash3SidecarMidpointComputePipeline, "midpoint"),
+                     "vkCreateComputePipelines(Crash 3 Vulkan midpoint)");
+     } catch (...) {
+       if (shader != VK_NULL_HANDLE)
+@@ -7216,6 +7218,15 @@
+       createCrash3MidpointComputePipeline(candidate);
+       createReplayGeometryRenderPass(candidate);
+       createCrash3SemiInterlockRenderPass(candidate);
++      // Some of these take a driver seconds each when it has not seen them
++      // before; one after the other the first start stood still for half a
++      // minute. Note them down here and make them side by side below.
++      PipelineJobs jobs;
++      const auto createReplayGeometryPipeline = [&]<typename... Args>(Args &&...args) {
++        jobs.add([this, kept = std::tuple<KeptArgument<Args>...>(std::forward<Args>(args)...)]() mutable {
++          std::apply([this](auto &...a) { this->createReplayGeometryPipeline(a...); }, kept);
++        });
++      };
+       createReplayGeometryPipeline(
+           candidate, "replay_precise.vert.spv",
+           "replay_opaque_untextured.frag.spv", true, VK_TRUE, VK_TRUE,
+@@ -7468,6 +7479,8 @@
+           "replay_copy_scratch.frag.spv", false, VK_TRUE, VK_TRUE,
+           VK_COMPARE_OP_ALWAYS, candidate.scratchCopyPipeline,
+           "vkCreateGraphicsPipelines(replay scratch copy)");
++      jobs.run();
++      savePipelineCache();
+       if (!replayGeometryResources.empty()) {
+         requireVulkan(vkDeviceWaitIdle(device),
+                       "vkDeviceWaitIdle(replay geometry resources)");
+@@ -7779,8 +7792,7 @@
+       info.layout = pipelineLayout;
+       info.renderPass = resources.renderPass;
+       info.subpass = 0;
+-      requireVulkan(vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &info,
+-                                              nullptr, &pipeline),
++      requireVulkan(createPipeline(info, &pipeline, operation),
+                     operation);
+     } catch (...) {
+       if (fragment != VK_NULL_HANDLE)
+@@ -21519,6 +21531,146 @@
+         "vkCreateRenderPass(scanout)");
+   }
+ 
++  // Only what is written to and what is made stay references: a name or a
++  // number may be a loop's own and gone when the work is done.
++  template <typename T>
++  using KeptArgument =
++      std::conditional_t<std::is_same_v<T, ReplayGeometryResources &> || std::is_same_v<T, VkPipeline &>,
++                         T, std::decay_t<T>>;
++
++  class PipelineJobs {
++  public:
++    void add(std::function<void()> job) { jobs_.push_back(std::move(job)); }
++    void run() {
++      const auto begin = std::chrono::steady_clock::now();
++      std::atomic<size_t> next{0};
++      std::exception_ptr failure;
++      std::mutex failureMutex;
++      const auto work = [&] {
++        for (size_t i; (i = next.fetch_add(1)) < jobs_.size();) {
++          try {
++            jobs_[i]();
++          } catch (...) {
++            const std::lock_guard lock(failureMutex);
++            if (!failure) failure = std::current_exception();
++          }
++        }
++      };
++      {
++        // One core stays free for the sound and the rest of the machine.
++        const size_t cores = std::max(2u, std::thread::hardware_concurrency());
++        std::vector<std::jthread> helpers;
++        for (size_t i = 1; i < std::min<size_t>({cores - 1, jobs_.size(), 8}); ++i) {
++          try {
++            helpers.emplace_back(work);
++          } catch (const std::system_error &) {
++            break; // fewer helpers, the work is done all the same
++          }
++        }
++        work();
++      }
++      fmt::print("[RendererVK] {} graphics programs ready in {:.1f} s\n", jobs_.size(),
++                 std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count());
++      if (failure) std::rethrow_exception(failure);
++    }
++
++  private:
++    std::vector<std::function<void()>> jobs_;
++  };
++
++  static uint64_t cacheSum(const char *data, size_t size) {
++    uint64_t sum = 0xcbf29ce484222325ull;
++    for (size_t i = 0; i < size; ++i)
++      sum = (sum ^ static_cast<uint8_t>(data[i])) * 0x100000001b3ull;
++    return sum;
++  }
++
++  // The file: the driver's data, then a sum over it. Drivers trust their data,
++  // so nothing which was cut short or belongs to another card may reach them.
++  void openPipelineCache() {
++    std::vector<char> data;
++    if (const char *path = std::getenv("PS1_VULKAN_PIPELINE_CACHE"); path && *path) {
++      pipelineCacheFile = path;
++      std::ifstream in(pipelineCacheFile, std::ios::binary);
++      if (in) data.assign(std::istreambuf_iterator<char>(in), {});
++    }
++    if (!data.empty()) {
++      VkPhysicalDeviceProperties card{};
++      vkGetPhysicalDeviceProperties(physicalDevice, &card);
++      VkPipelineCacheHeaderVersionOne head{};
++      uint64_t sum = 0;
++      bool good = data.size() > sizeof(head) + sizeof(sum);
++      if (good) {
++        std::memcpy(&head, data.data(), sizeof(head));
++        std::memcpy(&sum, data.data() + data.size() - sizeof(sum), sizeof(sum));
++        data.resize(data.size() - sizeof(sum));
++        good = sum == cacheSum(data.data(), data.size()) &&
++               head.headerVersion == VK_PIPELINE_CACHE_HEADER_VERSION_ONE &&
++               head.vendorID == card.vendorID && head.deviceID == card.deviceID &&
++               std::memcmp(head.pipelineCacheUUID, card.pipelineCacheUUID, VK_UUID_SIZE) == 0;
++      }
++      if (good) pipelineCacheSaved = sum;
++      else data.clear();
++    }
++    VkPipelineCacheCreateInfo info{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
++    info.initialDataSize = data.size();
++    info.pInitialData = data.empty() ? nullptr : data.data();
++    VkResult result = vkCreatePipelineCache(device, &info, nullptr, &pipelineCache);
++    if (result != VK_SUCCESS && !data.empty()) {
++      info.initialDataSize = 0;
++      info.pInitialData = nullptr;
++      result = vkCreatePipelineCache(device, &info, nullptr, &pipelineCache);
++    }
++    if (result != VK_SUCCESS) pipelineCache = VK_NULL_HANDLE; // it works without
++    fmt::print("[RendererVK] graphics cache: {}\n",
++               info.initialDataSize ? fmt::format("{:.1f} MB read", double(data.size()) / 1048576.0)
++                                    : std::string("begins empty"));
++  }
++
++  void savePipelineCache() {
++    if (pipelineCache == VK_NULL_HANDLE || pipelineCacheFile.empty()) return;
++    size_t size = 0;
++    if (vkGetPipelineCacheData(device, pipelineCache, &size, nullptr) != VK_SUCCESS || size == 0) return;
++    std::vector<char> data(size);
++    if (vkGetPipelineCacheData(device, pipelineCache, &size, data.data()) != VK_SUCCESS) return;
++    data.resize(size);
++    const uint64_t sum = cacheSum(data.data(), size);
++    if (sum == pipelineCacheSaved) return;
++    std::error_code error;
++    std::filesystem::create_directories(pipelineCacheFile.parent_path(), error);
++    std::filesystem::path fresh = pipelineCacheFile;
++    fresh += ".new";
++    {
++      std::ofstream out(fresh, std::ios::binary | std::ios::trunc);
++      out.write(data.data(), static_cast<std::streamsize>(size));
++      out.write(reinterpret_cast<const char *>(&sum), sizeof(sum));
++      if (!out) return;
++    }
++    std::filesystem::rename(fresh, pipelineCacheFile, error);
++    if (!error) pipelineCacheSaved = sum;
++  }
++
++  VkResult createPipeline(const VkGraphicsPipelineCreateInfo &info, VkPipeline *pipeline,
++                          const char *what) const {
++    const auto begin = std::chrono::steady_clock::now();
++    const VkResult result = vkCreateGraphicsPipelines(device, pipelineCache, 1, &info, nullptr, pipeline);
++    pipelineTime(begin, what);
++    return result;
++  }
++  VkResult createPipeline(const VkComputePipelineCreateInfo &info, VkPipeline *pipeline,
++                          const char *what) const {
++    const auto begin = std::chrono::steady_clock::now();
++    const VkResult result = vkCreateComputePipelines(device, pipelineCache, 1, &info, nullptr, pipeline);
++    pipelineTime(begin, what);
++    return result;
++  }
++  static void pipelineTime(std::chrono::steady_clock::time_point begin, const char *what) {
++    static const bool wanted = std::getenv("PS1_VULKAN_PIPELINE_TIMES") != nullptr;
++    if (wanted)
++      fmt::print("[RendererVK] pipeline {:.1f} ms {}\n",
++                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count(), what);
++  }
++
+   VkShaderModule createShaderModule(const char *name) const {
+     const std::vector<uint32_t> code = readSpirv(name);
+     VkShaderModuleCreateInfo createInfo{
+@@ -21606,8 +21758,7 @@
+     pipelineInfo.renderPass = renderPass;
+     pipelineInfo.subpass = 0;
+     VkPipeline pipeline = VK_NULL_HANDLE;
+-    const VkResult result = vkCreateGraphicsPipelines(
+-        device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline);
++    const VkResult result = createPipeline(pipelineInfo, &pipeline, fragmentShader);
+     vkDestroyShaderModule(device, fragment, nullptr);
+     vkDestroyShaderModule(device, vertex, nullptr);
+     requireVulkan(result, "vkCreateGraphicsPipelines");
+@@ -27105,9 +27256,7 @@
+         pipeline.stage.module = shader;
+         pipeline.stage.pName = "main";
+         pipeline.layout = mgsSsao.computeLayout;
+-        const VkResult result = vkCreateComputePipelines(
+-            device, VK_NULL_HANDLE, 1, &pipeline, nullptr,
+-            pass == 0 ? &mgsSsao.generate : &mgsSsao.blur);
++        const VkResult result = createPipeline(pipeline, pass == 0 ? &mgsSsao.generate : &mgsSsao.blur, "SSAO");
+         vkDestroyShaderModule(device, shader, nullptr);
+         requireVulkan(result, "vkCreateComputePipelines(SSAO)");
+       }
+@@ -29278,6 +29427,10 @@
+       }
+       if (commandPool != VK_NULL_HANDLE)
+         vkDestroyCommandPool(device, commandPool, nullptr);
++      savePipelineCache();
++      if (pipelineCache != VK_NULL_HANDLE)
++        vkDestroyPipelineCache(device, pipelineCache, nullptr);
++      pipelineCache = VK_NULL_HANDLE;
+       vkDestroyDevice(device, nullptr);
+     }
+     device = VK_NULL_HANDLE;
+--- /dev/null a/scripts/mgs_alpha.py
++++ b/scripts/mgs_alpha.py
+@@ -446,6 +446,9 @@
+           PS1_MGS_ASSET_CACHE=str(media/'assets.mgsc'),
+           PS1_PRESENT_WINDOWED='0' if options['fullscreen'] else '1',
+           PS1_WINDOW_TITLE='MGS Recomp — '+metadata(root)['version'])
++        # What the graphics driver compiled, kept over updates of the program.
++        graphics_cache=paths.data/'graphics.cache'
++        env['PS1_VULKAN_PIPELINE_CACHE']=str(graphics_cache)
+         hd_model=hd_snake_file(paths)
+         if options['hd_snake'] and not reference and hd_model:
+             env['PS1_MGS_HD_SNAKE']=str(hd_model)
+@@ -458,6 +461,8 @@
+               PS1_VBLANK_PERIOD_US='1000',SDL_AUDIODRIVER='dummy',SDL_VIDEODRIVER='dummy')
+         logs=paths.data/'logs';logs.mkdir(exist_ok=True)
+         fd,logpath=tempfile.mkstemp(prefix=time.strftime('session-%Y%m%d-%H%M%S-'),suffix='.log',dir=logs)
++        if not graphics_cache.is_file() and not headless_frames:
++            progress('First start: the graphics are prepared once, the picture can stand still for some seconds.')
+         progress('Game started. R3 / Esc pause menu · F5 save · F9 load · F11 fullscreen')
+         start=time.monotonic()
+         with os.fdopen(fd,'wb') as out:
