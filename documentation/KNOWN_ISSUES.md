@@ -5,7 +5,8 @@
 - **Fixed by us (patch 0020): a film's sound could stop for seconds** after the machine had held the game up. What remains: while something else blocks the disk or all cores, the film itself waits for that time.
 - **Open after the owner's play of candidate 28 (2026-12-28):** a line in the middle of the picture during the pan over the dock was reported and not found by us. Below the quay the dock is the original's (pool, lamps, water) since candidate 31: Twin Snakes has only painted
   mirror images there. At the heliport the walkway has Twin Snakes' open railing where the original has a solid wall, so the film from there shows the helicopter's lit underside, which the original hides. Fine slats and gratings of the new rooms
-  shimmer while a film's camera moves (lift shaft, dock). The correction of the edges of the original's enlarged pictures (patch 0025) was not seen on the forklift itself.
+  shimmer while a film's camera moves (lift shaft, dock). The torn-looking edges of the forklift's
+  frame are Twin Snakes' painted wear on a very small picture (32 dots wide), not a fault of the enlarging.
 - **Changed against the original on purpose (patch 0026):** the rotor's wind at the heliport is hidden by what stands well before it; on the console it lies over the helicopter. Smoke of other kinds was tested against what is before it already; three
   effects that lie on the ground (footprints, shadows, rings on water) still are not.
 - **Checked on 2026-12-28 and the original's own, not faults:** the red light at the dock's lift pulses about twice a second; white flashes in the Ninja's fight; Snake's head is

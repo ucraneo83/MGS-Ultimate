@@ -1,11 +1,15 @@
 # CHANGELOG
 
+## 2026-12-28 - Correction: the walks round the dock of candidates 29 and 31 did not happen
+- The test walk looks up Snake's place in memory once, at its first stop. In these two runs that was during the Codec call, and he never left the landing: every picture shows the landing. So the dock of those two versions was seen in play only there;
+  the rest of it in the films of the arrival and the lift. A walk begun after the call (`WAIT=4600`) moves him; done so far for the corner with the forklift and the lift door, where the room looked right.
+
 ## 2026-12-28 - The lamps of the dock's pool shine under water (Windows candidate 29, Steam Deck candidate 31; only `rooms.mgshd` is new)
 - **"The dim lamps under water"** (owner). They were not lamps. Between the quay and the water line Twin Snakes has no walls at all, only painted mirror images of the dock, its way of showing reflections on its own water. Seen from below in the
   film of the arrival they stood where the original has a tall wall with bright lamps, and the lamps painted on them are dark.
 - Below the quay both stages of the dock are the original's now (`dry=-30` in `d00a` and `s00a`): the pool which the game waves, with its lamps, under the original's water. Seen beside the console's pictures: under water the lit wall is
   there; from above, in the film and in play, the lamps glow under the surface as on the console. The new pool of candidate 28, which waved itself, is gone with this; so are Twin Snakes' reflections of the dock in the water.
-- Tests: a real NEW GAME to the dock with the installed files (rooms entered: 2), the installed Windows version in a film and in play without errors, a walk round the dock in play. The programs are those of candidate 28 and 30.
+- Tests: a real NEW GAME to the dock with the installed files (rooms entered: 2), the installed Windows version in a film and in play without errors, the landing and the water beside it in play. The programs are those of candidate 28 and 30.
 - `rooms.mgshd`: 240,529,628 bytes, SHA-256 0c24578f...; AppImage (2729bb76...) and `characters.mgshd` (bc6f22fc...) as before.
 
 ## 2026-12-28 - The rotor's wind no longer lies across the helicopter (Windows candidate 28, Steam Deck candidate 30, patch 0026; only the AppImage is new for the Deck)
@@ -28,8 +32,9 @@ The owner played candidate 28 on the Deck and sent faults with photos. Each was 
 - **The camera on the pod was askew after moving.** It went with the original's camera part, which swings up to 60 units before Twin Snakes' rounder nose and turns 29 degrees further than its place on the rail. It goes with the first of the
   original's three arms now, which turns about the rail's middle. Seen in the film: it stays on the rim and square to it.
 - **The gear Snake leaves at the lift could hardly be seen.** Twin Snakes' fins, vest and goggles are nearly black and the new floor there is a dark grating; the original's lie on a light floor. Their pictures are 1.7 times brighter. Seen in the film.
-- **Specks along the edges of the forklift's frame** (patch 0025). The smooth enlarging of candidate 28 mixed every texel with its neighbours, and one of the original's pictures holds several pieces side by side: half a texel of the neighbour
-  showed along each edge. Neighbours now come from the face's own piece. **Not seen on the forklift itself**: the test walk did not get close to it; elsewhere the picture is unchanged.
+- **Specks along the edges of the forklift's frame: not repaired by this** (corrected on the same day after a look close up). The forklift of the HD dock is Twin Snakes' own. Its frame is painted black with the paint worn down to cream along both
+  edges, on a picture 32 dots wide; close up that looks torn. Patch 0025 does not touch it, and the frame looks the same with the old and the new enlarging. What patch 0025 does concerns pictures of the original only: the smooth enlarging of candidate 28 mixed every texel with its neighbours, and one of the original's pictures holds several pieces side by side: half a texel of the neighbour
+  can show along an edge. Neighbours now come from the face's own piece. No place was found where this was seen as a fault.
 - **Looked at and the original's own, no change:** the mist under the helicopter lies over its hull on the console too (changed after all in the entry above); the red light at the lift pulses about twice a second; white flashes in the Ninja's fight; Snake's head thrown about in the pod; the snow of the heliport lies where the original has it.
 - **All films picture by picture again**, with the rooms, which the last full check did not have: 29 of 126 runs done when this was written, with the old files up to run 24. No flash of single pictures found that the console does not have too.
   `flick4.py` (new) looks for small places that jump only in ours.

@@ -41,5 +41,7 @@ Added 2026-12-28, for faults the owner saw which the flash list missed:
 `flick4.py <run> <sheet>` finds small places that jump back and forth in our pictures while the console's stay calm there (two surfaces fighting, a part switching on and off); it needs a run with full pictures and the console's
 (`--capture-every 2`, `PS1_NATIVE_DISPLAY_DUMP_STEP=2`, at half speed `PS1_VBLANK_PERIOD_US=33333`, or the runner's time limit cuts it off). `side.py <sheet> <ticks> <run>...` puts runs and the console side by side at chosen ticks,
 `seq.py` every picture of a stretch, `contact.py` an overview, `tint.py` how red each picture is (the siren at the dock's lift pulses in the original too). `scan2.py` now shows the console's picture beside every flash.
+The tour of the dock (`rs_s00a`) must begin after the Codec call: `WAIT=4600`, or it finds Snake's place too early and he stays on the landing; look at the sheet whether he moves.
+Pictures at 1440 lines fill the disk within minutes (3 GB a run): 720 lines, few pictures, and delete them after reading.
 Run one game window at a time when Windows has less than 1 GB free: two waiting runs can start in the same second.
 
