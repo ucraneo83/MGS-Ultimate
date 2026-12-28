@@ -70,6 +70,7 @@ BALCONY = [((-7560, -5, 4450), (2160, 1060, 4640)), ((-9100, -5, 4450), (-7400, 
 # The tank hangar: the top of the wall between walkway and office, and a beam over the office, reach up to the game's camera; the original has
 # nothing there. And a camera stands below the corner of the walkway.
 EDGE = [((12400, 6880, -5600), (13650, 7750, 700)), ((12400, 6880, -4850), (21100, 7750, -3350))]
+LEDGE = [((-14300, -1300, 12990), (14300, 700, 32500)), ((-14300, -700, 400), (-13500, 700, 23000)), ((13500, -700, 400), (14300, 700, 23000))]  # round the hangar outside, a lit band in the dark
 CORNER = [((7400, 2500, 1600), (10600, 3900, 6300))]
 GRATING = [((9900, 7480, 8720), (10640, 7530, 9500))]
 # The tower wall Snake climbs down: Twin Snakes has frames with struts and hoses standing out of it, he would pass through them. The original's wall is bare.
@@ -102,7 +103,8 @@ REX_GUN = ((-7240, 3096, 3604),)
 # The one which stays is two bare rails: its sides were the other's. The original's sides close it: a place on its line, the way along it, how
 # far around, from where to where.
 REX_RAILS = ((-5772, 1981, 2916), (.311, .761, -.569), 1500, -2600, 9500)
-LANDING = [((-5800, -5, -1080), (-3500, 1060, -960))]  # the railing right before the camera when the game begins; the original has none
+LANDING = [((-5800, -5, -1080), (-3500, 1060, -960)),  # the railing right before the camera when the game begins; the original has none
+           ((-3560, -1010, -1100), (-3490, -150, -40))]  # and one with a pane at the edge of the landing where Snake takes off his fins
 PUDDLES = {0x169D84}  # their pictures hold concrete of their own around the water, another grey than the floor's, and there is no floor below: a square lay there
 POOL = 374  # walls and floor under the water: the game waves its corners, and it went up and down through the new pool, which stood still
 # The furnace: Twin Snakes has a wall across the way beside the melt. In the original one walks there, and its camera stood behind the wall.
@@ -121,11 +123,11 @@ LAB = [(0, 5240, 5660, 2, 5850, 6850, 9150)]
 STAGES = {
     's00a': dict(of=[('area01a', (0, 0, 0))], zones=(POOL,), state='dock', deep=(-1550, .45), away=LANDING, own=VAULT),
     's01a': dict(of=[('area02a', (0, 0, 0))], reach=5000),
-    's02a': dict(of=[('area04a', (0, 0, 0))], away=EDGE, through=CORNER),
-    's02b': dict(of=[('area04a', (0, 0, 0))], away=GRATING + EDGE, own=GRATING, through=CORNER),
-    's02c': dict(of=[('area07a', (0, 0, 0))], away=EDGE, through=CORNER),
-    's02d': dict(of=[('area07a', (0, 0, 0))], away=EDGE, through=CORNER),
-    's02e': dict(of=[('area07a', (0, 0, 0))], away=EDGE, through=CORNER),
+    's02a': dict(of=[('area04a', (0, 0, 0))], away=EDGE, through=CORNER, beyond=LEDGE),
+    's02b': dict(of=[('area04a', (0, 0, 0))], away=GRATING + EDGE, own=GRATING, through=CORNER, beyond=LEDGE),
+    's02c': dict(of=[('area07a', (0, 0, 0))], away=EDGE, through=CORNER, beyond=LEDGE),
+    's02d': dict(of=[('area07a', (0, 0, 0))], away=EDGE, through=CORNER, beyond=LEDGE),
+    's02e': dict(of=[('area07a', (0, 0, 0))], away=EDGE, through=CORNER, beyond=LEDGE),
     's03a': dict(of=[('area05a', (0, 0, 0))], **CELLS),
     's03b': dict(of=[('area16a', (6550, 0, 0))]),
     's03c': dict(of=[('area16a', (6550, 0, 0))], dead=CHIEF),
@@ -1231,6 +1233,22 @@ def not_into_walls(V, F, out):
     return out
 
 
+def backs_go_back(V, F, out, backs):
+    """How far the backs which we add go back in the order of depth: a little further than the fronts around them do."""
+    front = np.setdiff1d(np.unique(F[np.setdiff1d(np.arange(len(F)), backs)]), np.flatnonzero((out & 31) == 0))
+    at, far = V[front], (out[front] & 31).astype(int)
+    t = V[F[backs]]
+    n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])  # wound the other way: this looks at whoever sees them
+    n /= np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None]
+    byte = np.zeros(len(backs), np.uint8)
+    for i in np.flatnonzero(np.abs(n[:, 1]) < .5):
+        near = ((at > t[i].min(0) - 700) & (at < t[i].max(0) + 700)).all(1)
+        if near.any():
+            byte[i] = int(round(np.arctan2(n[i, 2], n[i, 0]) / (np.pi / 4))) % 8 << 5 | min(far[near].max() + 6, 31)
+    print(f'  {(byte > 0).sum()} of {len(backs)} backs go back with the fronts near them', flush=True)
+    return np.repeat(byte, 3)
+
+
 def out_of_reach(V, F, old, out, hanging=()):
     """Triangles so high above the original's floor that nobody leans on them, over a door for one: their corners stay in their place.
     One corner moved alone let the black behind a door's head come through. Not where a lamp, a siren or a camera hangs: the new wall would hide it."""
@@ -1339,7 +1357,12 @@ def never_seen(new, full, tri, dim):
     ground = tri[(m[:, 1] > .7) & ~dim]
     low, high = new.min(1), new.max(1)
     # recesses
-    _, deep = highest(new.mean(1), ground)
+    # the original's own lamps under the ceiling face up as well, and are no ground: small, alone, and high above it
+    size = np.linalg.norm(np.cross(ground[:, 1] - ground[:, 0], ground[:, 2] - ground[:, 0]), axis=1) / 2
+    _, one = np.unique(together(ground), return_inverse=True)
+    _, below = highest(ground.mean(1) - [0, 20, 0], ground)
+    lamp_ = (np.bincount(one, size)[one] < 2.5e6) & (below > 2000) & (below < 20000)
+    _, deep = highest(new.mean(1), ground[~lamp_])
     strip = np.flatnonzero((np.abs(n[:, 1]) < .3) & (high[:, 1] - low[:, 1] < 300) & (deep > 2200) & full)
     top = np.flatnonzero(n[:, 1] > .5)
     covered = lambda i: (((low[top][:, [0, 2]] < high[i][[0, 2]] + 60) & (high[top][:, [0, 2]] > low[i][[0, 2]] - 60)).all(1) & (low[top][:, 1] < high[i, 1] + 60) & (high[top][:, 1] > high[i, 1] - 40)).any()
@@ -1507,6 +1530,78 @@ def before_cameras(new, n, clear, tri, eyes, strict=False):
             out[own] = done = True
         if not done:
             break
+    return out
+
+
+def tops_of_walls(new, n, tri, eyes):
+    """The upper edge of a wall, as high as the ceiling, floats before the room as a bar when the camera stands outside: walls and ceiling are
+    not drawn from there. Where the original has none and it covers something of the original."""
+    out = np.zeros(len(new), bool)
+    if not DOWN or not len(eyes):
+        return out
+    m = -np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    m /= np.maximum(np.linalg.norm(m, axis=1), 1e-9)[:, None]
+    ground = tri[m[:, 1] > .7]
+    flat = np.flatnonzero(n[:, 1] > .9)
+    edge = np.linalg.norm(new[flat] - np.roll(new[flat], 1, 1), axis=2).max(1)
+    area = np.linalg.norm(np.cross(new[flat][:, 1] - new[flat][:, 0], new[flat][:, 2] - new[flat][:, 0]), axis=1)
+    p = new[flat].mean(1)
+    _, deep = highest(p + [0, 400, 0], ground)  # the original's nearest surface there
+    own = flat[(area / np.maximum(edge, 1) < 800) & (deep > 3200)]
+    k, w, _ = points(ground, 200.)
+    there = np.einsum('ij,ijk->ik', w, ground[k])
+    low, high = new.min(1), new.max(1)
+    own = np.array([i for i in own if not ((there > low[i] - 300) & (there < high[i] + 300)).all(1).any()], int)
+    if not len(own):
+        return out
+    x, y = (a.reshape(-1, 1) for a in np.meshgrid(np.linspace(-.48, .48, 9), np.linspace(-.27, .27, 41)))
+    right = np.cross([0, 1., 0], eyes[:, 3:])
+    right /= np.maximum(np.linalg.norm(right, axis=1), 1e-6)[:, None]
+    way = (eyes[:, None, 3:] + x * right[:, None] + y * np.cross(eyes[:, 3:], right)[:, None]).reshape(-1, 3)
+    way = np.ascontiguousarray(way / np.linalg.norm(way, axis=1)[:, None])
+    start = np.ascontiguousarray(np.repeat(eyes[:, :3], len(x), 0))
+    def look(faces):
+        faces, far, which = np.ascontiguousarray(faces, float), np.zeros(len(way)), np.full(len(way), -1, np.int64)
+        DOWN.look(len(way), start.ctypes.data, way.ctypes.data, len(faces), faces.ctypes.data, far.ctypes.data, which.ctypes.data)
+        return far, which
+    far, which = look(new[own])
+    old, on = look(tri[:, [0, 2, 1]])
+    bad = (which >= 0) & (on >= 0) & (old < 25000) & (far < old * .85 - 200)
+    group = together(new[own])
+    hit, rays = np.unique(group[which[bad]], return_counts=True)
+    out[own[np.isin(group, hit[rays >= 3])]] = True
+    return out
+
+
+def close_to_cameras(new, n, tri, eyes, reach=2000):
+    """Backs which we would add right before a camera of a film, however thin: a window sill lay across Otacon as a brown bar. Not where the
+    original has something about as near."""
+    out = np.zeros(len(new), bool)
+    if not DOWN or not len(eyes) or not len(new):
+        return out
+    w = np.array([[1, 1, 1], [.8, .1, .1], [.1, .8, .1], [.1, .1, .8], [.45, .45, .1], [.1, .45, .45], [.45, .1, .45]])
+    w /= w.sum(1, keepdims=True)
+    p = np.einsum('ij,njk->nik', w, new)
+    old = np.ascontiguousarray(tri[:, [0, 2, 1]], float)
+    for e in eyes:
+        own = np.flatnonzero((~out) & (((new.mean(1) - e[:3]) ** 2).sum(1) < (reach + 1500) ** 2) & (((e[:3] - new[:, 0]) * n).sum(1) > 0))
+        if not len(own):
+            continue
+        way = e[3:] / np.linalg.norm(e[3:])
+        right = np.cross([0, 1., 0], way)
+        right /= max(np.linalg.norm(right), 1e-6)
+        d = p[own].reshape(-1, 3) - e[:3]
+        ahead = d @ way
+        far = np.linalg.norm(d, axis=1)
+        seen_ = (ahead > 20) & (np.abs(d @ right) < .55 * ahead) & (np.abs(d @ np.cross(way, right)) < .32 * ahead) & (far < reach)
+        k = np.flatnonzero(seen_)
+        if not len(k):
+            continue
+        start, dirs = np.ascontiguousarray(np.repeat(e[None, :3], len(k), 0)), np.ascontiguousarray(d[k] / far[k][:, None])
+        there, which = np.zeros(len(k)), np.full(len(k), -1, np.int64)
+        DOWN.look(len(k), start.ctypes.data, dirs.ctypes.data, len(old), old.ctypes.data, there.ctypes.data, which.ctypes.data)
+        there[which < 0] = 1e9
+        out[own[np.unique(k[there > far[k] * 1.25 + 120] // len(w))]] = True
     return out
 
 
@@ -1759,6 +1854,17 @@ def dress(stage, how, old, discs):
         off = ((V[F] > low) & (V[F] < high)).all((1, 2)) & ((V[F][:, :, 1].max(1) > 30) | (high[1] < 0))  # the floor stays
         print(f'  {off.sum()} triangles before a film camera go', flush=True)
         F, T = F[~off], [t for t, o in zip(T, off) if not o]
+    for low, high in how.get('beyond', ()):  # floors too, where the original has nothing at all
+        off = ((V[F] > low) & (V[F] < high)).all((1, 2))
+        k_, w_, _ = points(both(old.quads), 200.)
+        there = np.einsum('ij,ijk->ik', w_, both(old.quads)[k_])
+        there = there[((there > np.array(low) - 1500) & (there < np.array(high) + 1500)).all(1)]
+        for i in np.flatnonzero(off):
+            q_ = V[F[i]]
+            off[i] = not ((there > q_.min(0) - [350, 900, 350]) & (there < q_.max(0) + [350, 900, 350])).all(1).any()
+        print(f'  {off.sum()} triangles outside the room go', flush=True)
+        F, T, before = F[~off], [t for t, o in zip(T, off) if not o], [b - int(off[:b].sum()) for b in before]
+        of_the_room -= int(off[:of_the_room].sum())
     dim = {k_: old.tex.get(k_) is not None and old.picture(k_)[..., :3].max() < 8 for k_ in set(old.ids)}
     dim = np.array([dim[k_] for k_ in old.ids])
     lit_ = both(old.quads[~dim])  # a black lid is no ground
@@ -1797,6 +1903,9 @@ def dress(stage, how, old, discs):
         t = V[F]
         n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
         extra = before_cameras(t, n / np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None], np.array([bool(x[1] or x[2]) for x in T]), both(old.quads), eyes)
+        tops = tops_of_walls(t, n / np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None], both(old.quads), eyes) & ~extra
+        print(f'  {tops.sum()} triangles are tops of walls which float before the room', flush=True)
+        extra |= tops
         F, T, before = F[~extra], [t for t, e in zip(T, extra) if not e], [b - int(extra[:b].sum()) for b in before]
         print(f'  {extra.sum()} triangles stand before {len(eyes)} cameras of the films and the game', flush=True)
     puddle = [i for i, x in enumerate(T) if x[0] in PUDDLES]
@@ -2178,10 +2287,14 @@ def dress(stage, how, old, discs):
         _, flat = np.unique(flat, axis=0, return_inverse=True)  # the whole of a wall, not single triangles
         off = (np.bincount(flat.ravel(), out) > 0)[flat.ravel()]
         off |= before_cameras(t[back][:, [0, 2, 1]], -n[back], np.zeros(len(back), bool), tri, eyes, True)  # right before the lens too
+        near_ = close_to_cameras(t[back][:, [0, 2, 1]], -n[back], tri, eyes) & ~off
+        print(f'  {near_.sum()} more backs lie close before a camera', flush=True)
+        off |= near_
         print(f'  {off.sum()} of {len(back)} backs would stand before one of {len(eyes)} cameras', flush=True)
         back = back[~off]
     F, which = np.concatenate([F, F[back][:, [0, 2, 1]]]), np.append(which, which[back])
     print(f'  {len(back)} triangles around solid things get a back', flush=True)
+    backs = np.arange(len(F) - len(back), len(F))
     stay, tail = {}, []  # which face of the original each of the last triangles is
     for i, w, lower in [(i, np.eye(4), np.zeros(3)) for i in keep] + patches:
         tail += [i] * (4 if old.both[i] else 2)
@@ -2281,6 +2394,23 @@ def dress(stage, how, old, discs):
         if tail:
             piece[n][-len(tail):] = old.part[tail]
             also[n][-len(tail):] = False
+    pool = [n for n in replaced if old.assets[n] == POOL]
+    if pool and 'deep' in how:  # what lies under the water is the pool's alone: a slab of its floor which belonged to the dock shone there, a single triangle
+        under = V[F][:, :, 1].max(1) < how['deep'][0] + 60
+        if tail:
+            under[-len(tail):] = False
+        own = np.flatnonzero(under)  # single ones in a plane which is the pool's
+        if len(own):
+            face = np.column_stack([np.round(turned[own] * 4), np.round((V[F[own, 0]] * turned[own]).sum(1) / 60), together(V[F[own]])]).astype(int)
+            _, face = np.unique(face, axis=0, return_inverse=True)
+            face = face.ravel()
+            size_ = np.linalg.norm(np.cross(V[F[own, 1]] - V[F[own, 0]], V[F[own, 2]] - V[F[own, 0]]), axis=1)
+            most = np.bincount(face, size_ * (whose[own] == pool[0])) / np.maximum(np.bincount(face, size_), 1e-9)
+            under[own] = most[face] > .6
+        print(f'  {(under & (whose != pool[0])).sum()} triangles under the water were not the pool\'s', flush=True)
+        whose[under] = pool[0]
+        for n in replaced:
+            also[n][under] = n == pool[0]
     if tail:
         whose[-len(tail):] = old.owner[tail]
     out_by = standing_out(V, F, both(old.quads))
@@ -2291,6 +2421,11 @@ def dress(stage, how, old, discs):
         V, UV, L, out_by = np.concatenate([V, V[own]]), np.concatenate([UV, UV[own]]), np.concatenate([L, L[own]]), np.append(out_by, np.zeros(len(own), out_by.dtype))
         print(f'  {len(high)} triangles out of reach keep their depth', flush=True)
     out_by = not_into_walls(V, np.asarray(F), out_by)
+    F = np.array(F)
+    if len(backs):  # corners of their own, and further back than any front near them, or a pillar's front went behind the back of its other side
+        own = F[backs].ravel()
+        V, UV, L, out_by = np.concatenate([V, V[own]]), np.concatenate([UV, UV[own]]), np.concatenate([L, L[own]]), np.append(out_by, backs_go_back(V, F, out_by, backs))
+        F[backs] = np.arange(len(V) - len(own), len(V)).reshape(-1, 3)
     names = [hashlib.sha1(repr(a.shape).encode() + a.tobytes()).digest() for a in pictures]
     chunks = []
     for n in replaced:

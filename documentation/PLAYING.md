@@ -37,7 +37,7 @@ settings (it shows only when the model file is there) and press **Save settings*
 
 ## HD rooms
 The rooms of The Twin Snakes in the light of the original, since Windows candidate 18 and Deck candidate 19. This PC has the file. On the Deck, put
-`builds\steam-deck\rooms.mgshd` beside `characters.mgshd` and the AppImage. Without it the original rooms show; the **HD characters** box switches both.
+`builds\steam-deck\rooms.mgshd` beside `characters.mgshd` and the AppImage. Without it the original rooms show. **HD characters** and **HD rooms** in the launcher are two switches of their own; PLAY takes them as they are shown.
 Walls to bump into, guards and cameras are the original's, so here and there a crate looks lower than it is.
 
 ## Steam Deck
@@ -52,6 +52,9 @@ Walls to bump into, guards and cameras are the original's, so here and there a c
 If the AppImage does not start, the Windows ZIP can be tried through Proton in the same way.
 
 ### Deck checklist
+- [ ] New on 2026-12-28, morning (candidate 28, **AppImage and `rooms.mgshd` are new**, `characters.mgshd` stays; allow running as a program again): the dock: does the water move calmly, is the pipe by the landing whole, does the siren by the lift hang free, do
+  containers keep their sides close up? The pod: smooth pictures instead of blocks? The lift film: the puddles. Do the two boxes HD characters and HD rooms work each on their own? Then wherever you get to: does something hang in the air, is something missing, does a film flash?
+  The place and a photo help most. And the speed: the rooms hold up to a quarter more triangles.
 - [ ] New on 2026-12-28 (candidate 27, **AppImage and `characters.mgshd` are new**, `rooms.mgshd` stays; allow running as a program again): the rooms of Twin Snakes from the dock on. Opening: the submarine, the round screen of the sailor's console,
   the camera on the vehicle's nose. Dock: the rings on the water, the guards' hands on their rifles. Do other films still flash? In the rooms: does Snake stand on the floor everywhere, does something hang in the air?
 - [ ] New on 2026-12-27, late night (candidate 25, **only the AppImage is new**; allow running as a program again): the same as candidate 24 with a quicker first start. Does the first picture come quickly?

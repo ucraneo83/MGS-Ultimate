@@ -10,6 +10,11 @@ The owner played candidate 27 and found faults within minutes that our spot chec
   one vehicle, no longer half of each game's. Puddles have edges of their own, without a square of other concrete.
 - **Things are taken whole from one game or the other**, and boxes which stand where one walks are left out.
 - **Armoury:** the red beams were invisible in every version of ours: a soft edge meant for smoke removed them where they lie on the floor.
+- **Found by the tours and the new checks, and never seen before by us:** the mirror image which Twin Snakes keeps below its shiny floors came through as black shards (cells); frames of ceiling lamps, tops of walls and lamps hung in the air as white
+  lines and squares when the camera looks from above (cells, laboratory, armoury); grilles and panels on walls were cut in half; REX's back was a patchwork of old and new plates; puddles without a floor below them; rocks before the snow (cave).
+- **Films: one kind of flash.** The player's own Snake waits, unseen, where the camera of a film stands. For single pictures the inside of his suit lay across the picture as a dark beam (Otacon putting on the stealth suit). The console leaves out what touches
+  the lens, and so do we now.
+- `light.py` is a third check: light where the original is black, and the other way round.
 - **Elsewhere:** splinters of old rock in the snow of the heliport, bright frames of lamps in the air (cells), a beam of the crane before the camera (tank hangar), rocks on the original's black lids (cave), a wall across a way and before a camera (blast furnace), a gate across
   the escape garage, too much frost on the tower's walkway.
 - **The original's pictures are enlarged smoothly** where they stand in the scene (the pod, screens, what is left of the old rooms); menus and letters stay as they were.

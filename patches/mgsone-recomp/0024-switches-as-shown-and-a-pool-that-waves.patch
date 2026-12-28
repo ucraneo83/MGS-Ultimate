@@ -110,15 +110,43 @@
        if (!lying && slot > 16)
 --- /dev/null a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
-@@ -455,7 +455,7 @@
-     return;
-   if (keepsOriginalInShot(instance.asset, scene.film))
-     return;
--  if (instance.deformed) {
-+  if (instance.deformed && !hdModelIsRoom(instance.asset)) { // a pool waves in its own way
-     auditHd(scene.vblank, instance.asset, "deformed");
-     return;
-   }
+@@ -1905,6 +1905,36 @@
+         }
+         continue;
+       }
++      // In a film the player's figure waits where the camera stands. The console leaves out whatever touches the lens; the new body would be cut
++      // open there, and the inside of Snake's suit lay across single pictures like a beam. It shows only with something of the original's.
++      if (!body.room) {
++        double nearest = 1e9;
++        uint64_t whole = 0, all = 0;
++        for (uint32_t node : traversal) {
++          const auto it = faces[selected].find(node);
++          if (it == faces[selected].end() || it->second.procedural ||
++              uint32_t(it->second.sourceFace >> 32) != body.instance)
++            continue;
++          const auto &face = it->second;
++          double low[2]{1e9, 1e9}, high[2]{-1e9, -1e9}, front = 1e9;
++          for (unsigned k = 0; k < 4; ++k) {
++            front = std::min(front, face.view[k][2]);
++            for (unsigned a = 0; a < 2; ++a) {
++              const double at = face.view[k][a] * face.projection / std::max(1.0, face.view[k][2]);
++              low[a] = std::min(low[a], at), high[a] = std::max(high[a], at);
++            }
++          }
++          ++all, nearest = std::min(nearest, front);
++          whole += front > face.projection / 2.0 && high[0] > -214 && low[0] < 214 && high[1] > -112 && low[1] < 112;
++        }
++        if (all && nearest < 400)
++          auditHd(source.vblank, body.asset, "atlens", whole, uint64_t(std::max(0.0, nearest)));
++        if (all && nearest < 160 && !whole) {
++          metrics::count("mgs.hd.at_the_lens");
++          replaced.emplace(body.instance, &body); // neither of them shows
++          continue;
++        }
++      }
+       replaced.emplace(body.instance, &body);
+       if (body.room) {
+         for (size_t d = 0; d < body.draws.size(); ++d)
 --- /dev/null a/scripts/mgs_alpha.py
 +++ b/scripts/mgs_alpha.py
 @@ -470,9 +470,9 @@
