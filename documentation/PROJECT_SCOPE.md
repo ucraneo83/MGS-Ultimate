@@ -1,7 +1,7 @@
 # PROJECT SCOPE
 
-Private, non‑commercial, educational preservation/enhancement project. Owner‑supplied, lawfully
-obtained assets only. No distribution, publication, or upload of game data, assets, or binaries.
+Non‑commercial, educational preservation/enhancement project. Owner‑supplied, lawfully
+obtained assets only. No distribution, publication, or upload of game data, assets, or binaries: only patches, tools and notes are public.
 
 ## In scope
 - **Branch B — Native HD:** MGS1 (US SLUS‑00594/00776) running natively on PC via `mgsone-recomp`,
@@ -15,7 +15,7 @@ obtained assets only. No distribution, publication, or upload of game data, asse
 - **Branch C — The Twin Snakes, Faithful Edition: dropped** at owner's direction (2026‑12‑25), before any work on it.
   Branch B already gives the original direction, play and music with the remake's models and rooms. The Twin Snakes
   discs stay in use as the source of those.
-- Any public release, binary distribution, or asset sharing.
+- Binary distribution or asset sharing.
 - Redesigning MGS into a modern action game. The 1998 original is the authoritative reference.
 
 ## Priority order (success criteria)

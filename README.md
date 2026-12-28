@@ -1,9 +1,12 @@
 # Metal Gear Solid Ultimate
 
-Private, non‑commercial game‑preservation and enhancement project. Not for distribution.
-All game assets must be supplied locally by the project owner from lawfully‑obtained copies.
-No game data, extracted assets, disc images, BIOS, or built executables are ever committed,
-uploaded, or published (see `.gitignore` and `documentation/ASSET_PROVENANCE.md`).
+A non-commercial preservation and enhancement project for Metal Gear Solid (1998): the native PC version of
+[mgsone-recomp](https://github.com/coccofresco/mgsone-recomp) with patches, and tools which take the characters, rooms and objects of
+The Twin Snakes from **your own discs** and fit them to the original game.
+
+**No game is included.** There are no game data, extracted models, pictures, disc images, BIOS files or built programs here, only our patches, tools
+and notes. You need your own lawfully obtained copies of both games. This is a work in progress: a play-through from start to end has not been
+done yet, see `documentation/KNOWN_ISSUES.md`. It is not connected with or approved by Konami, Nintendo or Silicon Knights.
 
 ## Status — Phase 0 (research & validation), 2026‑12‑23
 
@@ -43,6 +46,8 @@ builds/ patches/ backups/   (git-ignored)                  documentation/  the d
 3. All rooms of the game now have new ones; small parts are still the original's (list in `documentation/KNOWN_ISSUES.md`).
 
 ## Authorship and credits
+What this project adds is under the GPL-3.0 (`LICENSE`), as the program it builds on.
+
 Only what this project adds was built with Claude, from Anthropic, under the maintainer's supervision: the patches, the tools in `shared/`, `tests/` and `tools/`, and the documents.
 It stands on the work of others:
 

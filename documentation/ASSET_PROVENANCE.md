@@ -9,7 +9,7 @@ SHA‑256 and source for each original here before processing it.
 - The Twin Snakes, 2-disc GameCube set: owned.
 - MGS Master Collection (Steam): installed at `D:\SteamLibrary\steamapps\common\MGS1`, reference.
 
-The three archives below were supplied by the owner through their own Google Drive on 2026-12-23.
+The three archives below were supplied by the owner on 2026-12-23.
 How each image was dumped is not recorded; the Twin Snakes image inside its archive is dated 2019-11-27.
 
 ## Status
@@ -38,7 +38,7 @@ from Twin Snakes discs 1 and 2 (groups and model numbers in its tables `CAST`, `
 Derived, local only: `derived/hd/rooms.mgshd`, SHA-256 14c73cd9fa068d2c2d3878759509efd277d274d0bb20301b6f8b76d17add98af, made by `hd_rooms.py` from Twin Snakes discs 1 and 2
 and saved states of MGS1 disc 1 (light, a few kept surfaces).
 
-Disc 2 of Twin Snakes came from the owner's Drive on 2026-12-24 with a gap, and whole on 2026-12-25; `stage.dat`, `demo.dat`, `movie.dat`, `vox.dat`,
+Disc 2 of Twin Snakes came from the owner on 2026-12-24 with a gap, and whole on 2026-12-25; `stage.dat`, `demo.dat`, `movie.dat`, `vox.dat`,
 `codec.dat` and `face.dat` are the same in both. `derived/twin-snakes-disc2.iso` is unpacked from it with `rvz_to_iso.py`, fillers and damaged blocks as zeros.
 MGS1 discs 1 and 2 hold the same 859 models, so disc 2 adds no original model that still needs an HD version.
 
