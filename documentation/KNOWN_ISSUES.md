@@ -93,6 +93,9 @@
   Eyelids blink since patch 0017; eyes and brows do not move yet. Seen in the game: Meryl and Snake in the ending and under the jeep, Raven before his fight.
 - Doorways of the new rooms fit the game's doors since Windows candidate 20 and Deck candidate 21 (all 173 doors measured). Opening each of them in play is not checked.
 - **Open:** once in 14 runs the film which begins in Otacon's lab showed one picture in plain grey while the sliding door passed close to the camera; it did not come back, so its cause is not known.
+- **Open after the tours of 2026-12-28:** in the cave a lit rock face stands in the dark where the original is black (since the first HD rooms). In the helicopter film on the roof a thin white wedge shows at the right edge for a moment while one shot fades into the next.
+  In the blast furnace two dark shapes stand at the lower edge of the picture at two places. Three versions of the tank hangar (`s02a`, `s02c`, `s02e`) can still show a lit band outside the walls.
+- **Not done:** the story played from start to end through its doors and lifts; the speed of the new rooms on a Steam Deck (they hold up to a quarter more triangles).
 - **Test starts of REX's hall need story value 253.** At 252, which the game never brings there, the script goes to `select`, a menu of the developers left on the disc. It is not translated (nor are the other test menus and the
   VR stages on the disc), so the program stops with "unmapped call to 0x800C5BDC". Every constructor in the tables of the 73 translated stages has its code (checked 2026-12-27).
 - **Flat layer in 4:3:** radar, life bar and item windows now stand further in from the edges. Seen since: sniper scope, night and heat goggles, gas mask. Not seen yet: pause menu, camera,

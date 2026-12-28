@@ -75,6 +75,7 @@ BALCONY = [((-7560, -5, 4450), (2160, 1060, 4640)), ((-9100, -5, 4450), (-7400, 
 # nothing there. And a camera stands below the corner of the walkway.
 EDGE = [((12400, 6880, -5600), (13650, 7750, 700)), ((12400, 6880, -4850), (21100, 7750, -3350))]
 LEDGE = [((-14300, -1300, 12990), (14300, 700, 32500)), ((-14300, -700, 400), (-13500, 700, 23000)), ((13500, -700, 400), (14300, 700, 23000))]  # round the hangar outside, a lit band in the dark
+OUTSIDE = [((-14400, -700, 300), (-11650, 900, 23000)), ((11650, -700, 300), (14400, 900, 23000)), ((-14400, -700, 12900), (14400, 900, 23000))]  # s02b and s02d: the original ends at its walls
 CORNER = [((7400, 2500, 1600), (10600, 3900, 6300))]
 GRATING = [((9900, 7480, 8720), (10640, 7530, 9500))]
 # The tower wall Snake climbs down: Twin Snakes has frames with struts and hoses standing out of it, he would pass through them. The original's wall is bare.
@@ -128,9 +129,9 @@ STAGES = {
     's00a': dict(of=[('area01a', (0, 0, 0))], zones=(POOL,), state='dock', deep=(-1550, .45), away=LANDING, whole_away=PANEL, own=VAULT),
     's01a': dict(of=[('area02a', (0, 0, 0))], reach=5000),
     's02a': dict(of=[('area04a', (0, 0, 0))], away=EDGE, through=CORNER, beyond=LEDGE),
-    's02b': dict(of=[('area04a', (0, 0, 0))], away=GRATING + EDGE, own=GRATING, through=CORNER, beyond=LEDGE),
+    's02b': dict(of=[('area04a', (0, 0, 0))], away=GRATING + EDGE, own=GRATING, through=CORNER, beyond=LEDGE, whole_away=OUTSIDE),
     's02c': dict(of=[('area07a', (0, 0, 0))], away=EDGE, through=CORNER, beyond=LEDGE),
-    's02d': dict(of=[('area07a', (0, 0, 0))], away=EDGE, through=CORNER, beyond=LEDGE),
+    's02d': dict(of=[('area07a', (0, 0, 0))], away=EDGE, through=CORNER, beyond=LEDGE, whole_away=OUTSIDE),
     's02e': dict(of=[('area07a', (0, 0, 0))], away=EDGE, through=CORNER, beyond=LEDGE),
     's03a': dict(of=[('area05a', (0, 0, 0))], **CELLS),
     's03b': dict(of=[('area16a', (6550, 0, 0))]),
@@ -1590,9 +1591,10 @@ def tops_of_walls(new, n, tri, eyes):
     return out
 
 
-def lost(q, new, keep, may, small, eyes):
+def lost(q, new, keep, may, small, renewed, eyes):
     """The last check of a room: faces of the original which its cameras show and where the finished room has nothing until much farther. All
-    the rules above can take a thing away and none put in its place. A small thing comes back as a whole."""
+    the rules above can take a thing away and none put in its place. A small thing comes back as a whole, and one which has a new body only if
+    hardly anything of that is there: a crate which stands a little aside is no lost crate, and scraps of the old one stuck out of it."""
     if not DOWN or not len(eyes):
         return []
     x, y = (a.reshape(-1, 1) for a in np.meshgrid(np.linspace(-.48, .48, 25), np.linspace(-.27, .27, 15)))
@@ -1612,9 +1614,9 @@ def lost(q, new, keep, may, small, eyes):
     gone = seen_ & (now > old + 700)
     face = on % len(q)
     rays, bad = np.bincount(face[seen_], minlength=len(q)), np.bincount(face[gone], minlength=len(q))
-    back = set(np.flatnonzero((bad >= 5) & (bad > .6 * rays)).tolist())
+    back = set(np.flatnonzero((bad >= 5) & (bad > .6 * rays)).tolist()) - set(renewed)
     for own in small:
-        if bad[own].sum() >= 8 and bad[own].sum() > .5 * rays[own].sum():
+        if bad[own].sum() >= 8 and bad[own].sum() > (.85 if renewed & set(own.tolist()) else .5) * rays[own].sum():
             back |= set(own.tolist())
     return sorted(i for i in back if may[i] and i not in keep)
 
@@ -1910,7 +1912,7 @@ def dress(stage, how, old, discs):
         off = ((V[F] > low) & (V[F] < high)).all((1, 2))
         k_, w_, _ = points(both(old.quads), 200.)
         there = np.einsum('ij,ijk->ik', w_, both(old.quads)[k_])
-        there = there[((there > np.array(low) - 1500) & (there < np.array(high) + 1500)).all(1)]
+        there = there[((there > low) & (there < high)).all(1)]  # its walls beside this place do not count
         for i in np.flatnonzero(off):
             q_ = V[F[i]]
             off[i] = not ((there > q_.min(0) - [350, 900, 350]) & (there < q_.max(0) + [350, 900, 350])).all(1).any()
@@ -2258,7 +2260,7 @@ def dress(stage, how, old, discs):
         may = np.isin(old.owner, replaced) & ~dim & np.array([old.tex.get(k_) is not None for k_ in old.ids])
         for _, (low, high) in how.get('things', ()):
             may &= ~((q.mean(1) > low) & (q.mean(1) < high)).all(1)
-        more = lost(q, V[F], set(keep), may, getattr(old, 'small', []), eyes)
+        more = lost(q, V[F], set(keep), may, getattr(old, 'small', []), renewed, eyes)
         keep, renewed = keep + more, renewed - set(more)
         print(f'  {len(more)} faces of the original come back: a camera shows them and nothing took their place', flush=True)
     there = set(keep) | renewed
