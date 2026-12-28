@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-28 - No shimmer on fine edges: every drawn line counts, and edges are smoothed (Windows candidate 31, Steam Deck candidate 33, patch 0027; only the AppImage is new for the Deck)
+- **"Texture flicker on the wall when climbing on the elevator"** (owner). The wall was steady; the rail of the lift's cage before it broke up into dots which jumped while it moved. Two surfaces in one place and the border of the rail's picture were looked at first and were not it.
+- **Lines were dropped.** At 720p the scene is drawn with 896 lines and the screen shows 720; the last step took the nearest one and left out every fifth. Each line of the screen is the mean of what it covers now. This concerns the whole game, the picture's lettering too; compared before and after only in the lift.
+- **Edges are smoothed** (new, the console and the game before had nothing of the kind): along an edge of the scene the dots are averaged, never across it; the idea is that of FXAA by Timothy Lottes, the code is our own. Letters, the radar, menus and the Codec are left out. What belongs to the scene is marked
+  in the picture's unused fourth value, so that it also works below a light which covers the whole picture, as the red one in the lift does.
+- Seen in the ride up, the same places before and after, dot by dot: the rail's lower edge is a steady line, with and without the red light. The last step to the screen takes 0.3 ms a picture on this PC, as before within the measurement's spread. **Not measured on a Steam Deck.**
+- Tests: a real NEW GAME to the dock (HD rooms entered: 2) and the installed Windows version in a film and in play, without errors; title, menu, Codec, subtitles and radar looked at enlarged: sharp. The game program is unchanged (SHA-256 2e5f48c6...), six graphics programs are new. The AppImage's 33 graphics programs are the same bytes as the tested ones;
+  it starts under Linux on a simulated graphics device and shows the HD rooms (the HD characters are too large for that device, as before).
+- AppImage: 93,092,344 bytes, SHA-256 cf95004e...; `rooms.mgshd` (14c73cd9...) and `characters.mgshd` (bc6f22fc...) as before.
+
 ## 2026-12-28 - The dock: line, crane, floating box, puddles, forklift (Windows candidate 30, Steam Deck candidate 32; only `rooms.mgshd` is new)
 What the owner saw in the dock, and what was found beside it. Each was traced to the surfaces which cause it; how it was looked at again stands under tests.
 - **"Weird line at the center of the camera"**: in the shot in which a guard looks down the aisle to the lift. The camera glides along the railing round the pool, over a thick beam and into a gap which the original has in the middle. Twin Snakes' railing has no gap, and

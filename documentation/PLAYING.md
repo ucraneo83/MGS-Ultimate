@@ -52,6 +52,7 @@ Walls to bump into, guards and cameras are the original's, so here and there a c
 If the AppImage does not start, the Windows ZIP can be tried through Proton in the same way.
 
 ### Deck checklist
+- [ ] New on 2026-12-28, night (candidate 33, **only the AppImage is new**; allow running as a program again): the ride up in the lift: is the rail of the cage calm? Slats, gratings and railings anywhere: calmer than before? Is lettering still sharp enough? And **does it run as fast as before**? That could not be measured here.
 - [ ] New on 2026-12-28, evening (candidate 32, **only `rooms.mgshd` is new**), all in the dock: the shot with the guard before the aisle to the lift: is the line across the picture gone? The crane from above: one plain beam without grey panels? By the lift door: nothing
   hanging above the wooden crates? The puddles by the lift and by the forklift: do they mirror the lamp and the lift's front? The forklift close up: is its frame calm enough?
 - [ ] New on 2026-12-28, later still (candidate 31, **only `rooms.mgshd` is new**): the dock under water as Snake arrives: do the lamps in the pool's walls shine? And from the landing in play: do they glow under the water, and does the water look

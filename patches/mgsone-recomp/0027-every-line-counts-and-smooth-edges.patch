@@ -1,0 +1,200 @@
+--- a/engine/ps1Runtime/shaders/games/crash3_semi_untextured.frag
++++ b/engine/ps1Runtime/shaders/games/crash3_semi_untextured.frag
+@@ -28,7 +28,9 @@
+   uvec3 color = uvec3(clamp(v_color_255, vec3(0.0), vec3(255.0)));
+   if ((u_draw.texture_state.w & 3u) == 3u)
+     color >>= 2u;
+-  o_color = vec4(vec3(color) * (1.0 / 255.0), 1.0);
++  // Seen through: what may be smoothed behind it stays so (scene_mark). The blending
++  // here cannot keep the value which is there.
++  o_color = vec4(vec3(color) * (1.0 / 255.0), 128.0 / 255.0);
+   o_mask = (u_draw.texture_state.z & DRAW_FORCE_MASK) != 0u ? 1u : 0u;
+   gl_FragDepth = replay_occlusion_depth();
+   o_surface_depth = replay_surface_depth();
+--- a/engine/ps1Runtime/shaders/present_replay.frag
++++ b/engine/ps1Runtime/shaders/present_replay.frag
+@@ -1,6 +1,7 @@
+ #version 450
+ #extension GL_GOOGLE_include_directive : require
+ #include "present_picture.glsl"
++#include "present_resolve.glsl"
+ 
+ // Resolve an RGB555 scanout from the persistent full-VRAM CrashReplay atlas.
+ // Native source coordinates are scaled here so wrapped rows and columns retain
+@@ -35,16 +36,26 @@
+   const uvec2 scaledExtent = pc.extentFormat.xy * scale;
+   float shade;
+   const vec2 uv = picture_uv(v_uv, pc.extentFormat.w, shade);
+-  const uvec2 local = min(uvec2(uv * vec2(scaledExtent)),
+-                          scaledExtent - uvec2(1u));
+-  const uvec2 nativeLocal = local / scale;
+-  const uvec2 subpixel = local % scale;
+-  const uint sourceWordX =
+-      (pc.source.x / 2u + nativeLocal.x) % VRAM_WIDTH_WORDS;
+-  const uint sourceY =
+-      (pc.source.y + nativeLocal.y * pc.source.z) % VRAM_HEIGHT;
+-  const uvec2 source =
+-      uvec2(sourceWordX * scale + subpixel.x,
+-            sourceY * scale + subpixel.y);
+-  o_color = vec4(texelFetch(u_replay_color, ivec2(source), 0).rgb * shade, 1.0);
++  // A 4:3 picture is wider in the atlas than its share of the screen.
++  const vec2 span = vec2(abs(dFdx(v_uv.x)) * ((pc.extentFormat.w >> 8u) == 0u ? 1.0 : 4.0 / 3.0),
++                         abs(dFdy(v_uv.y))) * vec2(scaledExtent);
++  const Covered c = covered(uv * vec2(scaledExtent), span, ivec2(scaledExtent), false);
++  vec3 color = vec3(0.0);
++  float all = 0.0;
++  for (int y = 0; y < c.count.y; ++y) for (int x = 0; x < c.count.x; ++x) {
++    const uvec2 local = uvec2(c.first + ivec2(x, y));
++    const uvec2 nativeLocal = local / scale;
++    const uvec2 subpixel = local % scale;
++    const uint sourceWordX =
++        (pc.source.x / 2u + nativeLocal.x) % VRAM_WIDTH_WORDS;
++    const uint sourceY =
++        (pc.source.y + nativeLocal.y * pc.source.z) % VRAM_HEIGHT;
++    const uvec2 source =
++        uvec2(sourceWordX * scale + subpixel.x,
++              sourceY * scale + subpixel.y);
++    const float part = share(c, ivec2(local));
++    color += texelFetch(u_replay_color, ivec2(source), 0).rgb * part;
++    all += part;
++  }
++  o_color = vec4(color / max(all, 1e-6) * shade, 1.0);
+ }
+--- a/engine/ps1Runtime/shaders/present_replay_ssao.frag
++++ b/engine/ps1Runtime/shaders/present_replay_ssao.frag
+@@ -4,13 +4,57 @@
+ layout(set=0,binding=1) uniform sampler2D u_ao_depth;
+ layout(set=0,binding=2) uniform sampler2D u_ao_visibility;
+ #include "mgs_ssao_common.glsl"
++#include "present_resolve.glsl"
+ layout(location=0) in vec2 v_uv;
+ layout(location=0) out vec4 o_color;
++vec3 resolved(vec2 at, vec2 span, bool between) {
++  Covered c=covered(at,span,ao_full_size(),between);
++  vec3 sum=vec3(0);
++  float all=0.0;
++  for(int y=0;y<c.count.y;++y) for(int x=0;x<c.count.x;++x) {
++    ivec2 q=c.first+ivec2(x,y);
++    float part=share(c,q);
++    sum+=texelFetch(u_replay_color,ao_source(q),0).rgb*part; all+=part;
++  }
++  return sum/max(all,1e-6);
++}
++// With a depth, or marked (scene_mark) below a light which covers the whole picture.
++bool in_the_scene(ivec2 p) {
++  if(any(lessThan(p,ivec2(0))) || any(greaterThanEqual(p,ao_full_size()))) return false;
++  return ao_depth(p)!=0.0 || texelFetch(u_replay_color,ao_source(p),0).a<0.9;
++}
++float brightness(vec3 c) { return sqrt(dot(c,vec3(0.299,0.587,0.114))); }
++// Edges of the scene, thinner than a dot or slanting, jumped by whole dots while
++// something moved. Along an edge the dots are averaged, never across it (the
++// idea of FXAA by T. Lottes, written anew for this atlas). Beside letters, the
++// radar and whatever has no place in the room nothing is touched.
++vec3 smoothed(vec3 here, vec2 at, vec2 span) {
++  span=max(span,vec2(1.0));
++  const ivec2 corner[4]=ivec2[4](ivec2(-1,-1),ivec2(1,-1),ivec2(-1,1),ivec2(1,1));
++  float l[4], low=brightness(here), high=low;
++  for(int i=0;i<4;++i) {
++    vec2 there=at+vec2(corner[i])*span;
++    if(!in_the_scene(ivec2(there))) return here;
++    l[i]=brightness(resolved(there,span,false));
++    low=min(low,l[i]); high=max(high,l[i]);
++  }
++  if(high-low<max(0.02,high*0.08)) return here;
++  vec2 way=vec2(-((l[0]+l[1])-(l[2]+l[3])),(l[0]+l[2])-(l[1]+l[3]));
++  float steep=1.0/(min(abs(way.x),abs(way.y))+max((l[0]+l[1]+l[2]+l[3])*0.03,0.004));
++  way=clamp(way*steep,vec2(-6.0),vec2(6.0))*span;
++  vec3 near_=0.5*(resolved(at-way/6.0,span,true)+resolved(at+way/6.0,span,true));
++  vec3 wide=0.5*near_+0.25*(resolved(at-way*0.5,span,true)+resolved(at+way*0.5,span,true));
++  float b=brightness(wide);
++  return b<low||b>high ? near_ : wide;
++}
+ void main() {
+   ivec2 p=min(ivec2(v_uv*vec2(ao_full_size())),ao_full_size()-1);
+-  vec3 color=texelFetch(u_replay_color,ao_source(p),0).rgb;
++  vec2 size=vec2(ao_full_size()), at=v_uv*size;
++  vec2 span=vec2(abs(dFdx(v_uv.x)),abs(dFdy(v_uv.y)))*size;
++  vec3 color=resolved(at,span,false);
+   float z=ao_depth(p);
+   // Text, HUD, video, unresolved depth and background are identity operations.
++  if(in_the_scene(p)) color=smoothed(color,at,span);
+   if(z==0.0) { o_color=vec4(color,1); return; }
+   vec2 half_pos=(vec2(p)-1.0)*0.5;
+   ivec2 base=ivec2(floor(half_pos));
+--- /dev/null
++++ b/engine/ps1Runtime/shaders/present_resolve.glsl
+@@ -0,0 +1,27 @@
++// The atlas has more rows than the picture on the screen (896 for 720). Taking the
++// nearest one dropped every fifth: thin slanted edges broke up into dots, which
++// flickered as soon as something moved. Each dot of the screen is the mean of what
++// it covers; where both have the same size this is the dot itself.
++// span: how many dots of the atlas one of the screen covers.
++struct Covered { ivec2 first; ivec2 count; vec2 low; vec2 high; };
++// between: also at a place between two dots (then the mean of both), for smoothing.
++Covered covered(vec2 at, vec2 span, ivec2 size, bool between) {
++  span = clamp(span, vec2(1.0), vec2(4.0));
++  Covered c;
++  c.low = at - span * 0.5;
++  c.high = at + span * 0.5;
++  // Same size: exactly the one dot, whatever the rounding.
++  if (!between) {
++    c.low = mix(c.low, floor(at), lessThan(span, vec2(1.002)));
++    c.high = mix(c.high, floor(at) + 1.0, lessThan(span, vec2(1.002)));
++  }
++  c.low = clamp(c.low, vec2(0.0), vec2(size) - 1.0);
++  c.high = clamp(c.high, c.low + 0.001, vec2(size));
++  c.first = ivec2(floor(c.low));
++  c.count = min(ivec2(ceil(c.high)) - c.first, ivec2(6));
++  return c;
++}
++float share(Covered c, ivec2 p) {
++  vec2 part = clamp(min(c.high, vec2(p) + 1.0) - max(c.low, vec2(p)), vec2(0.0), vec2(1.0));
++  return part.x * part.y;
++}
+--- a/engine/ps1Runtime/shaders/replay_depth_fragment.glsl
++++ b/engine/ps1Runtime/shaders/replay_depth_fragment.glsl
+@@ -14,3 +14,10 @@
+                0.0, v_depth_affine.z == 0.0 && v_depth_affine.w == 1.0
+                         ? 1.0 : 0.999999940395355224609375);
+ }
++
++// The atlas' alpha tells the last step to the screen what may be smoothed: 128 for
++// things with a place in the scene, 255 for letters, displays and the rest. What is
++// seen through (a warning light over the whole picture) leaves what lies behind it.
++float scene_mark() {
++  return replay_surface_depth() < 1.0 ? 128.0 / 255.0 : 1.0;
++}
+--- a/engine/ps1Runtime/shaders/replay_opaque_textured.frag
++++ b/engine/ps1Runtime/shaders/replay_opaque_textured.frag
+@@ -147,7 +147,7 @@
+   color = mgs_thermal_emission(color, mgs_lighting(v_color_255));
+   o_color = vec4(vec3(color) * (1.0 / 255.0),
+                  u_draw.mgs_texture_origin.z == 4 &&
+-                 u_draw.mgs_texture_origin.w == 1 ? behind : 1.0);
++                 u_draw.mgs_texture_origin.w == 1 ? behind : scene_mark());
+   const bool forceMask =
+       (u_draw.texture_state.z & DRAW_FORCE_MASK) != 0u;
+   o_mask = (sourceStp || forceMask) ? 1u : 0u;
+--- a/engine/ps1Runtime/shaders/replay_opaque_untextured.frag
++++ b/engine/ps1Runtime/shaders/replay_opaque_untextured.frag
+@@ -54,7 +54,7 @@
+     color=effectColor;
+   }
+   color=mgs_surface_color(color,v_uv);
+-  o_color = vec4(vec3(color) * (1.0 / 255.0), 1.0);
++  o_color = vec4(vec3(color) * (1.0 / 255.0), scene_mark());
+   o_mask = (u_draw.texture_state.z & DRAW_FORCE_MASK) != 0u ? 1u : 0u;
+   gl_FragDepth = replay_occlusion_depth();
+   o_surface_depth = replay_surface_depth();
+--- a/engine/ps1Runtime/shaders/replay_precise.frag
++++ b/engine/ps1Runtime/shaders/replay_precise.frag
+@@ -263,7 +263,8 @@
+         foreground, background, u_draw.texture_state.w);
+   }
+ 
+-  o_color = vec4(vec3(foreground) * (1.0 / 255.0), 1.0);
++  o_color = vec4(vec3(foreground) * (1.0 / 255.0),
++                 blend ? texelFetch(u_destination_color, destination, 0).a : scene_mark());
+   // PS1 bit 15 is an independent plane.  It is deliberately not host alpha.
+   o_mask = (source_stp || force_mask) ? 1u : 0u;
+   gl_FragDepth = replay_occlusion_depth();

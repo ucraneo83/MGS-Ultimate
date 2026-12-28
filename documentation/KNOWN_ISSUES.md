@@ -4,8 +4,8 @@
 - **Fixed by us (patch 0021): HD rooms were missing in every game started with NEW GAME.** Many rooms have been seen only from test starts, not while playing through.
 - **Fixed by us (patch 0020): a film's sound could stop for seconds** after the machine had held the game up. What remains: while something else blocks the disk or all cores, the film itself waits for that time.
 - **Open after the owner's play of candidate 28 (2026-12-28):** below the quay the dock is the original's (pool, lamps, water) since candidate 31: Twin Snakes has only painted
-  mirror images there. At the heliport the walkway has Twin Snakes' open railing where the original has a solid wall, so the film from there shows the helicopter's lit underside, which the original hides. Fine slats and gratings of the new rooms
-  shimmer while a film's camera moves (lift shaft, dock). The torn-looking edges of the forklift's
+  mirror images there. At the heliport the walkway has Twin Snakes' open railing where the original has a solid wall, so the film from there shows the helicopter's lit underside, which the original hides. Fine slats and gratings
+  should shimmer less since candidate 33 (patch 0027), seen so far in the lift only; what is thinner than a dot can still flicker a little. The torn-looking edges of the forklift's
   frame are Twin Snakes' painted wear on a very small picture (32 dots wide), not a fault of the enlarging.
 - **Changed against the original on purpose (patch 0026):** the rotor's wind at the heliport is hidden by what stands well before it; on the console it lies over the helicopter. Smoke of other kinds was tested against what is before it already; three
   effects that lie on the ground (footprints, shadows, rings on water) still are not.
@@ -104,6 +104,7 @@
 - **Open after the tours of 2026-12-28:** in the cave a lit rock face stands in the dark where the original is black (since the first HD rooms). In the helicopter film on the roof a thin white wedge shows at the right edge for a moment while one shot fades into the next.
   In the blast furnace two dark shapes stand at the lower edge of the picture at two places. Three of the five versions of the tank hangar (`s02a`, `s02c`, `s02e`) can still show a lit band outside the walls; in `s02b` and `s02d` it is gone.
 - **Dock, on purpose:** the crane's beam is Twin Snakes' closed one, where the original has a lattice one sees through (candidate 32). The puddles there mirror what the original's do: walls, the lamp, the lift's front, not Snake.
+- **Seen once (2026-12-28), cause not known:** in one of three starts of the AppImage under Linux, while the disk was busy, reading a room from `rooms.mgshd` failed, and the original's room was shown ("the rooms of stage s08b are damaged" in the log). The file is sound. The program does not try a second time; it should.
 - **Not done:** the story played from start to end through its doors and lifts; the speed of the new rooms on a Steam Deck (they hold up to a quarter more triangles).
 - **Test starts of REX's hall need story value 253.** At 252, which the game never brings there, the script goes to `select`, a menu of the developers left on the disc. It is not translated (nor are the other test menus and the
   VR stages on the disc), so the program stops with "unmapped call to 0x800C5BDC". Every constructor in the tables of the 73 translated stages has its code (checked 2026-12-27).
