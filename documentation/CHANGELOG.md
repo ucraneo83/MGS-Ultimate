@@ -16,12 +16,13 @@ The owner played candidate 27 and found faults within minutes that our spot chec
   the lens, and so do we now.
 - `light.py` is a third check: light where the original is black, and the other way round. `every_camera.py` with `SKY=` finds what stands before the open sky.
 - **A safety net.** Our own rules had taken things away and put nothing in their place: a tower of beams in the room where Baker is tied up, parts of a wall in the snipers' hallway, the plate of REX's back on which the last film stands, canvas of trucks. Now each room is
-  looked at from its cameras once more when it is finished, and what the original shows there and the room has lost comes back as the original's surface.
+  looked at from its cameras once more when it is finished, and what the original shows there and the room has lost comes back as the original's surface. A thing with a new body a little aside is not lost: else scraps of the old crate stuck out of the new one.
 - **Elsewhere:** splinters of old rock in the snow of the heliport, bright frames of lamps in the air (cells), a beam of the crane before the camera (tank hangar), rocks on the original's black lids (cave), a wall across a way and before a camera (blast furnace), a gate across
   the escape garage, too much frost on the tower's walkway.
 - **The original's pictures are enlarged smoothly** where they stand in the scene (the pod, screens, what is left of the old rooms); menus and letters stay as they were.
 - **Launcher:** Play takes the switches as they are shown, saved or not. Before, a change without "Save settings" did nothing. HD characters and HD rooms no longer depend on each other.
 - Not done: the story played from start to end; the areas were looked at one by one, not through their doors and lifts.
+- `mgs-runtime.exe`: SHA-256 2e5f48c6...; AppImage: SHA-256 38f32567...; `rooms.mgshd`: 241,882,812 bytes, SHA-256 3d8b2d88...
 
 ## 2026-12-28 - What the owner saw on the Deck: opening and dock (Windows candidate 25, Steam Deck candidate 27, patch 0022, new `characters.mgshd`; `rooms.mgshd` stays)
 - **Submarine "very dark and plain":** Twin Snakes' hull was a black shape there, darkened by us to fit one measured spot, and pieces of it jumped from picture to picture against the moving light of the water, which the original has as a
