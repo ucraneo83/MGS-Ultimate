@@ -129,7 +129,10 @@ MOUND = [((7440, 1500, -16060), (8560, 1660, -14940))]  # snow round a tree, rig
 # A door which stands further along the same wall there: the two stretches of wall change places. Across from, to; along from, middle, to.
 LAB = [(0, 5240, 5660, 2, 5850, 6850, 9150)]
 STAGES = {
-    's00a': dict(of=[('area01a', (0, 0, 0))], zones=(POOL,), state='dock', deep=(-1550, .45), away=LANDING, whole_away=PANEL + LIFT, own=VAULT),
+    # The dock's pool: below the quay Twin Snakes has no walls, only painted mirror images of the dock for its own water. Seen from under
+    # water they stood where the original has its lit wall, and its lamps were dark (owner, 2026-12-28). Below the quay both stages of the
+    # dock are the original's: the pool which the game waves, with its lamps, under the original's water.
+    's00a': dict(of=[('area01a', (0, 0, 0))], state='dock', dry=-30, away=LANDING, whole_away=PANEL + LIFT, own=VAULT),
     's01a': dict(of=[('area02a', (0, 0, 0))], reach=5000),
     's02a': dict(of=[('area04a', (0, 0, 0))], away=EDGE, through=CORNER, beyond=LEDGE),
     's02b': dict(of=[('area04a', (0, 0, 0))], away=GRATING + EDGE, own=GRATING, through=CORNER, beyond=LEDGE, whole_away=OUTSIDE),
@@ -184,9 +187,8 @@ STAGES = {
     's18a': dict(of=[('area26a', (0, 0, 15000))], more={0x0A7211E9: (3600, 0, 50), 0x0A81684B: (0, 0, 15000)}, bend=REX_BACK, twice=REX_GUN, sides=REX_RAILS, fill=[((-100, 8800, -8900), (5400, 12600, -1800))]),
     's19a': dict(of=[('2:area27a', (0, 0, 0))], away=GATE),
     's20a': dict(of=[('2:demo51a', (0, 0, 0))], things=WRECKS, fill=SNOW),
-    # The film of the arrival: its camera dives. The new pool, waving with the game's water, rose in black spikes before the lens and hid
-    # the original's lit walls (owner, 2026-12-28). Below the water line this stage is the original's alone, as the film was made for.
-    'd00a': dict(of=[('area01a', (0, 0, 0))], dry=-1490, away=LANDING, whole_away=PANEL + LIFT, own=VAULT),
+    # The film of the arrival: its camera dives. The new pool, waving with the game's water, rose in black spikes before the lens.
+    'd00a': dict(of=[('area01a', (0, 0, 0))], dry=-30, away=LANDING, whole_away=PANEL + LIFT, own=VAULT),
     'd01a': dict(of=[('area02a', (0, 0, 0))], reach=5000),
     'd03a': dict(of=[('area05a', (0, 0, 0))], **CELLS),
     'd16e': dict(of=[('2:area24a', (0, 0, -4325))], away=BALCONY, own=BALCONY),

@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 2026-12-28 - The lamps of the dock's pool shine under water (Windows candidate 29, Steam Deck candidate 31; only `rooms.mgshd` is new)
+- **"The dim lamps under water"** (owner). They were not lamps. Between the quay and the water line Twin Snakes has no walls at all, only painted mirror images of the dock, its way of showing reflections on its own water. Seen from below in the
+  film of the arrival they stood where the original has a tall wall with bright lamps, and the lamps painted on them are dark.
+- Below the quay both stages of the dock are the original's now (`dry=-30` in `d00a` and `s00a`): the pool which the game waves, with its lamps, under the original's water. Seen beside the console's pictures: under water the lit wall is
+  there; from above, in the film and in play, the lamps glow under the surface as on the console. The new pool of candidate 28, which waved itself, is gone with this; so are Twin Snakes' reflections of the dock in the water.
+- Tests: a real NEW GAME to the dock with the installed files (rooms entered: 2), the installed Windows version in a film and in play without errors, a walk round the dock in play. The programs are those of candidate 28 and 30.
+- `rooms.mgshd`: 240,529,628 bytes, SHA-256 0c24578f...; AppImage (2729bb76...) and `characters.mgshd` (bc6f22fc...) as before.
+
 ## 2026-12-28 - The rotor's wind no longer lies across the helicopter (Windows candidate 28, Steam Deck candidate 30, patch 0026; only the AppImage is new for the Deck)
 - **"A particle makes the helicopter's texture behind it disappear"** (owner, at the heliport, with a photo). Found in the shot with the guard in the blue coat before the helicopter: white bands of the rotor's wind lay across the lower hull and over
   the guard. The wind rings are one of four effects that lie on the ground and are therefore not tested against what is before them, or the ground they lie on would hide them. So they were drawn over everything, the hull included. The console
@@ -14,7 +22,7 @@
 The owner played candidate 28 on the Deck and sent faults with photos. Each was looked for in recordings with every second picture, ours beside the console's.
 - **Black shapes flickering under water at the dock.** Our fault, from candidate 28: the new pool waves with the game's water, and in the film of the arrival the camera dives into it. Its dark floor rose in jagged spikes before the lens, another
   shape in every picture. In the film's stage (`d00a`) everything below the water line is the original's again (`dry`); the stage one plays in keeps the new pool. Seen in the film: the shapes are gone. Still unlike the original: the lamps in
-  the pool's walls above the line are Twin Snakes' dim grilles.
+  the pool's walls above the line are Twin Snakes' dim grilles (corrected in the entry of the lamps above).
 - **The lift came through the wall of its shaft.** The dock's lift is the original's, 3000 deep and flush with the original's back wall; Twin Snakes' shaft is about 250 shallower. Its rails and two beams on the back wall stood inside the cage. They
   are left out (`LIFT`), in the film's stage and in play. Measured: nothing of the new room reaches into the lift's way any more; in the film the original's lamp tubes show again beside it.
 - **The camera on the pod was askew after moving.** It went with the original's camera part, which swings up to 60 units before Twin Snakes' rounder nose and turns 29 degrees further than its place on the rail. It goes with the first of the

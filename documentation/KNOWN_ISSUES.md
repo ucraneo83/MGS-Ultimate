@@ -3,8 +3,8 @@
 - **Fixed by us (patch 0018): ticks in the sound, and sound behind the picture after loading.** Measured on this PC, not on a Deck. See `CHANGELOG.md`.
 - **Fixed by us (patch 0021): HD rooms were missing in every game started with NEW GAME.** Many rooms have been seen only from test starts, not while playing through.
 - **Fixed by us (patch 0020): a film's sound could stop for seconds** after the machine had held the game up. What remains: while something else blocks the disk or all cores, the film itself waits for that time.
-- **Open after the owner's play of candidate 28 (2026-12-28):** a line in the middle of the picture during the pan over the dock was reported and not found by us. Under water at the dock the lamps in the pool's walls are Twin Snakes' dim grilles,
-  the original's shine. At the heliport the walkway has Twin Snakes' open railing where the original has a solid wall, so the film from there shows the helicopter's lit underside, which the original hides. Fine slats and gratings of the new rooms
+- **Open after the owner's play of candidate 28 (2026-12-28):** a line in the middle of the picture during the pan over the dock was reported and not found by us. Below the quay the dock is the original's (pool, lamps, water) since candidate 31: Twin Snakes has only painted
+  mirror images there. At the heliport the walkway has Twin Snakes' open railing where the original has a solid wall, so the film from there shows the helicopter's lit underside, which the original hides. Fine slats and gratings of the new rooms
   shimmer while a film's camera moves (lift shaft, dock). The correction of the edges of the original's enlarged pictures (patch 0025) was not seen on the forklift itself.
 - **Changed against the original on purpose (patch 0026):** the rotor's wind at the heliport is hidden by what stands well before it; on the console it lies over the helicopter. Smoke of other kinds was tested against what is before it already; three
   effects that lie on the ground (footprints, shadows, rings on water) still are not.

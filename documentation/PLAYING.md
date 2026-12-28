@@ -52,6 +52,8 @@ Walls to bump into, guards and cameras are the original's, so here and there a c
 If the AppImage does not start, the Windows ZIP can be tried through Proton in the same way.
 
 ### Deck checklist
+- [ ] New on 2026-12-28, later still (candidate 31, **only `rooms.mgshd` is new**): the dock under water as Snake arrives: do the lamps in the pool's walls shine? And from the landing in play: do they glow under the water, and does the water look
+  right to you without Twin Snakes' reflections?
 - [ ] New on 2026-12-28, later (candidate 30, **only the AppImage is new**; allow running as a program again): the heliport, the helicopter with the guard in the blue coat before it: is the hull clear now, with the wind only on the ground?
   Does the same show anywhere else, with smoke or steam before a person or a machine?
 - [ ] New on 2026-12-28, afternoon (candidate 29, **all three files are new**: AppImage, `characters.mgshd`, `rooms.mgshd`; allow running as a program again): the opening: does the small camera on the pod stay on its rail while
