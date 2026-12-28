@@ -1,0 +1,54 @@
+--- /dev/null a/engine/ps1Runtime/include/runtime/spu/spu.h
++++ b/engine/ps1Runtime/include/runtime/spu/spu.h
+@@ -128,6 +128,8 @@
+   void enableGuestClock() { guestClock_ = true; }
+   bool guestClockEnabled() const { return guestClock_; }
+   void accrueSamples(uint32_t count);
++  // 0.2 seconds: more than the busiest scene needs between two pictures.
++  static constexpr uint64_t MOST_CLOCK_CREDIT = SAMPLE_RATE / 5;
+   bool serviceClock();
+   bool clockDue();
+ 
+--- /dev/null a/engine/ps1Runtime/src/spu/spu.cpp
++++ b/engine/ps1Runtime/src/spu/spu.cpp
+@@ -1223,6 +1223,14 @@
+ void SPU::accrueSamples(uint32_t count) {
+   std::lock_guard lock(mutex_);
+   clockSamplesPending_ += count;
++  // When the machine holds the game up for longer, that time is lost for all:
++  // the drive keeps eight sectors of it. Paid in full, the sound ran ahead
++  // through a film's buffer of one second, and the film stood still until the
++  // drive had caught up.
++  if (guestClock_ && clockSamplesPending_ > MOST_CLOCK_CREDIT) {
++    ps1::metrics::count("spu.discarded_clock_samples", clockSamplesPending_ - MOST_CLOCK_CREDIT);
++    clockSamplesPending_ = MOST_CLOCK_CREDIT;
++  }
+ }
+ 
+ bool SPU::clockDue() {
+--- /dev/null a/engine/ps1Test/runtime/test_spu.cpp
++++ b/engine/ps1Test/runtime/test_spu.cpp
+@@ -675,6 +675,23 @@
+   }
+ }
+ 
++// The game's clock of the sound
++
++TEST(SpuGuestClockTest, TimeTheMachineLostIsNotPaidBack) {
++  SPU spu;
++  spu.enableGuestClock();
++  for (int tick = 0; tick < 12; ++tick) spu.accrueSamples(735); // a slow picture
++  EXPECT_EQ(spu.snapshot().clockSamplesPending, 12u * 735u);
++  for (int tick = 0; tick < 120; ++tick) spu.accrueSamples(735); // two seconds
++  EXPECT_EQ(spu.snapshot().clockSamplesPending, SPU::MOST_CLOCK_CREDIT);
++  uint32_t visits = 0;
++  while (spu.clockDue() && visits < 100) {
++    spu.serviceClock();
++    ++visits;
++  }
++  EXPECT_EQ(spu.snapshot().clockSamplesPending, 0u);
++}
++
+ // The queue between the game's clock and the sound card (sound_queue.h)
+ 
+ namespace {

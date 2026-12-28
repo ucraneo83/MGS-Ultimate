@@ -103,14 +103,11 @@ MACHINES = {
              parts={12: 0, 1: 1, 2: 2, 4: 3, 5: 4, 6: 5, 7: 5, 8: 6, 9: 7, 10: 7, 11: 8, 13: 9, 14: 9}),
     'rex left leg': M((14489,), [('area25a', 0x0AA155F8)], 'boxes', parts=LEG),
     'rex right leg': M((14490,), [('area25a', 0x0AA155F8)], 'boxes', parts=LEG_R),
-    # The light of the water on the original's hull is a see-through skin around it, which would stand off the HD hull with a second
-    # pair of fins. Here the HD hull itself wears the light: the same corners, so both lie exactly on each other.
-    'submarine light': M((19143,), [('demo50a', 0x0A81738B)], 'move', scale=(.97, .97, .982), shift=(0, 0, 0), part=0, drop=lambda m: m == 0,
-                         light=38095),
-    'submarine': M((19142,), [('demo50a', 0x0A81738B)], 'move', scale=(.97, .97, .982), shift=(0, 0, 0), parts={0: 1}, part=0,
-                   gain=.36, repeats=.002),
+    # The submarine stays the original's: its light of the water is a second skin which moves over a textured hull. Twin Snakes' hull was
+    # a black shape in the opening, and with that light laid on it pieces of both jumped from picture to picture (seen by the owner, 2026-12-28).
     # Only the closed pod: the films are staged for the original's cabin and hatch, and Snake goes through walls and pipes of this one.
-    'pod closed': M((19154,), [('demo50a', 0x0A81738D)], 'move', scale=(5.26, 5.26, 6.25), shift=(1927.8, -565.5, 2060), part=0, gain=1.9),
+    'pod closed': M((19154,), [('demo50a', 0x0A81738D)], 'move', scale=(5.26, 5.26, 6.25), shift=(1927.8, -565.5, 2060), part=0, gain=1.9,
+        rail=(3, (0, 0, 1800), -23.3)),
     'pod far': M((19157,), [('demo50a', 0x0A81738D)], 'move', scale=(5.26, 5.26, 6.25), shift=(1927.8, -565.5, 2060), part=0, gain=1.9),
     # The moving light on both hulls is a model of its own (19143, 19160), just outside: these stay a little smaller.
     'raven gun': M((967, 12425), [('area23a', 0x0AB44798), ('area23a', 0x0A8438CD)], 'free', onto=((0, 1), (6, 7, 8, 9)),
@@ -216,7 +213,7 @@ ONE_SIDED = {
     'jeep parked', 'jeep wrecks', 'johnny kneeling', 'johnny lying', 'ketchup', 'left wheel', 'level card',
     'liquid at the controls', 'monitor', 'mouse', 'nose wheels', 'parked tank', 'parked tank hull', 'pod closed', 'pod far',
     'ration', 'raven gun', 'raven gun barrels', 'red crate', 'rex', 'rex left leg', 'rex missile', 'rex right leg',
-    'right wheel', 'stag', 'stealth device', 'submarine', 'submarine light', 'tank', 'tank drum', 'torture machine',
+    'right wheel', 'stag', 'stealth device', 'tank', 'tank drum', 'torture machine',
     'tracks left', 'tracks right', 'wolf dog',
 }
 
@@ -497,6 +494,13 @@ def build(name, cache, disc, picture, pack):
                 V[:, 1] = np.maximum(V[:, 1], m['floor'])
             if 'touch' in m:
                 m['touch'](V)
+            if 'rail' in m:  # the camera at the tip runs on a rail round the nose: here it stands in the middle, the original's part begins aside
+                p, middle, angle = m['rail']
+                tip = (np.abs(V[F][..., :2]) < 56).all((1, 2)) & (V[F][..., 2] > 2227).all(1)
+                k, g = np.unique(F[tip]), np.radians(angle)
+                turned = np.array([[np.cos(g), 0, np.sin(g)], [0, 1, 0], [-np.sin(g), 0, np.cos(g)]])
+                V[k], N[k], part[k] = (V[k] - middle) @ turned.T + middle, N[k] @ turned.T, p
+                note.append(f'camera of {tip.sum()} triangles on part {p}')
             if 'head' in m:  # it turns: everything above the neck, whatever mesh it is in
                 part[(V[:, 1] > -335) & (np.abs(V[:, 0]) < 145) & (V[:, 2] < 2345)] = m['head']
         elif m['way'] == 'boxes':

@@ -1,0 +1,215 @@
+--- /dev/null a/engine/ps1Runtime/src/frontend.cpp
++++ b/engine/ps1Runtime/src/frontend.cpp
+@@ -51,7 +51,7 @@
+   bool running=true, busy=false, hidden=false, waiting=false, focus=true;
+   bool fullscreen=false, vsync=false, mute=false, fast=true;
+   bool ambientOcclusion=true;
+-  bool hdSnake=true, hdSnakeAvailable=false;
++  bool hdSnake=true, hdSnakeAvailable=false, hdRooms=true, hdRoomsAvailable=false;
+   int resolution=3, volume=100, choosing=0;
+   constexpr int heights[]{720,1080,1440,2160};
+   const char *labels[]{"720p (Deck)","1080p","1440p","2160p / 4K"};
+@@ -115,6 +115,8 @@
+           ambientOcclusion=toml::find_or<bool>(state,"ambient_occlusion",true);
+           hdSnake=toml::find_or<bool>(state,"hd_snake",true);
+           hdSnakeAvailable=toml::find_or<bool>(state,"hd_snake_available",false);
++          hdRooms=toml::find_or<bool>(state,"hd_rooms",true);
++          hdRoomsAvailable=toml::find_or<bool>(state,"hd_rooms_available",false);
+           volume=toml::find<int>(state,"volume");
+           const int height=toml::find<int>(state,"presentation_height");
+           for (int i=0;i<4;++i) if (height==heights[i]) resolution=i;
+@@ -198,12 +200,16 @@
+         ImGui::Checkbox("Fast loading",&fast); ImGui::SameLine(); ImGui::Checkbox("Mute",&mute);
+         ImGui::Checkbox("Ambient occlusion",&ambientOcclusion);
+         if (hdSnakeAvailable) { ImGui::SameLine(); ImGui::Checkbox("HD characters",&hdSnake); }
++        if (hdSnakeAvailable && hdRoomsAvailable) {
++          // They go with the HD characters: without those the original game shows.
++          ImGui::SameLine(); ImGui::BeginDisabled(!hdSnake); ImGui::Checkbox("HD rooms",&hdRooms); ImGui::EndDisabled();
++        }
+         ImGui::SliderInt("Volume",&volume,0,100);
+         if (ImGui::Button("Save settings",ImVec2(-1,42))) {
+           auto v=action("settings"); v["presentation_height"]=heights[resolution];
+           v["fullscreen"]=fullscreen; v["vsync"]=vsync; v["fast_loading"]=fast;
+           v["ambient_occlusion"]=ambientOcclusion;
+-          v["hd_snake"]=hdSnake;
++          v["hd_snake"]=hdSnake; v["hd_rooms"]=hdRooms;
+           v["mute"]=mute; v["volume"]=volume; send(v);
+         }
+       }
+--- /dev/null a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
++++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
+@@ -2394,7 +2394,12 @@
+   metrics::count("mgs.mesh.candidate_packets");
+   // This is a diagnostic correctness gate, not an identity heuristic: the
+   // complete source/pose/packet association above is required independently.
+-  if (!std::isfinite(maxError) || maxError > 4.0) {
++  // Effects are placed with the camera of the moment they were moved. When it
++  // swings, they stand some pixels from where this frame's camera has them (4.0 to
++  // 13 over the submarine's sonar). Refused, they jumped for a picture to the place
++  // which the console's narrower one gives them: flashes beside where they belong.
++  const double farthest = face->procedural ? 32.0 : 4.0;
++  if (!std::isfinite(maxError) || maxError > farthest) {
+     metrics::count("mgs.mesh.pose_rejected");
+     for (uint32_t k = 0; k < 4; ++k)
+       metrics::trace(
+--- /dev/null a/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
++++ b/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
+@@ -703,7 +703,9 @@
+           {"lamp.c",32,SurfaceKind::Glow}, {"asiato.c",32,SurfaceKind::Footprint}, {"asiato2.c",32,SurfaceKind::Footprint},
+           {"wsurface.c",40,SurfaceKind::Water}, {"cape.c",32,SurfaceKind::Cloth},
+           {"windcrcl.c",36,SurfaceKind::Wind},
+-          {"ripple.c",36,SurfaceKind::Ripple},
++          // ripple.c is left to its own eight pieces: the complete ring made here
++          // lay over a swimmer's chest, where the original's lies behind him, and
++          // was white where the original only bends the light of the water.
+           {"plasma_h.c",40,SurfaceKind::Electricity}, {"plasma_l.c",40,SurfaceKind::Electricity},
+           {"blood.c",36,SurfaceKind::Blood}, {"d_bloodr.c",32,SurfaceKind::Blood},
+           {"blood_cl.c",32,SurfaceKind::Liquid}, {"d_bloods.c",32,SurfaceKind::Liquid},
+--- /dev/null a/scripts/mgs_alpha.py
++++ b/scripts/mgs_alpha.py
+@@ -9,6 +9,7 @@
+ from dataclasses import dataclass
+ import hashlib
+ import json
++import struct
+ import os
+ from pathlib import Path
+ import platform
+@@ -149,7 +150,7 @@
+                 e='l2', r='r2', return_='start', backspace='select')
+ BINDINGS['return'] = BINDINGS.pop('return_')
+ DEFAULTS = dict(schema=1, presentation_height=2160, fullscreen=False, vsync=False,
+-                volume=100, mute=False, fast_loading=True, ambient_occlusion=True, hd_snake=True, bindings=BINDINGS)
++                volume=100, mute=False, fast_loading=True, ambient_occlusion=True, hd_snake=True, hd_rooms=True, bindings=BINDINGS)
+ # Optional and made by the player from their own discs; never packaged.
+ HD_MODELS = Path('hd/characters.mgshd'), Path('hd/snake.mgshd')  # the older file holds Snake only
+ 
+@@ -175,9 +176,28 @@
+     return hd_file(paths, (HD_ROOMS,), environ)
+ 
+ 
++def hd_rooms_missing(path):
++    # Bytes which a copy that broke off lacks; None: no file of this kind.
++    with Path(path).open('rb') as f:
++        magic, stages, pictures, _, _ = struct.unpack('<8s4I', f.read(24).ljust(24, b'\0'))
++        if magic != b'MGSROOM1' or stages > 256 or pictures > 65536:
++            return None
++        table = f.read(stages * 24 + pictures * 16)
++    if len(table) < stages * 24 + pictures * 16:
++        return 1
++    ends = [offset + size for _, offset, size, _ in struct.iter_unpack('<QQII', table[:stages * 24])]
++    ends += [offset + width * height * 4 for width, height, offset in struct.iter_unpack('<IIQ', table[stages * 24:])]
++    return max(0, max(ends, default=0) - Path(path).stat().st_size)
++
++
+ def hd_found(paths, environ=None):
+     models, rooms = hd_snake_file(paths, environ), hd_rooms_file(paths, environ)
+     if models and rooms:
++        missing = hd_rooms_missing(rooms)
++        if missing is None:
++            return 'HD characters found. This rooms.mgshd is not a file of HD rooms: copy it again.'
++        if missing:
++            return 'HD characters found. rooms.mgshd is NOT COMPLETE, the rooms are the original ones: copy it again.'
+         return 'HD characters and HD rooms found.'
+     if models:
+         return 'HD characters found, but no rooms.mgshd: the rooms are the original ones.'
+@@ -260,7 +280,7 @@
+ def validate_settings(value):
+     # Schema 1 profiles written before SSAO keep all preferences; the new
+     # presentation toggle receives its default without rewriting the file.
+-    newer = {'ambient_occlusion', 'hd_snake'}
++    newer = {'ambient_occlusion', 'hd_snake', 'hd_rooms'}
+     if isinstance(value, dict) and set(DEFAULTS) - newer <= set(value) <= set(DEFAULTS):
+         value = {k: value.get(k, DEFAULTS[k]) for k in DEFAULTS}
+     if (not isinstance(value, dict) or set(value) != set(DEFAULTS) or
+@@ -270,7 +290,7 @@
+         raise ValueError('Presentation height must be 720, 1080, 1440 or 2160.')
+     if type(value['volume']) is not int or not 0 <= value['volume'] <= 100:
+         raise ValueError('Volume must be between 0 and 100.')
+-    for key in ('fullscreen', 'vsync', 'mute', 'fast_loading', 'ambient_occlusion', 'hd_snake'):
++    for key in ('fullscreen', 'vsync', 'mute', 'fast_loading', 'ambient_occlusion', 'hd_snake', 'hd_rooms'):
+         if type(value[key]) is not bool:
+             raise ValueError(f'{key} must be true or false.')
+     if not isinstance(value['bindings'], dict) or not value['bindings']:
+@@ -453,7 +473,8 @@
+         if options['hd_snake'] and not reference and hd_model:
+             env['PS1_MGS_HD_SNAKE']=str(hd_model)
+             hd_rooms=hd_rooms_file(paths)
+-            if hd_rooms:env['PS1_MGS_HD_ROOMS']=str(hd_rooms)
++            # Empty: none, also when the file lies beside the characters.
++            env['PS1_MGS_HD_ROOMS']=str(hd_rooms) if hd_rooms and options['hd_rooms'] else ''
+         if (root/'bin/shaders').is_dir():env['PS1RECOMP_VULKAN_SHADER_DIR']=str(root/'bin/shaders')
+         if headless_frames:
+             if not 1 <= headless_frames <= 100000:raise ValueError('Invalid headless frame limit.')
+@@ -594,8 +615,8 @@
+     opts=settings(paths);height=tk.StringVar(value=str(opts['presentation_height']));volume=tk.IntVar(value=opts['volume'])
+     ttk.Label(prefs,text='Risoluzione Vulkan (16:9 fisso; simulazione originale invariata)').pack(anchor='w')
+     ttk.Combobox(prefs,textvariable=height,values=HEIGHTS,state='readonly').pack(fill='x',pady=5)
+-    toggles={k:tk.BooleanVar(value=opts[k]) for k in ('fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake')}
+-    for k,label in (('fullscreen','Avvia a schermo intero'),('vsync','VSync della presentazione'),('mute','Disattiva audio'),('fast_loading','Caricamenti rapidi'),('ambient_occlusion','Occlusione ambientale'),('hd_snake','Personaggi HD')):
++    toggles={k:tk.BooleanVar(value=opts[k]) for k in ('fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake','hd_rooms')}
++    for k,label in (('fullscreen','Avvia a schermo intero'),('vsync','VSync della presentazione'),('mute','Disattiva audio'),('fast_loading','Caricamenti rapidi'),('ambient_occlusion','Occlusione ambientale'),('hd_snake','Personaggi HD'),('hd_rooms','Ambienti HD (con i personaggi HD)')):
+         ttk.Checkbutton(prefs,text=label,variable=toggles[k]).pack(anchor='w')
+     ttk.Label(prefs,text='Volume').pack(anchor='w');tk.Scale(prefs,from_=0,to=100,orient='horizontal',variable=volume).pack(fill='x')
+     ttk.Label(prefs,text='Tastiera: un tasto = pulsante per riga (es. z = cross)').pack(anchor='w',pady=(8,0))
+--- /dev/null a/scripts/mgs_couch.py
++++ b/scripts/mgs_couch.py
+@@ -38,7 +38,7 @@
+         alpha.import_discs(paths,[Path(action['disc1']),Path(action['disc2'])],progress)
+     elif command=='settings':
+         opts=alpha.settings(paths)
+-        for k in ('presentation_height','volume','fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake'):
++        for k in ('presentation_height','volume','fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake','hd_rooms'):
+             if k in action:opts[k]=action[k]
+         alpha.atomic_json(paths.settings,alpha.validate_settings(opts))
+         progress('Settings saved for the next launch.')
+@@ -66,8 +66,9 @@
+             opts=alpha.settings(paths)
+             write_state(state,dict(status=message,busy=busy,hide=hide,installed=paths.installation.is_file(),
+                 hd_snake_available=alpha.hd_snake_file(paths) is not None,
++                hd_rooms_available=alpha.hd_rooms_file(paths) is not None,
+                 data=str(paths.data),version=alpha.metadata()['version'],
+-                **{k:opts[k] for k in ('presentation_height','volume','fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake')}))
++                **{k:opts[k] for k in ('presentation_height','volume','fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake','hd_rooms')}))
+         update('Import both USA v1.0 discs, or play your installed game. '+alpha.hd_found(paths))
+         env=dict(os.environ,MGS_CONTROLLER_CONFIG=str(paths.config/'controllers.toml'))
+         process=subprocess.Popen([str(frontend),str(state),str(request),'1' if big_picture else '0'],cwd=root,env=env,
+--- /dev/null a/scripts/tests/test_mgs_alpha.py
++++ b/scripts/tests/test_mgs_alpha.py
+@@ -2,6 +2,7 @@
+ from copy import deepcopy
+ import io
+ import json
++import struct
+ import os
+ from pathlib import Path
+ import subprocess
+@@ -92,13 +93,13 @@
+         with self.assertRaises(ValueError):alpha.quoted(self.base/'tab\tpath')
+ 
+     def test_legacy_settings_gain_ssao_without_changing_existing_preferences(self):
+-        old=deepcopy(alpha.DEFAULTS);del old['ambient_occlusion'];del old['hd_snake']
++        old=deepcopy(alpha.DEFAULTS);del old['ambient_occlusion'];del old['hd_snake'];del old['hd_rooms']
+         old['fullscreen']=True;old['volume']=37
+         self.paths.config.mkdir(parents=True)
+         self.paths.settings.write_text(json.dumps(old))
+         before=self.paths.settings.read_bytes()
+         loaded=alpha.settings(self.paths)
+-        self.assertTrue(loaded['ambient_occlusion'])
++        self.assertTrue(loaded['ambient_occlusion']);self.assertTrue(loaded['hd_rooms'])
+         self.assertTrue(loaded['fullscreen']);self.assertEqual(loaded['volume'],37)
+         self.assertEqual(self.paths.settings.read_bytes(),before)
+         loaded['ambient_occlusion']=False
+@@ -123,7 +124,12 @@
+         old=self.paths.data/alpha.HD_MODELS[0];old.parent.mkdir(parents=True);old.write_bytes(b'x')
+         self.assertIsNone(alpha.hd_rooms_file(self.paths,env))
+         self.assertIn('no rooms.mgshd',alpha.hd_found(self.paths,env))
++        whole=struct.pack('<8s4I',b'MGSROOM1',1,1,8,0)+struct.pack('<QQII',1,64,8,0)+struct.pack('<IIQ',2,2,72)+bytes(24)
+         rooms=image.parent/'rooms.mgshd';rooms.write_bytes(b'x')
++        self.assertIn('not a file of HD rooms',alpha.hd_found(self.paths,env))
++        for length in (30,70,80):  # a copy which broke off
++            rooms.write_bytes(whole[:length]);self.assertIn('NOT COMPLETE',alpha.hd_found(self.paths,env))
++        rooms.write_bytes(whole)
+         self.assertEqual(alpha.hd_rooms_file(self.paths,env),rooms)
+         self.assertEqual(alpha.hd_snake_file(self.paths,env),old)
+         self.assertEqual(alpha.hd_found(self.paths,env),'HD characters and HD rooms found.')

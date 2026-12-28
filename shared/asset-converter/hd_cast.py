@@ -111,9 +111,9 @@ CAST = {
     'snow guard': ((2477,), [P('area01a', 0x0A26E012), EYES[0x0A26E012]], {'hem': (-235, -135)}),
     'tank gunner': ((7302,), [P('area01a', 0x0A26E012), EYES[0x0A26E012]], {'like': 2477, 'legless': True}),  # sits in the hatch
     'soldier': ((3034,), [P('area04a', 0x0A23E574), EYES[0x0A23E574]], {}),
-    'guard': ((3037,), [P('area04a', 0x0A23E574), EYES[0x0A23E574]], {}),
+    'guard': ((3037,), [P('area04a', 0x0A23E574), EYES[0x0A23E574]], {'like': 3034}),  # the one in the films has hands of his own to measure by
     'armoured soldier': ((5624,), [P('area04a', 0x0A914575), EYES[0x0A914575]], {}),
-    'armoured guard': ((3325,), [P('area04a', 0x0A914575), EYES[0x0A914575]], {}),
+    'armoured guard': ((3325,), [P('area04a', 0x0A914575), EYES[0x0A914575]], {'like': 5624}),
     'gas soldier': ((7594, 9227, 9228), [P('area09a', 0x0A112BEC), EYES[0x0A112BEC]], {}),
     'gas guard': ((7596,), [P('area09a', 0x0A112BEC), EYES[0x0A112BEC]], {}),
     'tower soldier': ((9850,), [P('demo09a', 0x0A656E74), EYES[0x0A656E74]], {}),
@@ -384,7 +384,10 @@ class Fit:
         shoulder, elbow, wrist = (7, 8, 9)
         low = lambda q, roles, of, at, other: np.percentile(q[np.isin(of, roles)][:, 1], at) if np.isin(of, roles).any() else other
         tip = low(hd, (4, 9), self.hrole, 1, B[10][1] - 140 * s)
-        otip = low(pts, (4, 9), self.owner, 3, y(9) - 130 * p) if self.arms else y(9) - 130 * p
+        # Some guards have their hands in one part with the forearm, and only a stump at the wrist: nothing to measure a hand by.
+        ends = pts[np.isin(self.owner, (4, 9))][:, 1]
+        self.stump = self.arms and len(ends) > 0 and np.ptp(ends) < 60
+        otip = low(pts, (3, 4, 8, 9) if self.stump else (4, 9), self.owner, 3, y(9) - 130 * p) if self.arms else y(9) - 130 * p
         high = y(shoulder) if self.arms else y(5) - 75 * p
         crotch, collar = y(10) - 17 * p, high + 32 * p
         jaw = V[(W[:, 12] > .95) & ~wig][:, 1].min()  # above it the head keeps its shape
@@ -436,7 +439,7 @@ class Fit:
                 12: (12,), 13: (13, 14), 14: (14, 13), 15: (15,)}.get(role, (role,))
         if not self.arms and role in (2, 3, 4):
             return self.line(2)
-        a, o = self.hd[np.isin(self.hrole, near)], self.pts[np.isin(self.owner, near)]
+        a, o = self.hd[np.isin(self.hrole, near)], self.pts[np.isin(self.owner, (role - 1, role) if self.stump and role in (4, 9) else near)]
         middle = role in (0, 1, 5, 6)
         if len(a) < 8 or len(o) < 8:
             return np.zeros(2), np.zeros(2)

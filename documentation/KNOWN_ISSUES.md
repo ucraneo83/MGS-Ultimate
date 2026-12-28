@@ -1,8 +1,8 @@
 # KNOWN ISSUES
 
 - **Fixed by us (patch 0018): ticks in the sound, and sound behind the picture after loading.** Measured on this PC, not on a Deck. See `CHANGELOG.md`.
-- **Open:** once in about 110 runs the sound of a film (1.24, about 12 seconds in) stopped for 6 seconds and then went on. It did not come back in two repeats of that place. A package was being built on the same disk at that time;
-  whether that was the cause is not known.
+- **Fixed by us (patch 0021): HD rooms were missing in every game started with NEW GAME.** Many rooms have been seen only from test starts, not while playing through.
+- **Fixed by us (patch 0020): a film's sound could stop for seconds** after the machine had held the game up. What remains: while something else blocks the disk or all cores, the film itself waits for that time.
 - **Not checked:** film 1.26 (25 seconds, a sister of 1.24 with the DARPA chief's cell). The test switch cannot start it: the game plays 1.24 or nothing. Neither its picture nor its sound was seen by us.
 - **Fixed by us (patch 0019): the first start stood still for half a minute.** What remains: about 10 seconds, once on every PC, and again when the graphics driver changes. See `CHANGELOG.md`.
 

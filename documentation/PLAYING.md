@@ -52,6 +52,8 @@ Walls to bump into, guards and cameras are the original's, so here and there a c
 If the AppImage does not start, the Windows ZIP can be tried through Proton in the same way.
 
 ### Deck checklist
+- [ ] New on 2026-12-28 (candidate 27, **AppImage and `characters.mgshd` are new**, `rooms.mgshd` stays; allow running as a program again): the rooms of Twin Snakes from the dock on. Opening: the submarine, the round screen of the sailor's console,
+  the camera on the vehicle's nose. Dock: the rings on the water, the guards' hands on their rifles. Do other films still flash? In the rooms: does Snake stand on the floor everywhere, does something hang in the air?
 - [ ] New on 2026-12-27, late night (candidate 25, **only the AppImage is new**; allow running as a program again): the same as candidate 24 with a quicker first start. Does the first picture come quickly?
 - [ ] New on 2026-12-27, night (candidate 24, **only the AppImage is new** if you already have candidate 23's `characters.mgshd` and `rooms.mgshd`; allow running as a program again): is the sound free of small ticks and crackles, and do voices
   fit the lips, also after a loading pause?

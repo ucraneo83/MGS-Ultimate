@@ -1,5 +1,26 @@
 # CHANGELOG
 
+## 2026-12-28 - What the owner saw on the Deck: opening and dock (Windows candidate 25, Steam Deck candidate 27, patch 0022, new `characters.mgshd`; `rooms.mgshd` stays)
+- **Submarine "very dark and plain":** Twin Snakes' hull was a black shape there, darkened by us to fit one measured spot, and pieces of it jumped from picture to picture against the moving light of the water, which the original has as a
+  second skin. The original's submarine is back, in high resolution, with its textured hull and that light. The file has 186 bodies now.
+- **Flashing beside the round screen of the sailor's console:** effects are placed with the camera of the moment they were moved. While it swings they stand 4.0 to 13 pixels off; our limit was 4, and what was over it jumped for a picture to
+  the place of the console's narrower picture. The limit for effects is 32 now. It holds for every effect in every scene and may be the cause of other flashes seen in films; that was not checked one by one.
+- **The camera on the delivery vehicle** runs round the nose on its rail again, as its sound says. Ours stood still in the middle.
+- **Rings on the water** where Snake comes out: drawn from the game's own pieces. The complete ring made by the upstream program was white and swallowed the small rings at his feet.
+- **Guards hold their rifles:** in seven figures (normal, armoured, gas, tower and snow guard, snow soldier, tank gunner) the hands stood 60 to 90 units beside the wrists. Their originals have the hands in one part with the forearm; our fit
+  measured by the stump that is left at the wrist. Looked at in the film at the dock; in play only measured.
+- **Launcher:** a switch of its own for the HD rooms (it goes with the HD characters), and it says when `rooms.mgshd` is not complete. Settings saved with it are refused by older versions.
+- `mgs-runtime.exe`: SHA-256 b392a52b...; AppImage: SHA-256 57b28c9f...; `characters.mgshd`: 149,678,396 bytes, SHA-256 53e96f8f...
+
+## 2026-12-28 - HD rooms in a game started with NEW GAME, and no standstill after a hold-up (Windows candidate 24, Steam Deck candidate 26, patches 0020 and 0021)
+- **The HD rooms were never shown in a normally started game**, in no version since they exist (Windows candidate 18, Deck candidate 19). The owner had said so more than once. The game keeps the name of a place in eight letters; after the
+  opening the last letter of "opening" stays behind every shorter name, and we compared all eight. Our tests jumped straight into places, where nothing is left over, so all of them showed the rooms. Statements about rooms in earlier entries
+  hold for such test starts only. Now compared up to the end of the name; checked from saved games of a real start at the dock and the heliport, before and after. Meryl's shut eyes in Mantis's room hung on the same comparison.
+- **A film's sound could stop for seconds.** Once in about 110 runs film 1.24 paused for 6 seconds. That moment was not caught again, but the same kind was provoked at will: with four busy cores and heavy writing on the same disk, up to
+  3 seconds. When the machine holds the game up, the sound clock was paid all of that time afterwards, the disc drive only its last 0.05 seconds: the sound ran through the film's buffer and the film waited for the drive. At most 0.2 seconds
+  are paid now. Holds of 0.3 to 2.5 seconds and the same load again: the sound goes on where it was, nothing is skipped.
+- `mgs-runtime.exe`: SHA-256 22913178...; AppImage: SHA-256 23363353...
+
 ## 2026-12-27, late night - No half minute of standing still at the first start (Windows candidate 23, Steam Deck candidate 25, patch 0019; both model files stay)
 - **Cause, measured:** at its first picture the program lets the graphics driver compile 32 programs, one after the other, ten of them for 2.5 to 4 seconds each: 27.9 of the 28 seconds. The driver (NVIDIA on this PC) remembers them by the
   name of the program file, so it hit the very first start, and changed graphics programs after an update.

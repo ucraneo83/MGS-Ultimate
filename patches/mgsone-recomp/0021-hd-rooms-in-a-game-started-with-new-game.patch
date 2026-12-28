@@ -1,0 +1,52 @@
+--- /dev/null a/engine/ps1Runtime/include/runtime/games/mgs_profile.h
++++ b/engine/ps1Runtime/include/runtime/games/mgs_profile.h
+@@ -10,6 +10,15 @@
+ inline constexpr std::string_view PROFILE_NAME = "mgs_usa_v1_0";
+ void configure(bool enabled, bool widescreen) noexcept;
+ bool active() noexcept;
++// The name of a stage as the game keeps it, eight bytes: what stands behind its
++// end is left over from a longer name before. After the opening every stage of a
++// played game had the g of "opening" behind it, and no HD room was recognised.
++constexpr uint64_t stageName(uint64_t raw) noexcept {
++  for (unsigned at = 0; at < 64; at += 8)
++    if ((raw >> at & 0xff) == 0)
++      return at ? raw & ((uint64_t(1) << at) - 1) : 0;
++  return raw;
++}
+ bool widescreen16x9() noexcept;
+ // Title, difficulty, options, briefing and other screens made of pictures: they
+ // are drawn and shown in 4:3 as a whole.
+--- /dev/null a/engine/ps1Runtime/src/games/mgs_scene.cpp
++++ b/engine/ps1Runtime/src/games/mgs_scene.cpp
+@@ -418,8 +418,8 @@
+   const uint32_t count = u16(c + 86), queue = u32(c + 88);
+   if (count > 256 || !ramRange(queue, uint64_t(count)*4)) { resetSceneCapture(); return; }
+   auto snap = std::make_shared<SceneSnapshot>();
+-  const uint64_t stage = uint64_t(m.read32(0x800ADB34u)) |
+-                         uint64_t(m.read32(0x800ADB38u)) << 32;
++  const uint64_t stage = stageName(uint64_t(m.read32(0x800ADB34u)) |
++                                   uint64_t(m.read32(0x800ADB38u)) << 32);
+   if (stage != stageIdentity) {
+     stageIdentity = stage;
+     ++sceneEpoch;
+--- /dev/null a/engine/ps1Test/runtime/test_mgs_profile.cpp
++++ b/engine/ps1Test/runtime/test_mgs_profile.cpp
+@@ -275,3 +275,18 @@
+   EXPECT_FALSE(bios.serveDrivePoll());
+   counter = before;
+ }
++
++TEST(MgsStageName, WhatALongerNameLeftBehindDoesNotCount) {
++  const auto raw = [](const char (&bytes)[9]) {
++    uint64_t value;
++    std::memcpy(&value, bytes, 8);
++    return value;
++  };
++  using ps1::games::mgs::stageName;
++  // As in the memory of a game which was started with NEW GAME.
++  EXPECT_EQ(stageName(raw("s00a\0\0g\0")), raw("s00a\0\0\0\0"));
++  EXPECT_EQ(stageName(raw("s08br\0g\0")), raw("s08br\0\0\0"));
++  EXPECT_EQ(stageName(raw("opening\0")), raw("opening\0"));
++  EXPECT_EQ(stageName(raw("eightlet")), raw("eightlet"));
++  EXPECT_EQ(stageName(0), 0u);
++}
