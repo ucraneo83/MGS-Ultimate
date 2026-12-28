@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 2026-12-27, night - Sound on its way to the sound card (Windows candidate 22, Steam Deck candidate 24, patch 0018; both model files stay)
+- **All films at normal speed, sound compared with the disc's own stream** (released files of candidates 21 and 23, 96 runs of 17 to 60 seconds and five more, 118 of 119 films; of long films the first 35 seconds or so).
+  In every film the sound the game makes has exactly the disc's speed and pitch (1.0000, no drift), begins within 0.2 seconds of the picture, has no holes and is never overdriven. The game ran at 99 to 100% of full speed.
+- **Between the game and the sound card there was a fault.** The game hands its sound over when it gets to it: late in a busy scene, then more than usual, and the card takes it by a clock of its own. The queue between them had no reserve
+  and nothing to even this out. It ran dry (a tick each time) or stayed nearly full: after any stop, such as loading, the sound stayed about 200 ms behind the picture, and what was too much was cut off hard (another tick).
+- **Now the queue keeps a small reserve.** It is held by reading up to half a percent faster or slower and, when that is not enough, by leaving out or repeating a piece of 7 to 32 ms where the wave resembles itself. Breaks begin and end
+  softly. After a stop the sound goes on in step with the picture. A machine which is often late gets a larger reserve for three minutes.
+- **Measured on this PC's sound card**, muted, 48 seconds of a film and of play after loading: 1 break of 30 ms, sound on average 105 ms behind the game (longest 153). The old queue with the same deliveries: 185 to 206 ms behind, 16 hard cuts.
+  Not measured on a real Deck, and judged by numbers only, not by ear. Pauses stay where the game itself stops for longer, mostly while it loads.
+- Seven unit tests for the queue. Corrected: the film check below says 25 films which only the test switch reaches; one of them, 1.26, was never shown, 1.24 played in its place (see `KNOWN_ISSUES.md`).
+- `mgs-runtime.exe`: SHA-256 81f1bb3c...; AppImage: SHA-256 242edb1c...; the model files are those of candidates 21 and 23.
+
 ## 2026-12-27, evening - Bodies as in Twin Snakes, Meryl's face, reflections, no flicker (Windows candidate 21, Steam Deck candidate 23, patch 0017, all files new, file mark `MGSHD007`)
 **Program and `characters.mgshd` must be replaced together.** The program still reads files of the mark 006; older programs refuse 007.
 - **Meryl** (owner: "still creeps me out"). Her fringe was missing: Twin Snakes keeps it as a model apart, hung on the head. Our recolouring had also taken the red from her lips and coloured ears and eye sockets,

@@ -1,5 +1,11 @@
 # KNOWN ISSUES
 
+- **Fixed by us (patch 0018): ticks in the sound, and sound behind the picture after loading.** Measured on this PC, not on a Deck. See `CHANGELOG.md`.
+- **Open:** once in about 110 runs the sound of a film (1.24, about 12 seconds in) stopped for 6 seconds and then went on. It did not come back in two repeats of that place. A package was being built on the same disk at that time;
+  whether that was the cause is not known.
+- **Not checked:** film 1.26 (25 seconds, a sister of 1.24 with the DARPA chief's cell). The test switch cannot start it: the game plays 1.24 or nothing. Neither its picture nor its sound was seen by us.
+- The very first start of a new Windows version can stand still for about half a minute (seen twice on this PC, 28 and 29 seconds, not at later starts). The cause was not looked into.
+
 - **Fixed by us (patch 0001): 1080p and 1440p were not HD.** Upstream's renderer accepted only 720p and 4K and
   silently showed original PlayStation pixels at the other two sizes offered in its menu.
 - **Fixed by us (patch 0002): black launcher window.** SDL's default Direct3D 9 drawing stayed black on this PC

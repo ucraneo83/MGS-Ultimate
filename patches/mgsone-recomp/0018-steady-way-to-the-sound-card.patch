@@ -1,0 +1,381 @@
+--- /dev/null
++++ b/engine/ps1Runtime/include/runtime/spu/sound_queue.h
+@@ -0,0 +1,190 @@
++#pragma once
++
++// The way of the finished sound from the game's clock to the sound card.
++//
++// The game makes 735 samples per VBlank, but hands them over when it gets to
++// it: late in a busy scene, and then more than usual. The card takes them by a
++// clock of its own. Passed on one for one, the queue runs dry again and again
++// (a tick every time) or stays full (sound a quarter of a second behind the
++// picture). So keep a small reserve, and hold it
++//  - by reading up to half a percent faster or slower, which nobody hears;
++//  - when that is not enough, by leaving out or repeating a short piece where
++//    the wave resembles itself, as players do which change the speed only.
++
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <cstddef>
++#include <cstdint>
++#include <deque>
++
++namespace ps1::spu {
++
++class SoundQueue {
++public:
++  static constexpr double MOST_BEND = 0.005;
++  static constexpr size_t MOST_QUEUED = 44100 / 4; // stereo samples
++  static constexpr size_t TICK = 735;              // samples per VBlank
++  static constexpr int32_t JOIN = 128;             // samples to soften a break
++
++  void clear() {
++    queue_.clear();
++    fraction_ = average_ = bend_ = 0.0;
++    waiting_ = true;
++    extra_ = 0;
++  }
++
++  size_t size() const { return queue_.size(); }
++  bool waiting() const { return waiting_; }
++  uint64_t gaps() const { return gaps_; }       // ran dry
++  uint64_t cuts() const { return cuts_; }       // far too full, cut hard
++  uint64_t leftOut() const { return leftOut_; } // pieces
++  uint64_t repeated() const { return repeated_; }
++  double bend() const { return bend_; } // 0.001 is 0.1 percent faster
++
++  void push(const int16_t *samples, uint32_t count) {
++    for (uint32_t i = 0; i < count; ++i)
++      queue_.push_back({samples[i * 2], samples[i * 2 + 1]});
++    // A missing or paused sound card must never stall the game's clock.
++    if (queue_.size() > MOST_QUEUED) {
++      if (!waiting_) ++cuts_;
++      dropTo(reserve_);
++    }
++  }
++
++  void pull(int16_t *output, uint32_t count) {
++    // The game delivers per picture, two or three VBlanks at once. A machine
++    // which is late more often than that gets a larger reserve, for a while.
++    reserve_ = count + (3 + extra_) * TICK;
++    if (waiting_) {
++      if (queue_.size() >= reserve_) {
++        // What came meanwhile belongs to the past: go on in step with the picture.
++        dropTo(reserve_);
++        waiting_ = false;
++      }
++    } else {
++      calm_ += count;
++      if (queue_.size() < count + TICK) {
++        if (inARow_ < 4 && repeatPiece()) ++inARow_;
++        if (extra_ < 3 && calm_ > 44100) {
++          ++extra_;
++          calm_ = 0;
++        }
++      } else {
++        inARow_ = 0;
++        if (queue_.size() > reserve_ + 2 * TICK) leaveOutPiece();
++        if (extra_ > 0 && calm_ > 180u * 44100u) {
++          --extra_;
++          calm_ = 0;
++        }
++      }
++      average_ += (double(queue_.size()) - average_) / 32.0;
++      bend_ = std::clamp((average_ - double(reserve_)) / double(reserve_) * 0.02,
++                         -MOST_BEND, MOST_BEND);
++    }
++    const double step = 1.0 + bend_;
++    for (uint32_t i = 0; i < count; ++i) {
++      std::array<double, 2> value{};
++      if (!waiting_ && queue_.size() < 4) {
++        waiting_ = true;
++        ++gaps_;
++        join_ = JOIN;
++        jump_ = last_;
++      }
++      if (!waiting_) {
++        for (size_t c = 0; c < 2; ++c)
++          value[c] = between(queue_[0][c], queue_[1][c], queue_[2][c], queue_[3][c]);
++        if (fresh_) {
++          fresh_ = false;
++          join_ = JOIN;
++          for (size_t c = 0; c < 2; ++c) jump_[c] = last_[c] - value[c];
++        }
++        fraction_ += step;
++        for (; fraction_ >= 1.0; fraction_ -= 1.0)
++          if (queue_.size() > 3) queue_.pop_front();
++      }
++      for (size_t c = 0; c < 2; ++c) {
++        if (join_ > 0) value[c] += jump_[c] * double(join_) / double(JOIN);
++        last_[c] = value[c];
++        output[i * 2 + c] = static_cast<int16_t>(
++            std::clamp(value[c] + (value[c] < 0 ? -0.5 : 0.5), -32768.0, 32767.0));
++      }
++      if (join_ > 0) --join_;
++    }
++  }
++
++private:
++  using Sample = std::array<int16_t, 2>;
++  static constexpr size_t FADE = 256, SHORTEST = 300, LONGEST = 1400; // of a piece
++
++  // Catmull-Rom between b and c; b itself when nothing had to be bent.
++  double between(double a, double b, double c, double d) const {
++    const double t = fraction_;
++    return b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d +
++                                       t * (3.0 * (b - c) + d - a)));
++  }
++  void dropTo(size_t count) {
++    if (queue_.size() > count)
++      queue_.erase(queue_.begin(), queue_.end() - std::ptrdiff_t(count));
++    fresh_ = true;
++    average_ = double(queue_.size());
++  }
++  double mono(size_t i) const { return double(queue_[i][0]) + double(queue_[i][1]); }
++  // The distance at which the next samples come again most alike.
++  size_t mostAlike(size_t longest) const {
++    const auto alike = [&](size_t distance, size_t stride) {
++      double both = 0.0, own = 1.0;
++      for (size_t i = 0; i < FADE; i += stride) {
++        const double b = mono(i + distance);
++        both += mono(i) * b;
++        own += b * b;
++      }
++      return both / std::sqrt(own);
++    };
++    size_t best = SHORTEST;
++    double most = -1e30;
++    for (size_t d = SHORTEST; d <= longest; d += 4)
++      if (const double a = alike(d, 4); a > most) most = a, best = d;
++    const size_t from = std::max(SHORTEST, best - 3), to = std::min(longest, best + 3);
++    most = -1e30;
++    for (size_t d = from; d <= to; ++d)
++      if (const double a = alike(d, 1); a > most) most = a, best = d;
++    return best;
++  }
++  static Sample mix(const Sample &a, const Sample &b, size_t i) {
++    const double w = (double(i) + 0.5) / double(FADE);
++    Sample out;
++    for (size_t c = 0; c < 2; ++c)
++      out[c] = static_cast<int16_t>(std::lround(a[c] * (1.0 - w) + b[c] * w));
++    return out;
++  }
++  void leaveOutPiece() { // fade from the next samples to those <distance> later
++    const size_t distance = mostAlike(LONGEST);
++    for (size_t i = 0; i < FADE; ++i) queue_[i] = mix(queue_[i], queue_[i + distance], i);
++    queue_.erase(queue_.begin() + FADE, queue_.begin() + std::ptrdiff_t(FADE + distance));
++    average_ -= double(distance);
++    ++leftOut_;
++  }
++  bool repeatPiece() { // play <distance> samples, fade back to the first ones
++    if (queue_.size() < SHORTEST + FADE + 4) return false;
++    const size_t distance = mostAlike(std::min(LONGEST, queue_.size() - FADE - 4));
++    std::array<Sample, LONGEST + FADE> piece;
++    for (size_t i = 0; i < distance; ++i) piece[i] = queue_[i];
++    for (size_t i = 0; i < FADE; ++i) piece[distance + i] = mix(queue_[distance + i], queue_[i], i);
++    queue_.erase(queue_.begin(), queue_.begin() + FADE);
++    queue_.insert(queue_.begin(), piece.begin(), piece.begin() + std::ptrdiff_t(distance + FADE));
++    ++repeated_;
++    return true;
++  }
++
++  std::deque<Sample> queue_;
++  size_t reserve_ = 1024 + 3 * TICK, extra_ = 0;
++  uint32_t calm_ = 0, inARow_ = 0;
++  double fraction_ = 0.0, average_ = 0.0, bend_ = 0.0;
++  bool waiting_ = true, fresh_ = false;
++  int32_t join_ = 0;
++  std::array<double, 2> jump_{}, last_{};
++  uint64_t gaps_ = 0, cuts_ = 0, leftOut_ = 0, repeated_ = 0;
++};
++
++} // namespace ps1::spu
+--- a/engine/ps1Runtime/include/runtime/spu/spu.h
++++ b/engine/ps1Runtime/include/runtime/spu/spu.h
+@@ -12,6 +12,8 @@
+ #include <mutex>
+ #include <vector>
+ 
++#include "runtime/spu/sound_queue.h"
++
+ namespace ps1::spu {
+ 
+ // Constants
+@@ -185,7 +187,7 @@
+   uint32_t generateSamplesLocked(int16_t *output, uint32_t count, bool stopAtIrq);
+   bool guestClock_ = false;
+   uint64_t clockSamplesPending_ = 0;
+-  std::deque<int16_t> playbackQueue_;
++  SoundQueue playbackQueue_;
+   // Voices
+   Voice voices_[NUM_VOICES];
+ 
+--- a/engine/ps1Runtime/src/spu/spu.cpp
++++ b/engine/ps1Runtime/src/spu/spu.cpp
+@@ -1211,12 +1211,13 @@
+     captureSamples(outputBuffer, generated);
+     return;
+   }
+-  const auto available = std::min<size_t>(numSamples * 2, playbackQueue_.size());
+-  for (size_t i = 0; i < available; ++i) {
+-    outputBuffer[i] = playbackQueue_.front();
+-    playbackQueue_.pop_front();
+-  }
+-  std::fill(outputBuffer + available, outputBuffer + numSamples * 2, 0);
++  playbackQueue_.pull(outputBuffer, numSamples);
++  ps1::metrics::setState("spu.sound_gaps", static_cast<int64_t>(playbackQueue_.gaps()));
++  ps1::metrics::setState("spu.sound_cuts", static_cast<int64_t>(playbackQueue_.cuts()));
++  ps1::metrics::setState("spu.sound_left_out", static_cast<int64_t>(playbackQueue_.leftOut()));
++  ps1::metrics::setState("spu.sound_repeated", static_cast<int64_t>(playbackQueue_.repeated()));
++  ps1::metrics::setState("spu.sound_bend_ppm", static_cast<int64_t>(playbackQueue_.bend() * 1e6));
++  ps1::metrics::setState("spu.sound_queued", static_cast<int64_t>(playbackQueue_.size()));
+ }
+ 
+ void SPU::accrueSamples(uint32_t count) {
+@@ -1240,10 +1241,7 @@
+       generateSamplesLocked(output.data(), requested, true);
+   clockSamplesPending_ -= generated;
+   captureSamples(output.data(), generated);
+-  playbackQueue_.insert(playbackQueue_.end(), output.begin(), output.begin() + generated * 2);
+-  // A missing/paused audio device must never stall the guest clock.
+-  constexpr size_t maxQueued = SAMPLE_RATE / 4 * 2;
+-  while (playbackQueue_.size() > maxQueued) playbackQueue_.pop_front();
++  playbackQueue_.push(output.data(), generated);
+   const bool irq = irqPending_;
+   irqPending_ = false;
+   if (irq) ps1::metrics::count("spu.guest_irq");
+--- a/engine/ps1Test/runtime/test_spu.cpp
++++ b/engine/ps1Test/runtime/test_spu.cpp
+@@ -1,7 +1,10 @@
+ #include "runtime/spu/spu.h"
+ #include <algorithm>
++#include <cmath>
++#include <cstdlib>
+ #include <cstring>
+ #include <iterator>
++#include <vector>
+ #include <gtest/gtest.h>
+ 
+ using namespace ps1::spu;
+@@ -671,3 +674,120 @@
+     EXPECT_LT(std::abs(late.back()), 8); // and it dies away
+   }
+ }
++
++// The queue between the game's clock and the sound card (sound_queue.h)
++
++namespace {
++// A tone made by the game's clock and taken by a card which runs <ppm> faster.
++// Gives the largest step between two samples after the first second.
++int largestStep(SoundQueue &queue, double ppm, double seconds, uint32_t stallFrom = 0,
++                uint32_t stallTicks = 0) {
++  std::vector<int16_t> made(735 * 2), taken(1024 * 2);
++  uint64_t sample = 0;
++  int largest = 0, before = 0;
++  uint32_t tick = 0;
++  double card = 0.0;
++  while (card < seconds) {
++    const bool stalled = tick >= stallFrom && tick < stallFrom + stallTicks;
++    const double due = double(stalled ? stallFrom + stallTicks : tick) / 60.0;
++    if (due <= card) {
++      for (uint32_t i = 0; i < 735; ++i, ++sample)
++        made[i * 2] = made[i * 2 + 1] =
++            static_cast<int16_t>(12000.0 * std::sin(2.0 * 3.14159265358979 * 440.0 * double(sample) / 44100.0));
++      queue.push(made.data(), 735);
++      ++tick;
++      continue;
++    }
++    queue.pull(taken.data(), 1024);
++    for (uint32_t i = 0; i < 1024; ++i) {
++      if (card > 1.0) largest = std::max(largest, std::abs(taken[i * 2] - before));
++      before = taken[i * 2];
++    }
++    card += 1024.0 / (44100.0 * (1.0 + ppm * 1e-6));
++  }
++  return largest;
++}
++constexpr int STEEPEST = 900; // of this tone: 753, and 0.5 percent for the bend
++} // namespace
++
++TEST(SoundQueueTest, NoTicksWhenTheCardRunsFasterOrSlower) {
++  for (const double ppm : {-3000.0, -50.0, 0.0, 50.0, 3000.0}) {
++    SoundQueue queue;
++    EXPECT_LT(largestStep(queue, ppm, 60.0), STEEPEST) << ppm;
++    EXPECT_EQ(queue.gaps(), 0u) << ppm;
++    EXPECT_EQ(queue.cuts(), 0u) << ppm;
++    EXPECT_LT(queue.size(), 44100u / 11) << ppm; // under 91 ms
++  }
++}
++
++TEST(SoundQueueTest, AfterAStallTheSoundIsInStepAgain) {
++  SoundQueue queue;
++  EXPECT_LT(largestStep(queue, 50.0, 30.0, 600, 20), STEEPEST);
++  EXPECT_EQ(queue.gaps(), 1u);
++  EXPECT_LT(queue.size(), 44100u / 11);
++}
++
++TEST(SoundQueueTest, NothingOfAShortDelayStaysInTheQueue) {
++  for (const uint32_t late : {4u, 6u, 8u, 12u}) {
++    SoundQueue queue;
++    EXPECT_LT(largestStep(queue, 0.0, 12.0, 600, late), STEEPEST) << late;
++    EXPECT_LT(queue.size(), 44100u / 9) << late; // 2 s later: under 111 ms
++  }
++}
++
++TEST(SoundQueueTest, ASmallDelayIsBridgedWithoutABreak) {
++  SoundQueue queue;
++  EXPECT_LT(largestStep(queue, 0.0, 14.0, 600, 4), STEEPEST);
++  EXPECT_EQ(queue.gaps(), 0u);
++  EXPECT_GT(queue.repeated(), 0u);
++}
++
++TEST(SoundQueueTest, SoundWhichComesTooFastIsTakenInWithoutAStep) {
++  // The game pays back what it was late: 2 percent more for a while.
++  SoundQueue queue;
++  EXPECT_LT(largestStep(queue, -20000.0, 30.0), STEEPEST);
++  EXPECT_EQ(queue.gaps(), 0u);
++  EXPECT_EQ(queue.cuts(), 0u);
++  EXPECT_GT(queue.leftOut(), 0u);
++  EXPECT_LT(queue.size(), 44100u / 9);
++}
++
++TEST(SoundQueueTest, ReserveGrowsWhereTheGameIsOftenALittleLate) {
++  // Every second one delivery is five VBlanks late: too much for the first
++  // reserve, not for the grown one.
++  SoundQueue queue;
++  std::vector<int16_t> made(735 * 2, 1000), taken(1024 * 2);
++  double card = 0.0;
++  uint64_t early = 0;
++  for (uint32_t tick = 0; card < 60.0;) {
++    const uint32_t late = tick % 60 < 5 ? tick - tick % 60 + 5 : tick;
++    if (double(late) / 60.0 <= card) {
++      queue.push(made.data(), 735);
++      ++tick;
++      continue;
++    }
++    queue.pull(taken.data(), 1024);
++    card += 1024.0 / 44100.0;
++    if (card < 10.0) early = queue.gaps();
++  }
++  EXPECT_GT(early, 0u);
++  EXPECT_LE(early, 4u);
++  EXPECT_EQ(queue.gaps(), early);
++  EXPECT_LT(queue.size(), 44100u / 6);
++}
++
++TEST(SoundQueueTest, SamplesPassUnchangedWhileTheClocksAgree) {
++  SoundQueue queue;
++  std::vector<int16_t> made(4000 * 2), taken(1024 * 2);
++  for (int i = 0; i < 4000; ++i) {
++    made[i * 2] = static_cast<int16_t>((i * 7919) % 20001 - 10000);
++    made[i * 2 + 1] = static_cast<int16_t>((i * 104729) % 20001 - 10000);
++  }
++  queue.push(made.data(), 1024 + 3 * 735);
++  queue.pull(taken.data(), 1024);
++  // The first 128 are led in softly; the queue holds one sample back.
++  for (int i = 200; i < 1024; ++i) {
++    ASSERT_EQ(taken[i * 2], made[(i + 1) * 2]) << i;
++    ASSERT_EQ(taken[i * 2 + 1], made[(i + 1) * 2 + 1]) << i;
++  }
++}

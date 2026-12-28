@@ -50,6 +50,7 @@ def main():
     p.add_argument('--fast', action='store_true')
     p.add_argument('--high-priority', action='store_true', help='for timing while the PC does other work')
     p.add_argument('--as-played', action='store_true', help='no counters or GPU timers: they cost a lot of speed')
+    p.add_argument('--muted-card', action='store_true', help='give the sound to the real sound card, at volume zero: for the clock of the card')
     p.add_argument('--record-audio', action='store_true', help='write the sound to audio.raw instead of the speakers')
     p.add_argument('--no-ao', action='store_true', help='ambient occlusion off')
     p.add_argument('--runtime', type=Path, help='another mgs-runtime.exe in the package bin folder')
@@ -76,6 +77,9 @@ def main():
         text = text.replace((paths.data / key).as_posix(), (out / name).as_posix())
     if a.disc2:
         text = text.replace('disc1.cue', 'disc?.cue').replace('disc2.cue', 'disc1.cue').replace('disc?.cue', 'disc2.cue')
+    if a.muted_card:
+        text = re.sub(r'(?m)^mute = \w+', 'mute = true', text)
+        assert 'mute = true' in text
     if a.vsync:
         text = re.sub(r'(?m)^vsync = \w+', f"vsync = {'true' if a.vsync == 'on' else 'false'}", text)
     (out / 'runtime.toml').write_text(text, encoding='utf-8')
@@ -107,6 +111,8 @@ def main():
         env.pop('PS1_VULKAN_HIDDEN_WINDOW')
     if a.record_audio:
         env.update(SDL_AUDIODRIVER='disk', SDL_DISKAUDIOFILE=str(out / 'audio.raw'))
+    if a.muted_card:
+        env.pop('SDL_AUDIODRIVER')
     if a.as_played:
         for key in ('PS1_METRICS', 'PS1_VULKAN_GPU_TIMINGS'):
             env.pop(key)

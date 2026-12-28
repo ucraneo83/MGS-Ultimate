@@ -52,6 +52,8 @@ Walls to bump into, guards and cameras are the original's, so here and there a c
 If the AppImage does not start, the Windows ZIP can be tried through Proton in the same way.
 
 ### Deck checklist
+- [ ] New on 2026-12-27, night (candidate 24, **only the AppImage is new** if you already have candidate 23's `characters.mgshd` and `rooms.mgshd`; allow running as a program again): is the sound free of small ticks and crackles, and do voices
+  fit the lips, also after a loading pause?
 - [ ] New on 2026-12-27, evening (candidate 23, **replace all three files together**: AppImage, `characters.mgshd`, `rooms.mgshd`; an older AppImage refuses the new characters; allow running as a program again): do films still flash?
   Meryl's face, hair and shut eyes; Wolf's hair and her death in the snow, the trees there; Liquid on REX without the beam before him; the electrified floor before the laboratory; Snake's white dot in the middle of the radar, black all round the
   sniper scope; the climb down the tower. Is the speed still right now that the soft shading is there in every picture?
