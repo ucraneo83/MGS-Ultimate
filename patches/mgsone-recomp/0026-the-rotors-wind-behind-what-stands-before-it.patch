@@ -1,0 +1,14 @@
+--- /dev/null a/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl
++++ b/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl
+@@ -451,6 +451,11 @@
+     // samples have no physical depth and must not invent an occluder.
+     if ((u_draw.texture_state.z & (1u<<6))!=0u && sceneDepth>0.0 && kind!=19 && kind!=26 && kind!=22 && kind!=32)
+       density*=mgs_particle_intersection(kind,p,sceneDepth,1.0/gl_FragCoord.w);
++    // The rotor's wind lies on the ground and is not tested against the ground it
++    // lies on. What stands well before it hides it all the same: it was drawn
++    // across the helicopter's hull and looked like a hole in it.
++    if ((u_draw.texture_state.z & (1u<<6))!=0u && sceneDepth>0.0 && kind==22)
++      density*=smoothstep(-900.0,-500.0,sceneDepth-1.0/gl_FragCoord.w);
+     if(kind==15) {
+       vec3 optical;
+       float radius=clamp(r/0.88,0.0,1.0);

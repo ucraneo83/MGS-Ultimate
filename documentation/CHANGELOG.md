@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-28 - The rotor's wind no longer lies across the helicopter (Windows candidate 28, Steam Deck candidate 30, patch 0026; only the AppImage is new for the Deck)
+- **"A particle makes the helicopter's texture behind it disappear"** (owner, at the heliport, with a photo). Found in the shot with the guard in the blue coat before the helicopter: white bands of the rotor's wind lay across the lower hull and over
+  the guard. The wind rings are one of four effects that lie on the ground and are therefore not tested against what is before them, or the ground they lie on would hide them. So they were drawn over everything, the hull included. The console
+  does the same, but there it reads as haze. They are tested now with a margin of 500 to 900 units: the ground does not hide them, a hull well before them does. Seen in the film, before and after: the hull and the guard are clear, the wind stays on
+  the ground round them. The film of the helicopter at the tower's roof looks as before.
+- Our earlier note that this was the original's own and unchanged is overtaken by this entry.
+- Tests: a real NEW GAME to the dock with the installed files (rooms entered), the installed Windows version in a film and in play without errors; the AppImage's 33 graphics programs are the same bytes as the tested ones, its launcher finds
+  the HD files. The game program itself is unchanged (SHA-256 2e5f48c6...); four graphics programs are new. Not repeated: the start of the AppImage under Linux (same program, passed for candidate 29).
+- AppImage: 93,088,248 bytes, SHA-256 2729bb76...; `characters.mgshd` (bc6f22fc...) and `rooms.mgshd` (f8889378...) as in candidate 29.
+
 ## 2026-12-28 - What the owner saw in candidate 28: dock, pod, lift (Windows candidate 27, Steam Deck candidate 29, patch 0025, new `characters.mgshd` and `rooms.mgshd`)
 The owner played candidate 28 on the Deck and sent faults with photos. Each was looked for in recordings with every second picture, ours beside the console's.
 - **Black shapes flickering under water at the dock.** Our fault, from candidate 28: the new pool waves with the game's water, and in the film of the arrival the camera dives into it. Its dark floor rose in jagged spikes before the lens, another
@@ -12,8 +22,7 @@ The owner played candidate 28 on the Deck and sent faults with photos. Each was 
 - **The gear Snake leaves at the lift could hardly be seen.** Twin Snakes' fins, vest and goggles are nearly black and the new floor there is a dark grating; the original's lie on a light floor. Their pictures are 1.7 times brighter. Seen in the film.
 - **Specks along the edges of the forklift's frame** (patch 0025). The smooth enlarging of candidate 28 mixed every texel with its neighbours, and one of the original's pictures holds several pieces side by side: half a texel of the neighbour
   showed along each edge. Neighbours now come from the face's own piece. **Not seen on the forklift itself**: the test walk did not get close to it; elsewhere the picture is unchanged.
-- **Looked at and the original's own, no change:** the mist under the helicopter lies over its hull on the console too (ours draws it as a cleaner patch, which reads as a hole; to hide the mist behind the hull the drawing of see-through
-  effects has to learn depth, not done yet); the red light at the lift pulses about twice a second; white flashes in the Ninja's fight; Snake's head thrown about in the pod; the snow of the heliport lies where the original has it.
+- **Looked at and the original's own, no change:** the mist under the helicopter lies over its hull on the console too (changed after all in the entry above); the red light at the lift pulses about twice a second; white flashes in the Ninja's fight; Snake's head thrown about in the pod; the snow of the heliport lies where the original has it.
 - **All films picture by picture again**, with the rooms, which the last full check did not have: 29 of 126 runs done when this was written, with the old files up to run 24. No flash of single pictures found that the console does not have too.
   `flick4.py` (new) looks for small places that jump only in ours.
 - Not found: a line in the middle of the picture during the pan over the dock. Not done: the story played from start to end.

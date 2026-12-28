@@ -52,6 +52,8 @@ Walls to bump into, guards and cameras are the original's, so here and there a c
 If the AppImage does not start, the Windows ZIP can be tried through Proton in the same way.
 
 ### Deck checklist
+- [ ] New on 2026-12-28, later (candidate 30, **only the AppImage is new**; allow running as a program again): the heliport, the helicopter with the guard in the blue coat before it: is the hull clear now, with the wind only on the ground?
+  Does the same show anywhere else, with smoke or steam before a person or a machine?
 - [ ] New on 2026-12-28, afternoon (candidate 29, **all three files are new**: AppImage, `characters.mgshd`, `rooms.mgshd`; allow running as a program again): the opening: does the small camera on the pod stay on its rail while
   it moves? Arriving under water at the dock: are the black shapes gone? The lift coming down with Liquid: does it still come through the shaft's wall? The gear Snake leaves at the lift: can it be seen well now?
   The forklift: are the specks along the edges of its frame gone (we could not look at it close up)? If the line in the middle of the pan over the dock is still there, a photo of that moment helps.
