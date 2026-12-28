@@ -15,13 +15,16 @@ one into the other. Bright signs on dark walls stay bright signs: only the regio
 A room of the original is made of several models. Each new triangle goes to the one it lies nearest to, so that whatever the
 game shows or leaves out, the new surfaces follow.
 """
+import ctypes
 import hashlib
 import json
 import multiprocessing
 import os
 import pickle
 import struct
+import subprocess
 import sys
+import tempfile
 import traceback
 from pathlib import Path
 
@@ -96,6 +99,12 @@ REX_GUN = ((-7240, 3096, 3604),)
 # far around, from where to where.
 REX_RAILS = ((-5772, 1981, 2916), (.311, .761, -.569), 1500, -2600, 9500)
 LANDING = [((-5800, -5, -1080), (-3500, 1060, -960))]  # the railing right before the camera when the game begins; the original has none
+PUDDLES = {0x169D84}  # their pictures hold concrete of their own around the water, another grey than the floor's, and there is no floor below: a square lay there
+POOL = 374  # walls and floor under the water: the game waves its corners, and it went up and down through the new pool, which stood still
+# The furnace: Twin Snakes has a wall across the way beside the melt. In the original one walks there, and its camera stood behind the wall.
+BEHIND = [((3860, -10, -12060), (5600, 3990, -11690))]
+BLOCK = [((3400, 0, -12600), (5600, 3100, -10000))]
+GATE = [((-6450, -5, -1850), (5600, 4050, -1360))]  # the escape garage: a sliding gate, the original's floor is open there
 VAULT = [((-12000, 3600, -30000), (12000, 9000, 1000))]  # the dock's stone vault: Twin Snakes has none, one looked into the dark
 # Things made for hd_machines.py which are part of a room: their body, and where nothing of the original stays.
 WRECKS = [('jeep wrecks', ((3250, 25, -7990), (5420, 1450, -4800))), ('', ((8300, 25, -6300), (10250, 1300, -3000)))]
@@ -106,7 +115,7 @@ MOUND = [((7440, 1500, -16060), (8560, 1660, -14940))]  # snow round a tree, rig
 # A door which stands further along the same wall there: the two stretches of wall change places. Across from, to; along from, middle, to.
 LAB = [(0, 5240, 5660, 2, 5850, 6850, 9150)]
 STAGES = {
-    's00a': dict(of=[('area01a', (0, 0, 0))], deep=(-1550, .4), away=LANDING, own=VAULT),
+    's00a': dict(of=[('area01a', (0, 0, 0))], zones=(POOL,), state='dock', away=LANDING, own=VAULT),
     's01a': dict(of=[('area02a', (0, 0, 0))]),
     's02a': dict(of=[('area04a', (0, 0, 0))]),
     's02b': dict(of=[('area04a', (0, 0, 0))], away=GRATING, own=GRATING),
@@ -143,11 +152,11 @@ STAGES = {
     # The boxes stay the original's: the hut's door is elsewhere in Twin Snakes, a duct is broken.
     's11h': dict(of=[], fixed=[('area19a', 0x0A8164AB, (0, 0, 0), None, None, [((-4400, -50, -8200), (-3600, 3990, -1300)), ((3200, 20, -1200), (6480, 1600, 2050))])], gap=260, floors=True,
                  skin={0x997A: (0xAF9CD4, 2450), 0x997C: (0xAF9CD4, 2450), 0x2F94: (0xAF9CD4, 2450), 0x6B69: (0xAF9CD4, 2450), 0x6B68: (0x54AB66, 1500)}),
-    's11i': dict(of=[('2:area17e', (225, -9075, -225))]),
+    's11i': dict(of=[('2:area17e', (225, -9075, -225))], calm=.35),
     's12a': dict(of=[('area20a', (0, 17875, 0))], away=MOUND, wood=True),
     's12b': dict(of=[('area20a', (0, 17875, 0))], wood=True),
     's12c': dict(of=[('area20a', (0, 17875, 0))], wood=True),
-    's13a': dict(of=[('2:area21a', (0, 0, 0))]),
+    's13a': dict(of=[('2:area21a', (0, 0, 0))], away=BEHIND, through=BLOCK),
     's14e': dict(of=[('2:area22a', (0, 0, 0)), ('2:area22c', (0, 0, 0)), ('2:area22d', (0, 0, 0))]),
     's15a': dict(of=[('area23a', (0, 0, 0))]),
     's15b': dict(of=[('2:area23b', (0, 0, 0))]),
@@ -159,9 +168,9 @@ STAGES = {
     's17a': dict(of=[('area25a', (500, 0, 0))], drop=(0x0A079B6F,)),
     's17ar': dict(of=[('area25a', (500, 0, 0))], drop=(0x0A079B6F,)),
     's18a': dict(of=[('area26a', (0, 0, 15000))], more={0x0A7211E9: (3600, 0, 50), 0x0A81684B: (0, 0, 15000)}, bend=REX_BACK, twice=REX_GUN, sides=REX_RAILS),
-    's19a': dict(of=[('2:area27a', (0, 0, 0))]),
+    's19a': dict(of=[('2:area27a', (0, 0, 0))], away=GATE),
     's20a': dict(of=[('2:demo51a', (0, 0, 0))], things=WRECKS),
-    'd00a': dict(of=[('area01a', (0, 0, 0))], deep=(-1550, .4), away=LANDING, own=VAULT),
+    'd00a': dict(of=[('area01a', (0, 0, 0))], zones=(POOL,), away=LANDING, own=VAULT),
     'd01a': dict(of=[('area02a', (0, 0, 0))]),
     'd03a': dict(of=[('area05a', (0, 0, 0))], **CELLS),
     'd16e': dict(of=[('2:area24a', (0, 0, -4325))], away=BALCONY, own=BALCONY),
@@ -301,6 +310,7 @@ class Original:
             if every:
                 found[asset] = every if tiles else every[:1]
         self.doors = self.closed_doors(ram, word, models)
+        self.hanging = [] if tiles else self.hung(ram, word)
         found = {a: o for a, o in found.items() if man['assets'][a]['faces'] > 8}
         if not found:
             raise SystemExit(f'nothing of a room in this state (stage {stage})')
@@ -343,6 +353,20 @@ class Original:
                     if ((p > low_) & (p < high_)).all():
                         near[tuple(np.round(p / 100))] = low, high, m.T @ turn, p
             self.doors = list(near.values())
+
+    @staticmethod
+    def hung(ram, word):
+        """Places of the small models which the stage has put up: lamps, sirens, cameras."""
+        known = {word(0x800AF668 + i * 8 + 4) for i in range(128)} - {0}
+        out = set()
+        for i in np.flatnonzero(np.isin(np.frombuffer(ram, '<u4'), list(known))):
+            o = int(i) * 4 - 36
+            if o < 0 or o + 80 > len(ram) or word(o + 46, 'H') != word(word(o + 36)) or not 0 < word(o + 46, 'H') < 6:
+                continue
+            turn = np.abs(np.frombuffer(ram, '<i2', 9, o)).reshape(3, 3)
+            if turn.max() <= 4100 and turn.sum(1).min() > 3000:
+                out.add(struct.unpack_from('<3i', ram, o + 20))
+        return [np.array(p, float) for p in sorted(out - {(0, 0, 0)})]
 
     @staticmethod
     def closed_doors(ram, word, source):
@@ -848,6 +872,25 @@ def resting(tri, on, reach):
     return out
 
 
+def compiled():
+    """down.c beside this file, a hundred times as fast as Python."""
+    source, place = Path(__file__).resolve().with_name('down.c'), Path(tempfile.gettempdir()) / f'mgs-down-{os.getpid()}.so'
+    try:
+        subprocess.run(['cc', '-O2', '-shared', '-fPIC', '-o', place, source, '-lm'], check=True, capture_output=True)
+        lib = ctypes.CDLL(str(place))
+        place.unlink()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    number, place = ctypes.c_long, ctypes.c_void_p
+    lib.down.argtypes, lib.down.restype = [number, place] * 2 + [place] * 2, None
+    lib.nearest.argtypes, lib.nearest.restype = [number, place, place, number, place, place, ctypes.c_double, place], None
+    lib.whose.argtypes, lib.whose.restype = [number, place, place, number] + [place] * 4, None
+    return lib
+
+
+DOWN = compiled()
+
+
 def open_floor(q, floors, ground, size=375., above=60, limit=1500):
     """Where these floors of the original have nothing new below them: face, the share of its corners in the patch's, how much lower
     it lies. A face stays when most of it is open; of a floor with only a corner open that corner was missing, and one looked into
@@ -887,6 +930,11 @@ def open_floor(q, floors, ground, size=375., above=60, limit=1500):
 def highest(where, tri):
     """Down from each place: the first surface of these and how deep it is, or -1."""
     out, depth = np.full(len(where), -1), np.full(len(where), np.inf)
+    if DOWN and len(where) and len(tri):
+        p, t = np.ascontiguousarray(where, float), np.ascontiguousarray(tri, float)
+        out = out.astype(np.int64)
+        DOWN.down(len(p), p.ctypes.data, len(t), t.ctypes.data, out.ctypes.data, depth.ctypes.data)
+        return out, depth
     for i, t in enumerate(tri):
         box = np.flatnonzero((where[:, [0, 2]] >= t[:, [0, 2]].min(0)).all(1) & (where[:, [0, 2]] <= t[:, [0, 2]].max(0)).all(1))
         n = np.cross(t[1] - t[0], t[2] - t[0])
@@ -1114,20 +1162,280 @@ def standing_out(V, F, tri):
         if np.ptp(V[mine][:, [0, 2]], axis=0).max() < 1600 and np.ptp(V[mine][:, 1]) < 2000:
             some = mine[np.linspace(0, len(mine) - 1, min(len(mine), 60)).astype(int)]
             same = [len(p := around('thing', V[i], near)[0]) > 0 and ((p - V[i]) ** 2).sum(1).min() < 200 ** 2 for i in some]
-            if np.mean(same) > .5:
+            # And one which stands free, a barrel: its sides sank into the floor. What is flat hangs on the wall.
+            if np.mean(same) > .5 or np.ptp(V[mine][:, [0, 2]], axis=0).min() > 450:
                 out[mine] = 0
     return out
 
 
-def out_of_reach(V, F, old, out):
+def out_of_reach(V, F, old, out, hanging=()):
     """Triangles so high above the original's floor that nobody leans on them, over a door for one: their corners stay in their place.
-    One corner moved alone let the black behind a door's head come through."""
+    One corner moved alone let the black behind a door's head come through. Not where a lamp, a siren or a camera hangs: the new wall would hide it."""
     feet = {}
     for t in old[-facing_(old)[:, 1] > .9]:
         for x, z in {(int(x // 400), int(z // 400)) for x, _, z in points(t[None], 150.)[1] @ t}:
             feet[x, z] = min(feet.get((x, z), 1e9), t[:, 1].min())
     foot = lambda p: min((feet.get((int(p[0] // 400) + a, int(p[2] // 400) + b), 1e9) for a in (-1, 0, 1) for b in (-1, 0, 1)))
-    return np.array([i for i in np.flatnonzero((out[F] > 0).any(1)) if V[F[i]][:, 1].min() > foot(V[F[i]].mean(0)) + 1850], int)
+    high = [i for i in np.flatnonzero((out[F] > 0).any(1)) if V[F[i]][:, 1].min() > foot(V[F[i]].mean(0)) + 1850]
+    if len(hanging) and high:
+        t = V[F[high]]
+        beside_ = np.zeros(len(high), bool)
+        for at in hanging:
+            beside_ |= (np.maximum(np.maximum(t.min(1) - at, at - t.max(1)), 0) < 450).all(1)
+        print(f'  {beside_.sum()} triangles behind {len(hanging)} hanging things lie as far back as the original\'s', flush=True)
+        high = [i for i, b in zip(high, beside_) if not b]
+    return np.array(high, int)
+
+
+def inside_things(where, tri):
+    """Whether each place lies inside a thing of the original, a crate, a tank: up and around one comes to surfaces from behind."""
+    n = -np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    n = n / np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None]
+    seen_, above = np.zeros(len(where), int), np.zeros(len(where), bool)
+    for way, limit in (((0, 1, 0), 4500), ((1, 0, 0), 8000), ((-1, 0, 0), 8000), ((0, 0, 1), 8000), ((0, 0, -1), 8000)):
+        way = -np.array(way, float)  # this way is up, so that one falls the other way
+        side = np.array([0, 0, 1.]) if way[0] or way[1] else np.array([1., 0, 0])
+        M = np.array([np.cross(way, side), way, side])
+        cross = np.abs(n @ way) > .3
+        hit, deep = highest(where @ M.T, tri[cross] @ M.T)
+        from_behind = (hit >= 0) & (deep < limit) & (n[cross][hit] @ way < 0)
+        if way[1]:
+            above = from_behind
+        else:
+            seen_ += from_behind
+    return above & (seen_ >= 3)
+
+
+def faced_there(new, n, tri):
+    """Where the original has a surface which faces the other way, a window with two sides: this one is seen from behind as well."""
+    k, w, _ = points(tri, 150.)
+    m = -np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    m = (m / np.maximum(np.linalg.norm(m, axis=1), 1e-9)[:, None])[k]
+    code = lambda p, d, step=(0, 0, 0): (np.floor(p / 180).astype(np.int64) + step + 500) @ np.array([1, 1009, 1009 ** 2]) * 6 + np.abs(d).argmax(1) * 2 + (d[np.arange(len(d)), np.abs(d).argmax(1)] > 0)
+    there = np.unique(code(np.einsum('ij,ijk->ik', w, tri[k]), m))
+    k, w, _ = points(new, 150.)
+    have = np.unique(code(np.einsum('ij,ijk->ik', w, new[k]), n[k]))  # a wall whose other side is new as well needs none
+    out, has = np.zeros(len(new), bool), np.zeros(len(new), bool)
+    for x in (-1, 0, 1):
+        for y in (-1, 0, 1):
+            for z in (-1, 0, 1):
+                out |= np.isin(code(new.mean(1), -n, (x, y, z)), there)
+                has |= np.isin(code(new.mean(1), -n, (x, y, z)), have)
+    return out & ~has
+
+
+def no_screen(new, n, tri, every):
+    """What may be seen from behind: no ceiling, for the game looks down through them (the bottom of a tank is none, it hangs lower than
+    a man), and nothing between the game's camera, high up in the south, and ground or a black lid which the original shows from there."""
+    m = -np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    m /= np.maximum(np.linalg.norm(m, axis=1), 1e-9)[:, None]
+    middle = new.mean(1)
+    _, up = highest(middle + [0, 30, 0], tri[m[:, 1] > .9])
+    may = (n[:, 1] > -.3) | (up < 1700)
+    tri, m = every, -np.cross(every[:, 1] - every[:, 0], every[:, 2] - every[:, 0])
+    m = m / np.maximum(np.linalg.norm(m, axis=1), 1e-9)[:, None]
+    for way in ((0, 6100, 4200), (0, 1, 0)):  # towards the camera
+        way = np.array(way, float) / np.linalg.norm(way)
+        side = np.array([1., 0, 0])
+        M = np.array([np.cross(way, side), way, side])
+        shown = m @ way > .05
+        for part in (0, .7):
+            for corner in range(3 if part else 1):
+                at = middle * (1 - part) + new[:, corner] * part
+                hit, deep = highest(at @ M.T, tri[shown] @ M.T)
+                free, _ = highest(at @ M.T * [1, -1, 1], (tri[shown] @ M.T) * [1, -1, 1])  # nothing before it in the original
+                may &= ~((n @ way < -.05) & (hit >= 0) & (deep > 150) & (m[shown][hit][:, 1] > .9) & (free < 0))
+    return may
+
+
+def lamp_edges(new, tri):
+    """Sides of flat things under a ceiling which have no top, frames of lamps: bright lines in the air for the camera above them."""
+    n = np.cross(new[:, 1] - new[:, 0], new[:, 2] - new[:, 0])
+    area = np.linalg.norm(n, axis=1) / 2
+    n = n / np.maximum(area * 2, 1e-9)[:, None]
+    _, group = np.unique(together(new), return_inverse=True)
+    low, high, every = np.full(group.max() + 1, np.inf), np.full(group.max() + 1, -np.inf), np.bincount(group, area)
+    np.minimum.at(low, group, new[:, :, 1].min(1)); np.maximum.at(high, group, new[:, :, 1].max(1))
+    top, bottom = np.bincount(group, area * (n[:, 1] > .5)), np.bincount(group, area * (n[:, 1] < -.5))
+    flat = (high - low < 300) & (top < .02 * every) & (bottom > .2 * every)
+    m = -np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    _, deep = highest(new.mean(1), tri[m[:, 1] > .9 * np.maximum(np.linalg.norm(m, axis=1), 1e-9)])
+    return flat[group] & (np.abs(n[:, 1]) <= .5) & (deep > 2200)
+
+
+def hangs_alone(new, tri):
+    """Beams of cranes and the like, as high above the ground as the game's camera, which the original has not: they came before it."""
+    _, group = np.unique(together(new), return_inverse=True)
+    low, high = np.full((group.max() + 1, 3), np.inf), np.full((group.max() + 1, 3), -np.inf)
+    np.minimum.at(low, group, new.min(1)); np.maximum.at(high, group, new.max(1))
+    out = np.zeros(len(new), bool)
+    m = -np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    ground = tri[m[:, 1] > .9 * np.maximum(np.linalg.norm(m, axis=1), 1e-9)]
+    k, w, _ = points(tri, 200.)
+    there = np.einsum('ij,ijk->ik', w, tri[k])
+    _, deep = highest(np.stack([(low[:, 0] + high[:, 0]) / 2, low[:, 1], (low[:, 2] + high[:, 2]) / 2], 1), ground)
+    for g in np.flatnonzero((deep > 4500) & (deep < 1e9) & (np.ptp(np.stack([low, high]), axis=0).max(1) > 1500)):
+        mine = np.flatnonzero(group == g)
+        k, w, area = points(new[mine], 250.)
+        spot = np.einsum('ij,ijk->ik', w, new[mine][k])
+        near = there[((there > low[g] - 700) & (there < high[g] + 700)).all(1)]
+        alone = np.ones(len(spot))
+        for a in range(0, len(spot), 256):
+            if len(near):
+                alone[a:a + 256] = ((spot[a:a + 256, None] - near[None]) ** 2).sum(2).min(1) > 600 ** 2
+        if (alone * area).sum() > .7 * area.sum():
+            out[mine] = True
+    return out
+
+
+def in_the_way(new, tri):
+    """Boxes and barrels of the new room where the original has free ground: Snake would walk through them, for its walls are those
+    of the original. What it has about there itself stays, moved a little or not."""
+    _, group = np.unique(together(new), return_inverse=True)
+    low, high = np.full((group.max() + 1, 3), np.inf), np.full((group.max() + 1, 3), -np.inf)
+    np.minimum.at(low, group, new.min(1)); np.maximum.at(high, group, new.max(1))
+    size = high - low
+    m = -np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    m = m / np.maximum(np.linalg.norm(m, axis=1), 1e-9)[:, None]
+    ground, upright = tri[m[:, 1] > .9], tri[np.abs(m[:, 1]) < .7]
+    k, w, _ = points(upright, 150.)
+    there = np.einsum('ij,ijk->ik', w, upright[k])
+    grid = np.array([[x, y, z] for x in (.2, .5, .8) for y in (.3, .7) for z in (.2, .5, .8)])
+    those = np.flatnonzero((size[:, [0, 2]].max(1) < 4000) & (size[:, [0, 2]].min(1) > 300) & (size[:, 1] > 250) & (size[:, 1] < 4000))
+    drop = np.zeros(len(low), bool)
+    for g in those:
+        p = low[g] + grid * size[g]
+        _, deep = highest(np.column_stack([p[:, 0], np.full(len(p), low[g, 1] + 60), p[:, 2]]), ground)
+        near = there[((there > low[g] - 400) & (there < high[g] + 400)).all(1)]
+        away = np.full(len(p), 1e9)
+        if len(near):
+            away = np.sqrt(((p[:, None] - near[None]) ** 2).sum(2).min(1))
+        drop[g] = ((deep < 1900) & (away > 380)).mean() > .7
+    return drop[group]
+
+
+def standing_low(new, n, tri):
+    """Low things with ground of the original on both sides, railings: seen from there as well, and too low to hide a room."""
+    own = np.flatnonzero(np.abs(n[:, 1]) < .5)
+    out = np.zeros(len(new), bool)
+    if not len(own):
+        return out
+    group = together(new[own])
+    _, group = np.unique(group, return_inverse=True)
+    low, high = np.full(group.max() + 1, np.inf), np.full(group.max() + 1, -np.inf)
+    np.minimum.at(low, group, new[own][:, :, 1].min(1)); np.maximum.at(high, group, new[own][:, :, 1].max(1))
+    own = own[(high - low)[group] < 1500]
+    m = -np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    ground = tri[m[:, 1] > .9 * np.maximum(np.linalg.norm(m, axis=1), 1e-9)]
+    good = np.ones(len(own), bool)
+    middle, foot = new[own].mean(1), new[own][:, :, 1].min(1)
+    for side in (450, -450):
+        _, deep = highest(np.stack([middle[:, 0] + n[own, 0] * side, foot + 700, middle[:, 2] + n[own, 2] * side], 1), ground)
+        good &= deep < 1900
+    out[own[good]] = True
+    return out
+
+
+def before_new(q, those, over, new):
+    """Which of these walls of the original stand before a new one: one of them is enough. Slanting ones, cliffs, count as well."""
+    n = -np.cross(q[:, 2] - q[:, 0], q[:, 3] - q[:, 1])
+    n = n / np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None]
+    roof, out = set(np.asarray(over).tolist()), set()
+    inner = np.array([[.25, .25, .25, .25], [.7, .1, .1, .1], [.1, .7, .1, .1], [.1, .1, .7, .1], [.1, .1, .1, .7]])
+    those = [i for i in those if i not in roof and abs(n[i, 1]) < .87]
+    turned = np.cross(new[:, 1] - new[:, 0], new[:, 2] - new[:, 0])
+    turned /= np.maximum(np.linalg.norm(turned, axis=1), 1e-9)[:, None]
+    flat = np.arctan2(n[:, 2], n[:, 0])
+    for turn in range(8):
+        way = np.array([np.cos(turn * np.pi / 4), 0, np.sin(turn * np.pi / 4)])
+        side = np.array([-way[2], 0, way[0]])
+        M = np.array([side, way, [0, 1., 0]])
+        own = [i for i in those if round(flat[i] / (np.pi / 4)) % 8 == turn]
+        if own:
+            _, deep = highest((np.einsum('ij,njk->nik', inner, q[own]).reshape(-1, 3) + way * 150) @ M.T, new[turned @ way > .2] @ M.T)
+            out |= {i for i, g in zip(own, (deep.reshape(-1, 5) < 2500).sum(1) >= 4) if g}
+    return out
+
+
+def whole(q, old, replaced, keep, over, new, spots, ways):
+    """A thing is the original's or the new one, never both: half a forklift of each stood by the lift. A thing which the new room has
+    in some shape goes as a whole, one it has not stays as a whole. Of what is no thing, walls, only that stays behind which there is nothing new."""
+    n = -np.cross(q[:, 2] - q[:, 0], q[:, 3] - q[:, 1])
+    area = np.linalg.norm(n, axis=1) / 2
+    n = n / np.maximum(area * 2, 1e-9)[:, None]
+    mine = np.isin(old.owner, replaced)
+    # the ground: something rises from its edges. The top of a crate is no ground.
+    corner = np.unique(np.round(q.reshape(-1, 3) / 4).astype(int), axis=0, return_inverse=True)[1].reshape(-1, 4)
+    edges = {}
+    for i in np.flatnonzero(mine):
+        for k in range(4):
+            e = tuple(sorted((corner[i, k], corner[i, (k + 1) % 4])))
+            if e[0] != e[1]:
+                edges.setdefault(e, []).append(i)
+    top, ground = q[:, :, 1].max(1), np.zeros(len(q), bool)
+    for them in edges.values():
+        for i in them:
+            if n[i, 1] > .9 and any(top[j] > top[i] + 150 for j in them if j != i):
+                ground[i] = True
+    ground |= (n[:, 1] > .9) & (area > 4e6)
+    ground |= (n[:, 1] < -.9)  # and no ceilings
+    free = np.flatnonzero(mine & ~ground)
+    if not len(free):
+        return keep, set()
+    group = np.full(len(q), -1)
+    group[free] = together(np.concatenate([q[free][:, [0, 1, 2]], q[free][:, [0, 2, 3]]]))[:len(free)]
+    pair = np.concatenate([group[free][:, None], old.owner[free][:, None]], 1)
+    things = {}
+    for i, g in zip(free, map(tuple, pair)):
+        things.setdefault(g, []).append(i)
+    small = {}
+    for g, own in things.items():
+        size = np.ptp(q[own].reshape(-1, 3), axis=0)
+        flat = np.sort(size)[0] < 60  # paint, a sign
+        slim = np.sort(size)[1] < 900 and np.sort(size)[2] > 1500  # a pipe, a beam: however long
+        if slim or max(size[0], size[2]) < 7000 and size[1] < 6000 and not flat and len(own) >= 3:
+            small[g] = np.array(own)
+    # what of the new room is no wall or floor of the original's
+    inside = np.zeros(len(q), bool)
+    for own in small.values():
+        inside[own] = True
+    k, w, _ = points(np.concatenate([q[~inside][:, [0, 1, 2]], q[~inside][:, [0, 2, 3]]]), 200.)
+    rest = np.concatenate([q[~inside][:, [0, 1, 2]], q[~inside][:, [0, 2, 3]]])
+    at, way = np.einsum('ij,ijk->ik', w, rest[k]), np.concatenate([n[~inside]] * 2)[k]
+    known = planes(at, way, True)
+    cells = planes(spots, ways)
+    other = np.ones(len(spots), bool)
+    for (on, c), (_, d) in zip(cells, known):
+        other[on] = ~np.isin(c, d)
+    stays, count, renewed = set(keep), [0, 0, 0], set()
+    for own in small.values():
+        kept = np.isin(own, keep)
+        box = q[own].reshape(-1, 3)
+        low, high = box.min(0), box.max(0)
+        near = spots[((spots > low - 700) & (spots < high + 700)).all(1) & other]
+        foot = low[1] + 60 if high[1] - low[1] > 200 else low[1] - 1000
+        near = near[near[:, 1] > foot]
+        k, w, a = points(np.concatenate([q[own][:, [0, 1, 2]], q[own][:, [0, 2, 3]]]), 200.)
+        p = np.einsum('ij,ijk->ik', w, np.concatenate([q[own][:, [0, 1, 2]], q[own][:, [0, 2, 3]]])[k])
+        a = a * (p[:, 1] > foot)
+        d = np.full(len(p), 1e9)
+        for c in range(0, len(p), 500):
+            if len(near):
+                d[c:c + 500] = np.sqrt(((p[c:c + 500, None] - near[None]) ** 2).sum(2).min(1))
+        there = (a * (d < 600)).sum() / max(a.sum(), 1)
+        if there > .45 or kept.mean() <= .35:
+            stays -= set(own.tolist())
+            renewed |= set(own.tolist())
+            count[0] += bool(kept.any())
+        else:
+            whole_ = [int(i) for i in own if old.tex.get(old.ids[i]) is not None]
+            count[1] += not kept.all()
+            stays.update(whole_)
+    before = before_new(q, [i for i in stays if not inside[i]], over, new)
+    stays -= before
+    count[2] = len(before)
+    print(f'  things: {count[0]} which were in part the original\'s are new, {count[1]} stay whole; {count[2]} faces of old walls before new ones go', flush=True)
+    return sorted(stays), renewed
 
 
 def facing_(t):
@@ -1152,13 +1460,25 @@ def build(stage, scripts, cache, discs, state):
     return chunks, pictures
 
 
+def wet(image):
+    """A puddle without the dry floor around it."""
+    w, h, px, more = image
+    a = np.frombuffer(px, np.uint8).reshape(h, w, 4).copy()
+    dark = np.clip((92 - a[..., :3].mean(2)) / 30, 0, 1)
+    for _ in range(3):  # what shines in the middle belongs to the water
+        for axis in (0, 1):
+            dark = np.mean([np.roll(dark, k, axis) for k in range(-6, 7)], 0)
+    a[..., 3] = (a[..., 3] * np.clip(dark * 1.7 - .25, 0, 1)).astype(np.uint8)
+    return w, h, a.tobytes(), more
+
+
 def dress(stage, how, old, discs):
     """One stage or piece: a body for each of the original's models which the new room covers, and the pictures."""
     both = lambda a: np.concatenate([a[:, [0, 1, 2]], a[:, [0, 2, 3]]])
     V, UV, F, T, images = [], [], [], [], {}
     before = []  # triangles up to the end of each piece
     for model, archive, shift in pieces(how, discs, both(old.quads)):
-        images.update(tts_model.textures(archive))
+        images.update({i: wet(a) if i in PUDDLES else a for i, a in tts_model.textures(archive).items()})
         if len(how['of']) > 1:  # rooms which overlap in part: floors of the later ones a hair lower, or they would flicker
             shift = shift - [0, 5 * len(before), 0]
         for g in model.groups:
@@ -1174,6 +1494,7 @@ def dress(stage, how, old, discs):
             F += [[first + i for i in t] for t in left]
             T += [(g['textures'][1], bool(g['flags'] & 0x1000), bool(g['flags'] & 0x5000))] * len(left)
         before.append(len(F))
+    of_the_room = len(F)
     for name, _ in how.get('things', ()):
         if not name:
             continue
@@ -1233,6 +1554,43 @@ def dress(stage, how, old, discs):
         off = ((V[F] > low) & (V[F] < high)).all((1, 2)) & ((V[F][:, :, 1].max(1) > 30) | (high[1] < 0))  # the floor stays
         print(f'  {off.sum()} triangles before a film camera go', flush=True)
         F, T = F[~off], [t for t, o in zip(T, off) if not o]
+    dim = {k_: old.tex.get(k_) is not None and old.picture(k_)[..., :3].max() < 8 for k_ in set(old.ids)}
+    dim = np.array([dim[k_] for k_ in old.ids])
+    lit_ = both(old.quads[~dim])  # a black lid is no ground
+    edge = lamp_edges(V[F], lit_)
+    aloft = not skin and 'things' not in how and hangs_alone(V[F], lit_)
+    if aloft is not False:
+        print(f'  {aloft.sum()} triangles hang high up where the original has nothing', flush=True)
+        edge |= aloft
+    if dim.any() and not skin:
+        t = V[F]
+        n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        _, deep = highest(t.mean(1) + [0, 200, 0], both(old.quads[dim]))
+        cover = (n[:, 1] > .7 * np.maximum(np.linalg.norm(n, axis=1), 1e-9)) & (deep < 400)
+        print(f'  {cover.sum()} triangles lie on black lids of the original', flush=True)
+        edge |= cover
+    F, T, before = F[~edge], [t for t, e in zip(T, edge) if not e], [b - int(edge[:b].sum()) for b in before]
+    print(f'  {edge.sum()} triangles are edges of lamps under the ceiling, seen from above', flush=True)
+    if not skin and not edge.size == 0:
+        extra = in_the_way(V[F], lit_) & (np.arange(len(F)) < of_the_room - edge[:of_the_room].sum())
+        F, T, before = F[~extra], [t for t, e in zip(T, extra) if not e], [b - int(extra[:b].sum()) for b in before]
+        print(f'  {extra.sum()} triangles belong to things which stand where one walks', flush=True)
+    puddle = [i for i, x in enumerate(T) if x[0] in PUDDLES]
+    if puddle:  # the floor beside it goes on below
+        t = V[F]
+        n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        ground = np.flatnonzero((n[:, 1] > 1e5) & (n[:, 1] > .95 * np.linalg.norm(n, axis=1)) & np.array([x[0] not in PUDDLES and not x[1] and not x[2] for x in T]))
+        for i in puddle:
+            level = ground[np.abs(t[ground][:, :, 1].mean(1) - t[i][:, 1].mean()) < 40]
+            if not len(level):
+                continue
+            near = level[np.maximum(np.maximum(t[level].min(1) - t[i].max(0), t[i].min(0) - t[level].max(1)), 0)[:, [0, 2]].sum(1).argmin()]
+            flat = np.column_stack([t[near][:, [0, 2]], np.ones(3)])
+            first = len(V)
+            V = np.concatenate([V, t[i] - [0, 4, 0]])
+            UV = np.concatenate([UV, np.column_stack([t[i][:, [0, 2]], np.ones(3)]) @ np.linalg.solve(flat, UV[F[near]])])
+            F, T = np.concatenate([F, [[first, first + 1, first + 2]]]), T + [T[near]]
+        print(f'  floor below {len(puddle)} triangles of puddles', flush=True)
     # what shines there is drawn a second time with a black picture: only for Twin Snakes' own light
     def bare(ident):
         w, h, px, _ = images.get(ident) or (1, 1, bytes(4), 0)
@@ -1305,7 +1663,12 @@ def dress(stage, how, old, discs):
         a = np.frombuffer(px, np.uint8).reshape(h, w, 4).copy()
         if not alpha:
             a[..., 3] = 255
-        elif ((a[..., 3] > 24) & (a[..., 3] < 232)).mean() > .04:  # soft edges, glass
+        if 'calm' in how:  # dark metal with coloured noise and white frost, lit up to the original's blue floor: garish
+            grey_ = a[..., :3].astype(float) @ [.3, .5, .2]
+            a[..., :3] = np.clip(grey_[..., None] + (a[..., :3] - grey_[..., None]) * how['calm'], 0, 255).astype(np.uint8)
+            if alpha and grey_[a[..., 3] > 60].size and grey_[a[..., 3] > 60].mean() > 150:
+                a[..., :3] = (a[..., :3] * .62).astype(np.uint8)
+        if alpha and ((a[..., 3] > 24) & (a[..., 3] < 232)).mean() > .04:  # soft edges, glass
             a = a.view(hd_cast.Pane)
             a.lying = lying
         pictures.append(a)
@@ -1379,7 +1742,12 @@ def dress(stage, how, old, discs):
         for part in np.array_split(pick, max(1, len(pick) // 256)):
             p = at_old[part]
             c = np.flatnonzero(((cover > p.min(0) - gap) & (cover < p.max(0) + gap)).all(1))
-            if len(c):
+            if len(c) and DOWN:
+                given = [np.ascontiguousarray(x, float) for x in (p, normal_old[part], cover[c], cover_way[c])]
+                d = np.zeros(len(p))
+                DOWN.nearest(len(p), given[0].ctypes.data, given[1].ctypes.data, len(c), given[2].ctypes.data, given[3].ctypes.data, .4, d.ctypes.data)
+                alone[part] = d > gap ** 2
+            elif len(c):
                 d = ((p[:, None] - cover[c][None]) ** 2).sum(2)
                 d[normal_old[part] @ cover_way[c].T < .4] = 1e12  # the back of something is not in its place
                 d = d.min(1)
@@ -1428,6 +1796,19 @@ def dress(stage, how, old, discs):
         share[np.flatnonzero(low_down)] = 2  # a ledge beside it does not replace it
     wall[np.flatnonzero(skinned)] = False
     keep = [i for i in range(len(q)) if old.owner[i] in replaced and wall[i] and share[i] + share[i + len(q)] > (1.1 if gap == GAP else .4) and old.tex.get(old.ids[i]) is not None]
+    renewed = set()  # faces of things which are the new ones now
+    if not skin and not how.get('floors') and 'wood' not in how:
+        keep, renewed = whole(q, old, replaced, keep, over, V[F], where2, normal2)
+    elif 'wood' in how:
+        gone = before_new(q, [i for i in keep if np.ptp(q[i][:, [0, 2]], axis=0).max() > 700], over, V[F])  # trunks are slimmer
+        keep = [i for i in keep if i not in gone]
+        print(f'  {len(gone)} faces of old walls before new ones go', flush=True)
+    if not skin:  # its own black lids: what lies below is hidden there on purpose, caves behind caves, and the new rooms have none
+        lid = dim & (-facing(tri)[:len(q), 1] > .7) & np.isin(old.owner[:len(q)], replaced)
+        _, below = highest(q[lid].mean(1) + [0, -30, 0], V[F][facing(V[F])[:, 1] > .5]) if lid.any() else (0, np.zeros(0))
+        more = [int(i) for i, d in zip(np.flatnonzero(lid), below) if d > 300 and int(i) not in set(keep)]
+        keep = keep + more
+        print(f'  {len(more)} black lids of the original stay', flush=True)
     dead, blood = how.get('dead', ((), ()))
     painted = {i for i in range(len(q)) if old.ids[i] in blood} - set(keep)  # where the wall itself is there
     keep = [i for i in range(len(q)) if old.owner[i] in replaced and old.ids[i] in dead + blood] + [i for i in keep if old.ids[i] not in dead + blood]
@@ -1476,7 +1857,7 @@ def dress(stage, how, old, discs):
         print(f'  {len(here)} faces of the original put into an opening', flush=True)
     for _, (low, high) in how.get('things', ()):
         keep = [i for i in keep if not ((q[i].mean(0) > low) & (q[i].mean(0) < high)).all()]
-    there = set(keep)
+    there = set(keep) | renewed
     floors = [i for i in np.flatnonzero((-facing(tri)[:len(q), 1] > .9) & np.isin(old.owner, replaced)).tolist() if i not in there and old.tex.get(old.ids[i]) is not None]
     patches = [(i, w, np.array([0, low_, 0])) for i, w, low_ in open_floor(q, floors, ground)]
     count_ = len(patches)
@@ -1547,6 +1928,19 @@ def dress(stage, how, old, discs):
         back = back[alone_]
         F, which = np.concatenate([F, F[back][:, [0, 2, 1]]]), np.append(which, which[back])
         print(f'  {len(back)} triangles with holes get a back', flush=True)
+    # Containers and tanks lack the sides which Twin Snakes' camera never sees, and one looked through them here. What has solid
+    # ground of the original behind it is seen from both sides. Walls and ceilings of rooms are not: the camera looks through these.
+    t = V[F]
+    n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    n = n / np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None]
+    whole_ = np.array([not lying for _, _, lying in kinds] + [False])[np.minimum(which, len(kinds))]  # panes too
+    full = np.array([not lying and not (alpha and (a[..., 3] < 200).mean() > .03) for (_, alpha, lying), a in zip(kinds, pictures)] + [False])[np.minimum(which, len(kinds))]
+    may = no_screen(t, n, lit_, tri)
+    for low, high in how.get('through', ()):  # a camera of the game stands inside this thing and looks out
+        may &= ~((t.max(1) > low) & (t.min(1) < high)).all(1)
+    back = np.flatnonzero(may & (full & (inside_things(t.mean(1) - n * 200, tri) & inside_things(t.mean(1) - n * 60, tri) | standing_low(t, n, lit_)) | whole_ & faced_there(t, n, lit_)))
+    F, which = np.concatenate([F, F[back][:, [0, 2, 1]]]), np.append(which, which[back])
+    print(f'  {len(back)} triangles around solid things get a back', flush=True)
     stay, tail = {}, []  # which face of the original each of the last triangles is
     for i, w, lower in [(i, np.eye(4), np.zeros(3)) for i in keep] + patches:
         tail += [i] * (4 if old.both[i] else 2)
@@ -1609,7 +2003,25 @@ def dress(stage, how, old, discs):
         part = kinds_[part.argmax(1)]
         square = (spot ** 2).sum(1)
         piece[n], also[n] = np.zeros(len(F), int), np.zeros(len(F), bool)
-        for a in range(0, len(F), 200):
+        def closest(p, facing_way):
+            given, one, far = [np.ascontiguousarray(x, float) for x in (p, facing_way, spot, way)], np.zeros(len(p), np.int64), np.zeros(len(p))
+            DOWN.whose(len(p), given[0].ctypes.data, given[1].ctypes.data, len(spot), given[2].ctypes.data, given[3].ctypes.data, one.ctypes.data, far.ctypes.data)
+            return one, far
+        for a in range(0, len(F), len(F) if DOWN else 200):
+            if DOWN:
+                one, d = closest(middle, turned)
+                piece[n][:] = part[one]
+                if len(replaced) > 1:
+                    there = d < 330
+                    for corner in range(3):
+                        for part_ in (.45, .85):  # some of it is enough: too much is no harm, a hole is
+                            left = np.flatnonzero(~there)
+                            there[left] = closest(middle[left] * (1 - part_) + V[F[left, corner]] * part_, turned[left])[1] < 330
+                    also[n][:] = there
+                d = d + 400 * min(rank, 1)
+                nearer = d < best
+                whose[nearer], best[nearer] = n, d[nearer]
+                break
             behind = turned[a:a + 200] @ way.T < .5
             distance = lambda p: np.sqrt(np.maximum((p ** 2).sum(1)[:, None] + square - 2 * (p @ spot.T), 0)) + 600 * behind
             d = distance(middle[a:a + 200])
@@ -1631,7 +2043,7 @@ def dress(stage, how, old, discs):
     if tail:
         whose[-len(tail):] = old.owner[tail]
     out_by = standing_out(V, F, both(old.quads))
-    high = out_of_reach(V, F, both(old.quads), out_by)
+    high = out_of_reach(V, F, both(old.quads), out_by, old.hanging)
     if len(high):  # corners of their own: a wall below may share them
         F = np.array(F)
         own, F[high] = (lambda u, k: (u, len(V) + k.reshape(-1, 3)))(*np.unique(F[high], return_inverse=True))
@@ -1669,7 +2081,7 @@ def dress(stage, how, old, discs):
 def job(a):
     stage, scripts, cache, images, states, out = a
     try:
-        result = build(stage, Path(scripts), Path(cache), tts_extract.Discs(*images.split('|')), Path(states) / f'rs_{stage}/states/quick_slot_0.ps1s')
+        result = build(stage, Path(scripts), Path(cache), tts_extract.Discs(*images.split('|')), Path(states) / f"{STAGES.get(stage, {}).get('state', 'rs_' + stage)}/states/quick_slot_0.ps1s")
     except (Exception, SystemExit) as e:  # the other rooms go on
         print(f'{stage}: NOT made: {e!r}', traceback.format_exc()[-900:], flush=True)
         return

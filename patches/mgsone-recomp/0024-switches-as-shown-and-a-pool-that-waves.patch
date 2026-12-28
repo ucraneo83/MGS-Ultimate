@@ -1,0 +1,192 @@
+--- /dev/null a/engine/ps1Runtime/src/frontend.cpp
++++ b/engine/ps1Runtime/src/frontend.cpp
+@@ -73,6 +73,13 @@
+   };
+   const auto action = [](const char *name) { toml::value v(toml::table{}); v["action"]=std::string(name); return v; };
+   const auto command = [&](const char *name) { send(action(name)); };
++  const auto withSettings = [&](const char *name) {
++    auto v=action(name); v["presentation_height"]=heights[resolution];
++    v["fullscreen"]=fullscreen; v["vsync"]=vsync; v["fast_loading"]=fast;
++    v["ambient_occlusion"]=ambientOcclusion;
++    v["hd_snake"]=hdSnake; v["hd_rooms"]=hdRooms;
++    v["mute"]=mute; v["volume"]=volume; return v;
++  };
+   while (running) {
+     SDL_Event event;
+     while (SDL_PollEvent(&event)) {
+@@ -180,7 +187,7 @@
+       if (focus) { ImGui::SetKeyboardFocusHere(); focus=false; }
+       const bool installed=state.contains("installed") && toml::find<bool>(state,"installed");
+       ImGui::BeginDisabled(!installed);
+-      if (ImGui::Button("PLAY",ImVec2(-1,46))) command("run");
++      if (ImGui::Button("PLAY",ImVec2(-1,46))) send(withSettings("run")); // as they are shown, saved or not
+       ImGui::EndDisabled();
+       if (ImGui::CollapsingHeader("Import original discs",installed?0:ImGuiTreeNodeFlags_DefaultOpen)) {
+         if (ImGui::Button("Choose disc 1")) choosing=1;
+@@ -200,18 +207,11 @@
+         ImGui::Checkbox("Fast loading",&fast); ImGui::SameLine(); ImGui::Checkbox("Mute",&mute);
+         ImGui::Checkbox("Ambient occlusion",&ambientOcclusion);
+         if (hdSnakeAvailable) { ImGui::SameLine(); ImGui::Checkbox("HD characters",&hdSnake); }
+-        if (hdSnakeAvailable && hdRoomsAvailable) {
+-          // They go with the HD characters: without those the original game shows.
+-          ImGui::SameLine(); ImGui::BeginDisabled(!hdSnake); ImGui::Checkbox("HD rooms",&hdRooms); ImGui::EndDisabled();
++        if (hdRoomsAvailable) {
++          ImGui::SameLine(); ImGui::Checkbox("HD rooms",&hdRooms);
+         }
+         ImGui::SliderInt("Volume",&volume,0,100);
+-        if (ImGui::Button("Save settings",ImVec2(-1,42))) {
+-          auto v=action("settings"); v["presentation_height"]=heights[resolution];
+-          v["fullscreen"]=fullscreen; v["vsync"]=vsync; v["fast_loading"]=fast;
+-          v["ambient_occlusion"]=ambientOcclusion;
+-          v["hd_snake"]=hdSnake; v["hd_rooms"]=hdRooms;
+-          v["mute"]=mute; v["volume"]=volume; send(v);
+-        }
++        if (ImGui::Button("Save settings",ImVec2(-1,42))) send(withSettings("settings"));
+       }
+       if (ImGui::CollapsingHeader("Saves and support")) {
+         if (ImGui::Button("Back up saves")) command("backup");
+--- /dev/null a/engine/ps1Runtime/src/games/mgs_hd_model.cpp
++++ b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
+@@ -610,17 +610,20 @@
+   while (takeHdRoomPixels())
+     ;
+   const char *path = std::getenv("PS1_MGS_HD_SNAKE");
+-  if (!path || !*path)
+-    return;
++  const char *own = std::getenv("PS1_MGS_HD_ROOMS");
++  if (!path || !*path) { // the original's characters; the rooms can still be new
++    path = "";
++    if (!own || !*own)
++      return;
++  }
+   std::ifstream f(path, std::ios::binary);
+   const std::vector<uint8_t> file{std::istreambuf_iterator<char>(f), {}};
+   const bool good = f && parse(file, cache, limit);
+   if (good)
+     std::printf("[MGS HD] %zu bodies loaded, %.1f MB of textures, speech of %zu films: %s\n",
+                 models.size(), textureBytes / 1e6, films.size(), path);
+-  else
++  else if (*path)
+     std::printf("[MGS HD] NOT loaded, the original is used: %s\n", path);
+-  const char *own = std::getenv("PS1_MGS_HD_ROOMS");
+   const auto beside = own ? std::filesystem::path(own)
+                           : std::filesystem::path(path).parent_path() / "rooms.mgshd";
+   std::error_code none;
+@@ -883,10 +886,19 @@
+     if (shape[0] + shape[1] + shape[2] > 0)
+       metrics::count("mgs.hd.speaking");
+   }
++  // The game waves the corners under the water of the dock, 50 up and down, each
++  // at a time of its own (shakemdl.c). The new pool does so as a whole: still at
++  // the surface, for what is above does not move.
++  constexpr uint64_t dockPlayed = 0x61303073, dockFilmed = 0x61303064; // "s00a", "d00a"
++  const bool pool = model.room && (stageNow == dockPlayed || stageNow == dockFilmed);
++  const float tide = float(scene.vblank % 20000) * 0.0314159f; // 200 VBlanks for a wave
+   for (size_t i = 0; i < posed.size(); ++i) {
+     const auto &v = model.vertices[i];
+     const float unit = v.steps < 0 ? -float(v.steps) : 1.f / (v.steps ? v.steps : 16);
+     float x = v.position[0] * unit, y = v.position[1] * unit, z = v.position[2] * unit;
++    if (pool && y < -1550)
++      y += 32.f * std::min(1.f, (-1550 - y) / 600) *
++           (std::sin(x / 800 + z / 1100 + tide) + std::sin(x / 1300 - z / 600 + 2 * tide));
+     if (!mouth.empty())
+       x += mouth[i][0], y += mouth[i][1], z += mouth[i][2];
+     float eye[3]{}, normal[3]{}, across = projection ? projection->at(3) : 0;
+@@ -1023,6 +1035,15 @@
+       const unsigned part = model.vertices[t[0]].part[0];
+       float depth = lying ? std::min({a[2], b[2], c[2]}) - 768
+                             : (std::max(a[2], 0.f) + std::max(b[2], 0.f) + std::max(c[2], 0.f)) / 3;
++      // A floor goes by its farthest corner: laser beams, steam and light above a
++      // large piece of it were drawn first and vanished below it.
++      const auto high = [&](uint32_t v) {
++        const auto &p = model.vertices[v];
++        return p.position[1] * (p.steps < 0 ? -float(p.steps) : 1.f / (p.steps ? p.steps : 16));
++      };
++      const float y = high(t[0]);
++      if (!lying && std::abs(high(t[1]) - y) < 40 && std::abs(high(t[2]) - y) < 40)
++        depth = std::max({a[2], b[2], c[2], 0.f});
+       depth -= part < raises.size() ? raises[part] : 0;
+       unsigned slot = unsigned(std::clamp(depth / 256, 0.f, 254.f));
+       if (!lying && slot > 16)
+--- /dev/null a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
++++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
+@@ -455,7 +455,7 @@
+     return;
+   if (keepsOriginalInShot(instance.asset, scene.film))
+     return;
+-  if (instance.deformed) {
++  if (instance.deformed && !hdModelIsRoom(instance.asset)) { // a pool waves in its own way
+     auditHd(scene.vblank, instance.asset, "deformed");
+     return;
+   }
+--- /dev/null a/scripts/mgs_alpha.py
++++ b/scripts/mgs_alpha.py
+@@ -470,9 +470,9 @@
+         graphics_cache=paths.data/'graphics.cache'
+         env['PS1_VULKAN_PIPELINE_CACHE']=str(graphics_cache)
+         hd_model=hd_snake_file(paths)
+-        if options['hd_snake'] and not reference and hd_model:
+-            env['PS1_MGS_HD_SNAKE']=str(hd_model)
++        if not reference:
+             hd_rooms=hd_rooms_file(paths)
++            if options['hd_snake'] and hd_model:env['PS1_MGS_HD_SNAKE']=str(hd_model)
+             # Empty: none, also when the file lies beside the characters.
+             env['PS1_MGS_HD_ROOMS']=str(hd_rooms) if hd_rooms and options['hd_rooms'] else ''
+         if (root/'bin/shaders').is_dir():env['PS1RECOMP_VULKAN_SHADER_DIR']=str(root/'bin/shaders')
+@@ -658,7 +658,7 @@
+     sub.add_parser('verify');sub.add_parser('paths');sub.add_parser('gui')
+     run=sub.add_parser('run');run.add_argument('--reference',action='store_true');run.add_argument('--headless-frames',type=int,default=0)
+     cfg=sub.add_parser('settings');cfg.add_argument('--height',type=int,choices=HEIGHTS);cfg.add_argument('--volume',type=int)
+-    for name in ('fullscreen','vsync','mute','fast-loading','ambient-occlusion','hd-snake'):cfg.add_argument('--'+name,action=argparse.BooleanOptionalAction,default=None)
++    for name in ('fullscreen','vsync','mute','fast-loading','ambient-occlusion','hd-snake','hd-rooms'):cfg.add_argument('--'+name,action=argparse.BooleanOptionalAction,default=None)
+     for name in ('backup','diagnostics'):
+         cmd=sub.add_parser(name);cmd.add_argument('output',type=Path)
+     args=parser.parse_args(argv);paths=user_paths(override=args.user_dir)
+@@ -673,7 +673,7 @@
+         elif args.command=='paths':print(json.dumps(dict(data=str(paths.data),config=str(paths.config)),indent=2))
+         elif args.command=='settings':
+             value=settings(paths)
+-            for key in ('fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake','volume'):
++            for key in ('fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake','hd_rooms','volume'):
+                 if getattr(args,key) is not None:value[key]=getattr(args,key)
+             if args.height is not None:value['presentation_height']=args.height
+             atomic_json(paths.settings,validate_settings(value));print(json.dumps(value,indent=2))
+--- /dev/null a/scripts/mgs_couch.py
++++ b/scripts/mgs_couch.py
+@@ -32,15 +32,16 @@
+ 
+ def dispatch(paths, action, big_picture, progress):
+     command=action.get('action')
++    if command in ('run','settings'): # Play takes the switches as they are shown
++        opts=alpha.settings(paths)
++        for k in ('presentation_height','volume','fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake','hd_rooms'):
++            if k in action:opts[k]=action[k]
++        alpha.atomic_json(paths.settings,alpha.validate_settings(opts))
+     if command=='run':
+         alpha.launch(paths,big_picture=big_picture,progress=progress)
+     elif command=='import':
+         alpha.import_discs(paths,[Path(action['disc1']),Path(action['disc2'])],progress)
+     elif command=='settings':
+-        opts=alpha.settings(paths)
+-        for k in ('presentation_height','volume','fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake','hd_rooms'):
+-            if k in action:opts[k]=action[k]
+-        alpha.atomic_json(paths.settings,alpha.validate_settings(opts))
+         progress('Settings saved for the next launch.')
+     elif command=='verify':
+         alpha.installed(paths,full=True);progress('Installed discs and cache verified.')
+--- /dev/null a/scripts/tests/test_mgs_couch.py
++++ b/scripts/tests/test_mgs_couch.py
+@@ -32,6 +32,13 @@
+         with self.assertRaises(ValueError):couch.dispatch(self.paths,dict(action='settings',volume=999),False,lambda _:None)
+         self.assertEqual(before,self.paths.settings.read_bytes())
+ 
++    def test_play_takes_the_switches_as_they_are_shown(self):
++        seen=[]
++        with patch.object(alpha,'launch',side_effect=lambda paths,**_:seen.append(alpha.settings(paths))):
++            couch.dispatch(self.paths,dict(action='run',hd_snake=False),False,lambda _:None)
++        self.assertFalse(seen[0]['hd_snake']);self.assertTrue(seen[0]['hd_rooms'])
++        self.assertFalse(alpha.settings(self.paths)['hd_snake'])
++
+     def test_couch_launch_routes_explicit_fullscreen_override(self):
+         with patch.object(alpha,'launch') as launch:
+             couch.dispatch(self.paths,dict(action='run'),True,lambda _:None)

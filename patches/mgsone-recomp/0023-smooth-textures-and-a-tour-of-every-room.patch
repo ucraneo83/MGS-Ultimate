@@ -1,0 +1,302 @@
+--- /dev/null a/engine/ps1Runtime/include/runtime/games/mgs_profile.h
++++ b/engine/ps1Runtime/include/runtime/games/mgs_profile.h
+@@ -10,6 +10,10 @@
+ inline constexpr std::string_view PROFILE_NAME = "mgs_usa_v1_0";
+ void configure(bool enabled, bool widescreen) noexcept;
+ bool active() noexcept;
++// PS1_MGS_TOUR=<file>, for tests: takes Snake through a list of places, so that
++// every corner of a stage is seen with the game's own camera. First line: first
++// VBlank, VBlanks per place, maps to show (0: as the game has them); then x y z.
++void tour(uint8_t *ram, uint32_t vblank);
+ // The name of a stage as the game keeps it, eight bytes: what stands behind its
+ // end is left over from a longer name before. After the opening every stage of a
+ // played game had the g of "opening" behind it, and no HD room was recognised.
+--- /dev/null a/engine/ps1Runtime/shaders/games/mgs_lighting.glsl
++++ b/engine/ps1Runtime/shaders/games/mgs_lighting.glsl
+@@ -81,6 +81,12 @@
+     color=vec3(dot(color,vec3(1.0/3.0))*(mode==1.0 ? 0.5 : 1.0));
+   return color;
+ }
++// The same for a colour between those of the picture (mgs_smooth_texel).
++uvec3 mgs_modulate_smooth(vec3 albedo, vec3 authored_color, bool raw) {
++  bool plain = (u_draw.texture_state.z & (1u << 10)) == 0u && u_draw.mgs_ambient.w == 0.0;
++  vec3 light = raw ? vec3(128.0) : plain ? clamp(authored_color, vec3(0), vec3(255)) : mgs_lighting(authored_color);
++  return uvec3(round(clamp(albedo * light / 128.0, vec3(0.0), vec3(255.0))));
++}
+ uvec3 mgs_modulate(uvec3 texel5, vec3 authored_color) {
+   bool modern_color = (u_draw.texture_state.z & (1u << 10)) != 0u;
+   if (!modern_color && u_draw.mgs_ambient.w == 0.0)
+--- /dev/null a/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
++++ b/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
+@@ -81,6 +81,45 @@
+   return true;
+ }
+ 
++// The original's pictures on things of the scene, enlarged smoothly: beside the
++// HD bodies and rooms their hard blocks stood out. Neighbours are taken from the
++// same picture only. False: read it as the console does (letters, the radar and
++// whatever has no place in the room).
++bool mgs_smooth_texel(vec2 uv, out vec3 rgb, out bool stp, out bool visible) {
++  rgb=vec3(0); stp=false; visible=false;
++  int kind=u_draw.mgs_texture_origin.z;
++  if(kind==0 || kind==4 || u_draw.mgs_projection.w<1.0 ||
++     (u_draw.texture_window.x|u_draw.texture_window.y)!=0u) return false;
++  if((u_draw.texture_state.z & (1u<<5))!=0u)
++    uv=clamp(uv,u_draw.uv_domain.xy,u_draw.uv_domain.zw);
++  ivec2 here=ivec2(floor(uv)), low=u_draw.mgs_texture_origin.xy,
++        high=low+ivec2(u_draw.mgs_texture_data.zw)-1, own=here&ivec2(255);
++  if(any(lessThan(own,low)) || any(greaterThan(own,high))) return false;
++  vec2 at=uv-vec2(here)-0.5;
++  ivec2 side=ivec2(at.x<0.0 ? -1 : 1,at.y<0.0 ? -1 : 1);
++  vec2 f=abs(at);
++  float opaque=0.0,masked=0.0;
++  for(int y=0;y<2;++y) for(int x=0;x<2;++x) {
++    uint texel=0u;
++    mgs_original_texel(uvec2(clamp(own+side*ivec2(x,y),low,high)),texel);
++    if(texel==0u) continue;
++    float weight=(x==0 ? 1.0-f.x : f.x)*(y==0 ? 1.0-f.y : f.y);
++    uvec3 c=uvec3(texel,texel>>5u,texel>>10u)&uvec3(31u);
++    rgb+=vec3((c<<3u)|(c>>2u))*weight;
++    opaque+=weight;
++    if((texel&0x8000u)!=0u) masked+=weight;
++  }
++  visible=opaque>=0.5;
++  if(!visible) return true;
++  rgb/=opaque;
++  stp=masked>opaque*0.5;
++  uint row=(u_draw.texture_state.y>>6u)&511u;
++  float mode=u_draw.mgs_surface_effect[3].w;
++  if(mode!=0.0 && row>=226u && row<256u) // the game's grey pictures, as below
++    rgb=vec3(dot(rgb,vec3(1.0/3.0))*(mode==1.0 ? 0.5 : 1.0));
++  return true;
++}
++
+ // Continuous reconstruction of authored effect artwork, in RGB8. Filtering
+ // includes transparent black in premultiplied color, avoiding bright fringes.
+ bool mgs_original_filtered(vec2 uv, out vec4 sampleColor, out bool stp) {
+--- /dev/null a/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl
++++ b/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl
+@@ -130,6 +130,9 @@
+     return before*smoothstep(-1.0,max(8.0,centerDepth*0.0025),sceneDepth-centerDepth);
+   }
+   float particle=max(1.0,centerDepth-u_draw.mgs_surface_effect[2].x);
++  // The red lines of the armoury lie on the floor itself: with the soft edge
++  // of a cloud they were gone. A beam ends only a little behind a surface.
++  if(kind==7) return smoothstep(-200.0,-120.0,sceneDepth-particle);
+   return smoothstep(-1.0,max(8.0,particle*0.025),sceneDepth-particle);
+ }
+ bool mgs_authored_effect(int kind,vec2 uv,vec3 shade,out uvec3 color,
+--- /dev/null a/engine/ps1Runtime/shaders/replay_opaque_textured.frag
++++ b/engine/ps1Runtime/shaders/replay_opaque_textured.frag
+@@ -116,6 +116,7 @@
+ 
+ void main() {
+   uvec3 color;
++  vec3 smoothed;
+   bool sourceStp, visible;
+   vec4 hd;
+   float behind = 0.0; // HD glass: how much of the picture behind it stays
+@@ -130,6 +131,9 @@
+   } else if (mgs_surface_texel(v_uv, v_color_255, color, sourceStp, visible) ||
+       mgs_screen_texel(v_uv, v_color_255, color, sourceStp, visible)) {
+     if (!visible) discard;
++  } else if (mgs_smooth_texel(mgs_surface_uv(v_uv), smoothed, sourceStp, visible)) {
++    if (!visible) discard;
++    color = mgs_modulate_smooth(smoothed, v_color_255, (u_draw.texture_state.z & DRAW_RAW_TEXTURE) != 0u);
+   } else {
+     const uint texel = samplePs1Texel(mgs_surface_uv(v_uv));
+     if (texel == 0u) discard;
+--- /dev/null a/engine/ps1Runtime/shaders/replay_precise.frag
++++ b/engine/ps1Runtime/shaders/replay_precise.frag
+@@ -187,9 +187,13 @@
+   uvec3 foreground;
+   if (textured) {
+     bool visible;
++    vec3 smoothed;
+     if (mgs_surface_texel(v_uv, v_color_255, foreground, source_stp, visible) ||
+         mgs_screen_texel(v_uv, v_color_255, foreground, source_stp, visible)) {
+       if (!visible) discard;
++    } else if (mgs_smooth_texel(mgs_surface_uv(v_uv), smoothed, source_stp, visible)) {
++      if (!visible) discard;
++      foreground = mgs_modulate_smooth(smoothed, v_color_255, raw_texture);
+     } else {
+       texel = samplePs1Texel(mgs_surface_uv(v_uv));
+       // Only raw zero is transparent.  0x8000 is visible black with STP/mask.
+--- /dev/null a/engine/ps1Runtime/shaders/replay_semi_textured.frag
++++ b/engine/ps1Runtime/shaders/replay_semi_textured.frag
+@@ -118,10 +118,14 @@
+ 
+ void main() {
+   uvec3 color;
++  vec3 smoothed;
+   bool sourceStp, visible;
+   if (mgs_surface_texel(v_uv, v_color_255, color, sourceStp, visible) ||
+       mgs_screen_texel(v_uv, v_color_255, color, sourceStp, visible)) {
+     if (!visible) discard;
++  } else if (mgs_smooth_texel(mgs_surface_uv(v_uv), smoothed, sourceStp, visible)) {
++    if (!visible) discard;
++    color = mgs_modulate_smooth(smoothed, v_color_255, (u_draw.texture_state.z & DRAW_RAW_TEXTURE) != 0u);
+   } else {
+     const uint texel = samplePs1Texel(mgs_surface_uv(v_uv));
+     if (texel == 0u) discard;
+--- /dev/null a/engine/ps1Runtime/src/bios/bios.cpp
++++ b/engine/ps1Runtime/src/bios/bios.cpp
+@@ -807,6 +807,8 @@
+     const auto event = cardEvents_.front(); cardEvents_.pop();
+     eventSystem_.triggerEvent(event.first, event.second);
+   }
++  if (kernelThreads_.active())
++    ps1::games::mgs::tour(ctx_.mem->ramPtr(), psyq::psyq_state().vsyncCounter.load(std::memory_order_relaxed));
+   // PS1_MGS_PLAY_FILM=<vblank>:<sector of the film in DEMO.DAT>, for tests: run
+   // the statement of the present stage's script which starts this film. With a
+   // third number, the procedure of this name first: one which sets the light.
+--- /dev/null a/engine/ps1Runtime/src/games/mgs_profile.cpp
++++ b/engine/ps1Runtime/src/games/mgs_profile.cpp
+@@ -5,6 +5,8 @@
+ #include "runtime/metrics.h"
+ #include "runtime/bios/bios.h"
+ #include "runtime/cdrom/cdrom_controller.h"
++#include <vector>
++#include <fstream>
+ #include <array>
+ #include <thread>
+ #include <cstdlib>
+@@ -60,6 +62,113 @@
+   // interleaved retail consumer below may remove its sector deadlines.
+   return path != "/MGS/STAGE.DIR" || stageConsumer;
+ }
++void tour(uint8_t *ram, uint32_t vblank) {
++  struct Plan {
++    uint32_t start = 0, dwell = 60, maps = 0;
++    std::vector<std::array<int, 3>> places;
++  };
++  static const Plan plan = [] {
++    Plan p;
++    if (const char *path = std::getenv("PS1_MGS_TOUR"); path && *path) {
++      std::ifstream f(path);
++      f >> p.start >> p.dwell >> p.maps;
++      for (std::array<int, 3> at{}; f >> at[0] >> at[1] >> at[2];) p.places.push_back(at);
++      if (!p.dwell) p.places.clear();
++    }
++    return p;
++  }();
++  static size_t next = 0;
++  static uint32_t last = 0, start = 0;
++  if (plan.places.empty() || !enabledProfile || vblank == last) return;
++  if (!start || vblank < last || vblank > last + 100) // counted from the loaded state
++    start = (vblank + plan.start + plan.dwell - 1) / plan.dwell * plan.dwell + 8;
++  last = vblank;
++  if (vblank < start) return;
++  constexpr uint32_t SIZE = 0x200000;
++  const auto word = [&](uint32_t at) { uint32_t v; std::memcpy(&v, ram + (at & 0x1ffffcu), 4); return v; };
++  const auto put = [&](uint32_t at, uint32_t v) { std::memcpy(ram + (at & 0x1ffffcu), &v, 4); };
++  if (plan.maps) put(0xae0e0, plan.maps);
++  // Guards and cameras stand still: seen, they would end the tour.
++  for (uint32_t at = 0x100000; at + 64 < SIZE; at += 4) {
++    const uint32_t name = word(at + 20);
++    if (name < 0x80010000u || name >= 0x801ffff0u || word(at + 4) - 0x80000000u >= SIZE) continue;
++    const char *text = reinterpret_cast<const char *>(ram + (name & 0x1fffffu));
++    for (const char *who : {"watcher.c", "camera2.c", "gunc.c", "wolf2.c", "asioto.c"})
++      if (std::strcmp(text, who) == 0) put(at + 8, 0);
++  }
++  // A film or the Codec has the picture: wait for it, but not for ever.
++  static uint32_t due = 0, held = 0, seenAt = 0, moved = 0;
++  static uint64_t before = 0;
++  if (due < start) due = start;
++  bool film = false;
++  uint64_t state = 0;
++  for (uint32_t level = 0; level < 9; ++level) {
++    const uint32_t head = 0x800af390u + level * 68;
++    uint32_t actor = word(head + 4);
++    for (unsigned n = 0; n < 512 && actor != head + 32 && actor - 0x80010000u < 0x1f0000u; ++n, actor = word(actor + 4)) {
++      const uint32_t name = word(actor + 20);
++      if (name - 0x80010000u >= 0x1efff0u) continue;
++      const char *text = reinterpret_cast<const char *>(ram + (name & 0x1fffffu));
++      film |= std::strcmp(text, "demothrd.c") == 0;
++      if (std::strcmp(text, "snake.c") == 0)
++        for (uint32_t i = 0; i < 0xa00 && (actor & 0x1fffffu) + i + 4 < SIZE; i += 4) state = state * 1099511628211ull + word(actor + i);
++    }
++  }
++  if (state != before) before = state, moved = vblank;
++  if ((film || !state || vblank > moved + 12) && held < 9000) {
++    held += vblank - seenAt < 100 ? vblank - seenAt : 1;
++    seenAt = vblank;
++    due = std::max(due, (vblank + plan.dwell) / plan.dwell * plan.dwell + 8);
++    return;
++  }
++  seenAt = vblank;
++  if (vblank < due) return;
++  if (next >= plan.places.size()) { // all seen
++    std::printf("[Tour] done at vblank %u, waited %u\n", vblank, held);
++    std::fflush(stdout);
++    std::_Exit(0);
++  }
++  due = (vblank / plan.dwell + 1) * plan.dwell + 8;
++  const auto &to = plan.places[next];
++  std::array<int16_t, 3> from;
++  std::memcpy(from.data(), ram + 0xae188, 6);
++  unsigned copies = 0;
++  const auto near = [&](int64_t x, int64_t y, int64_t z) {
++    return (x || y || z) && std::abs(x - from[0]) <= 3 && std::abs(z - from[2]) <= 3 && std::abs(y - from[1]) < 1300;
++  };
++  // His place is written in several spots. They are found once, at the start: a
++  // later search could take a corner of the room for him.
++  static std::vector<uint32_t> shorts, words;
++  if (shorts.empty())
++    for (uint32_t at = 0; at + 12 <= SIZE; at += 2) {
++      int16_t s[3];
++      int32_t w[3];
++      std::memcpy(s, ram + at, 6);
++      std::memcpy(w, ram + at, 12);
++      if (near(s[0], s[1], s[2])) shorts.push_back(at);
++      else if (at % 4 == 0 && near(w[0], w[1], w[2])) words.push_back(at);
++    }
++  for (const uint32_t at : shorts) {
++    int16_t s[3];
++    std::memcpy(s, ram + at, 6);
++    if (!near(s[0], s[1], s[2])) continue;
++    const int16_t n[3] = {int16_t(to[0]), int16_t(s[1] - from[1] + to[1]), int16_t(to[2])};
++    std::memcpy(ram + at, n, 6);
++    ++copies;
++  }
++  for (const uint32_t at : words) {
++    int32_t w[3];
++    std::memcpy(w, ram + at, 12);
++    if (!near(w[0], w[1], w[2])) continue;
++    const int32_t n[3] = {to[0], w[1] - from[1] + to[1], to[2]};
++    std::memcpy(ram + at, n, 12);
++    ++copies;
++  }
++  std::printf("[Tour] %zu at vblank %u: %d %d %d from %d %d %d, %u copies, maps %x\n", next, vblank, to[0], to[1], to[2],
++              from[0], from[1], from[2], copies, word(0xae0e0));
++  std::fflush(stdout);
++  ++next;
++}
+ bool audioClockReady(const Memory &memory, uint32_t irqCallback) noexcept {
+   if (!enabledProfile || irqCallback != 0x80085150u)
+     return true;
+--- /dev/null a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
++++ b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+@@ -502,6 +502,8 @@
+   uint64_t frameFrom = 0;
+   uint64_t frameTo = std::numeric_limits<uint64_t>::max();
+   uint64_t interval = 1;
++  bool late = std::getenv("PS1_VULKAN_REPLAY_READBACK_LATE") != nullptr;
++  mutable uint64_t lastStep = 0;
+   std::optional<replay::VulkanReplayDiagnosticRegion> fixedRegion;
+   std::filesystem::path colorDumpDirectory;
+   // Continuous RGBA8 video stream to an encoder pipe; no image files.
+@@ -519,6 +521,13 @@
+       return false;
+     if (mode == ReplayReadbackMode::ReanchorOnly && !reanchor)
+       return false;
++    // Late: the first picture at or after each step, whatever the game's pace.
++    if (late) {
++      const uint64_t step = (frame - frameFrom) / interval + 1;
++      if (step == lastStep) return false;
++      lastStep = step;
++      return true;
++    }
+     return ((frame - frameFrom) % interval) == 0;
+   }
+ };

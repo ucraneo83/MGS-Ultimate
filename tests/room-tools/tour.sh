@@ -1,0 +1,6 @@
+# tour.sh <stage> [most] : the tour of one stage, ours with the console's picture; sheets tour_<stage>_<n>.png
+export MSYS_NO_PATHCONV=1 RT=${RT:-mgs-runtime-70.exe} SH=${SH:-shaders-70}; S=$MGS_TOOLS; T=D:/ClaudeCode/MGS-Ultimate/builds/windows/tests; W=/d/ClaudeCode/MGS-Ultimate/builds/windows/tests; st=$1; n=to_$st
+rm -f $W/pose_$n.txt; EXTRA="$EXTRA --env PS1_MGS_POSE_DUMP=$T/pose_$n.txt --env PS1_MGS_POSE_EVERY=5"
+read c f rest < <(py -3 $S/tourplan.py $st ${2:-140} ${FROM:-rs_$st} ${WAIT:-180} | tr -d '\r'); echo "$st $c places $rest"; rm -rf $W/nd_$n; mkdir -p $W/nd_$n
+timeout $((c+75)) bash $S/hdrun.sh $n ${CAST:-characters.mgshd} --load $T/${FROM:-rs_$st} --frames $f --capture-every 60 --height 720 --fast --env PS1_MGS_TOUR=$T/tour_$st.txt --env PS1_VULKAN_REPLAY_READBACK_LATE=1 --env PS1_VULKAN_PIPELINE_CACHE=$T/gc70.cache --env PS1_MGS_HD_ROOMS=D:/ClaudeCode/MGS-Ultimate/assets-local/derived/hd/${RM:-rooms}.mgshd --env PS1_NATIVE_DISPLAY_DUMP_DIRECTORY=$T/nd_$n --env PS1_NATIVE_DISPLAY_DUMP_FROM=1 --env PS1_NATIVE_DISPLAY_DUMP_TO=999999 --env PS1_NATIVE_DISPLAY_DUMP_STEP=6 --env PS1_MGS_NATIVE_PICTURE=1 $EXTRA </dev/null 2>&1 | cut -c1-70
+grep -ac "^\[Tour\]" $W/hd_$n/runtime.log; grep -a "^\[Tour\]" $W/hd_$n/runtime.log | awk '{print $NF}' | sort | uniq -c | head -3; wsl -- python3 $MGS_TOOLS_WSL/toursheet.py $st; rm -rf $W/nd_$n $W/hd_$n/gpu
