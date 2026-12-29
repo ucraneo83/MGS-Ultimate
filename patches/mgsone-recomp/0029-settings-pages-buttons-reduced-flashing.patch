@@ -1,0 +1,1934 @@
+--- a/engine/ps1Runtime/CMakeLists.txt
++++ b/engine/ps1Runtime/CMakeLists.txt
+@@ -96,6 +96,7 @@
+     "${PS1RECOMP_VULKAN_SHADER_SOURCE_DIR}/present_replay_ssao.frag"
+     "${PS1RECOMP_VULKAN_SHADER_SOURCE_DIR}/mgs_ssao.comp"
+     "${PS1RECOMP_VULKAN_SHADER_SOURCE_DIR}/mgs_ssao_blur.comp"
++    "${PS1RECOMP_VULKAN_SHADER_SOURCE_DIR}/flash_guard.comp"
+     "${PS1RECOMP_VULKAN_SHADER_SOURCE_DIR}/present_replay_temporal.frag"
+     "${PS1RECOMP_VULKAN_SHADER_SOURCE_DIR}/present_replay_depth.frag"
+     "${PS1RECOMP_VULKAN_SHADER_SOURCE_DIR}/present_rgba.frag"
+--- a/engine/ps1Runtime/include/runtime/gpu/renderer_options.h
++++ b/engine/ps1Runtime/include/runtime/gpu/renderer_options.h
+@@ -30,6 +30,9 @@
+   uint32_t presentationHeight = 0;
+   // Godot/ASSAO adapter, presentation only; enabled by the MGS host profile.
+   bool ambientOcclusion = false;
++  // The player's switch against fast flashing of the whole picture. Off, the
++  // picture is shown as it was drawn and nothing of it runs.
++  bool reducedFlashing = false;
+ };
+ 
+ inline constexpr std::optional<DisplayAreaPolicy>
+--- a/engine/ps1Runtime/include/runtime/gpu/renderer_vulkan.h
++++ b/engine/ps1Runtime/include/runtime/gpu/renderer_vulkan.h
+@@ -478,6 +478,15 @@
+   void setHostOverlay(std::function<void()> draw);
+   void processHostEvent(const SDL_Event &event);
+   void setHostController(_SDL_GameController *controller);
++  void setReducedFlashing(bool on);
++  // While the game is paused below the menu no new scene comes. Keeps the last
++  // finished picture then, instead of the console's own coarse one.
++  void setHeld(bool held);
++  void toggleFullscreen();
++  bool isFullscreen() const;
++  // For tests (PS1_HOST_MENU_TEST): the next picture as the window shows it,
++  // menus included, also of a hidden window. A PPM file.
++  void captureWindow(std::string file);
+   bool processEvents();
+   // F8 calls this from the host event loop. It cycles colour, post-correction
+   // presented-surface R32, independent pre-correction strict-W depth and a
+--- a/engine/ps1Runtime/include/runtime/input/controller_hub.h
++++ b/engine/ps1Runtime/include/runtime/input/controller_hub.h
+@@ -22,6 +22,15 @@
+     std::array<int16_t, 6> axes{};
+     bool menu = false;
+   };
++  // The buttons a player may give another place on the pad. The cross and the
++  // stick stay; the right stick's click always opens the menu.
++  static constexpr std::array<uint16_t, 10> actions{
++      0x4000, 0x2000, 0x8000, 0x1000, 0x0400, 0x0800, 0x0100, 0x0200, 0x0008, 0x0001};
++  static constexpr std::array<const char *, 10> actionNames{
++      "CROSS", "CIRCLE", "SQUARE", "TRIANGLE", "L1", "R1", "L2", "R2", "START", "SELECT"};
++  using Places = std::array<int, 10>; // an SDL button, or one of the two below
++  static constexpr int leftTrigger = 100, rightTrigger = 101;
++  static const Places &standardPlaces();
+   static void configureBeforeSDL();
+   static int loadMappings(const std::filesystem::path &path);
+   static uint16_t ps1Button(SDL_GameControllerButton button);
+@@ -50,6 +59,12 @@
+   void setDeadzone(int value);
+   int glyphs() const { return glyphs_; }
+   void setGlyphs(int value);
++  const Places &places() const { return places_; }
++  // Gives an action another button; the action which had it takes the old one.
++  void setPlace(size_t action, int place);
++  void setStandardPlaces();
++  const char *placeName(int place) const;
++  int placePressed() const; // of those which can be given; -1: none
+   bool prefersAutomatic() const { return preferredGuid_.empty(); }
+   int mappingsLoaded() const { return mappingsLoaded_; }
+   const std::string &error() const { return error_; }
+@@ -62,5 +77,8 @@
+   std::string preferredGuid_, error_;
+   std::filesystem::path preferences_;
+   int deadzone_ = 12000, glyphs_ = 0, mappingsLoaded_ = 0;
++  Places places_ = standardPlaces();
++  static bool validPlace(int place);
++  bool held(int place) const;
+ };
+ }
+--- a/engine/ps1Runtime/src/frontend.cpp
++++ b/engine/ps1Runtime/src/frontend.cpp
+@@ -6,12 +6,13 @@
+ #include <imgui_impl_sdlrenderer2.h>
+ #include <toml.hpp>
+ #include "runtime/input/controller_hub.h"
+-#include "runtime/input/controller_ui.h"
++#include "runtime/ui/settings_screens.h"
+ #include <algorithm>
+ #include <chrono>
+ #include <filesystem>
+ #include <fstream>
+ #include <iostream>
++#include <map>
+ #include <string>
+ #include <vector>
+ #if defined(_WIN32)
+@@ -19,6 +20,31 @@
+ #endif
+ namespace fs = std::filesystem;
+ 
++namespace {
++// The keys the game's settings know, by the names they have there.
++const std::map<ImGuiKey, std::string> &keyNames() {
++  static const auto names = [] {
++    std::map<ImGuiKey, std::string> m{
++        {ImGuiKey_UpArrow,"up"},{ImGuiKey_DownArrow,"down"},{ImGuiKey_LeftArrow,"left"},{ImGuiKey_RightArrow,"right"},
++        {ImGuiKey_Enter,"return"},{ImGuiKey_Backspace,"backspace"},{ImGuiKey_Space,"space"},{ImGuiKey_Tab,"tab"},
++        {ImGuiKey_LeftShift,"left_shift"},{ImGuiKey_RightShift,"right_shift"},{ImGuiKey_LeftCtrl,"left_ctrl"},
++        {ImGuiKey_RightCtrl,"right_ctrl"},{ImGuiKey_LeftAlt,"left_alt"},{ImGuiKey_RightAlt,"right_alt"},
++        {ImGuiKey_Home,"home"},{ImGuiKey_End,"end"},{ImGuiKey_PageUp,"pageup"},{ImGuiKey_PageDown,"pagedown"},
++        {ImGuiKey_Insert,"insert"},{ImGuiKey_Delete,"delete"}};
++    for (int i=0;i<26;++i) m[ImGuiKey(ImGuiKey_A+i)]=std::string(1,char('a'+i));
++    for (int i=0;i<10;++i) m[ImGuiKey(ImGuiKey_0+i)]=std::string(1,char('0'+i));
++    return m;
++  }();
++  return names;
++}
++constexpr const char *kKeyActions[]{"up","down","left","right","cross","circle","square","triangle",
++                                    "l1","r1","l2","r2","start","select"};
++std::string upper(std::string text) {
++  for (auto &c:text) c = c=='_' ? ' ' : char(std::toupper(static_cast<unsigned char>(c)));
++  return text;
++}
++}
++
+ int main(int argc, char **argv) {
+   if (argc != 4) { std::cerr << "Usage: mgs-frontend STATE ACTION BIG_PICTURE\n"; return 2; }
+   const fs::path statePath = argv[1], actionPath = argv[2];
+@@ -51,10 +77,15 @@
+   bool running=true, busy=false, hidden=false, waiting=false, focus=true;
+   bool fullscreen=false, vsync=false, mute=false, fast=true;
+   bool ambientOcclusion=true;
++  bool reducedFlashing=false, changed=false, keysChanged=false;
++  std::map<std::string,std::string> keys; // action -> key
++  ps1::ui::HostMenu menu; menu.home(ps1::ui::Start);
++  ps1::ui::ButtonChanger buttons;
++  int waitingKey=-1; // the action which waits for a key
+   bool hdSnake=true, hdSnakeAvailable=false, hdRooms=true, hdRoomsAvailable=false;
+   int resolution=3, volume=100, choosing=0;
+   constexpr int heights[]{720,1080,1440,2160};
+-  const char *labels[]{"720p (Deck)","1080p","1440p","2160p / 4K"};
++  static constexpr const char *labels[]{"720P (DECK)","1080P","1440P","2160P / 4K"};
+   fs::path folder = std::getenv("HOME") ? std::getenv("HOME") : "/";
+ #if defined(_WIN32)
+   if (const char *home = std::getenv("USERPROFILE")) folder = home;
+@@ -64,6 +95,9 @@
+   const int testFrames=std::getenv("MGS_FRONTEND_TEST_FRAMES") ?
+       std::clamp(std::atoi(std::getenv("MGS_FRONTEND_TEST_FRAMES")),1,300) : 0;
+   int frameNumber=0;
++  if (const char *look=std::getenv("MGS_FRONTEND_TEST_COLORS"))
++    menu.colors=*look=='1'?ps1::ui::titleColors():*look=='2'?ps1::ui::gameMenuColors():ps1::ui::MenuColors{};
++  if (const char *page=std::getenv("MGS_FRONTEND_TEST_PAGE")) { menu.home(ps1::ui::Start); menu.open(std::clamp(std::atoi(page),0,int(ps1::ui::Quit))); focus=false; }
+   const auto send = [&](toml::value value) {
+     try {
+       const fs::path temporary=actionPath.string()+".tmp";
+@@ -78,6 +112,9 @@
+     v["fullscreen"]=fullscreen; v["vsync"]=vsync; v["fast_loading"]=fast;
+     v["ambient_occlusion"]=ambientOcclusion;
+     v["hd_snake"]=hdSnake; v["hd_rooms"]=hdRooms;
++    v["reduced_flashing"]=reducedFlashing;
++    if (keysChanged) for (const auto &[button,key]:keys) v["key_"+button]=key;
++    changed=keysChanged=false;
+     v["mute"]=mute; v["volume"]=volume; return v;
+   };
+   while (running) {
+@@ -124,6 +161,8 @@
+           hdSnakeAvailable=toml::find_or<bool>(state,"hd_snake_available",false);
+           hdRooms=toml::find_or<bool>(state,"hd_rooms",true);
+           hdRoomsAvailable=toml::find_or<bool>(state,"hd_rooms_available",false);
++          reducedFlashing=toml::find_or<bool>(state,"reduced_flashing",false);
++          for (const char *button:kKeyActions) keys[button]=toml::find_or<std::string>(state,std::string("key_")+button,"");
+           volume=toml::find<int>(state,"volume");
+           const int height=toml::find<int>(state,"presentation_height");
+           for (int i=0;i<4;++i) if (height==heights[i]) resolution=i;
+@@ -136,10 +175,10 @@
+     if (hidden) { SDL_Delay(30); continue; }
+     ImGui_ImplSDLRenderer2_NewFrame(); ImGui_ImplSDL2_NewFrame(); ImGui::NewFrame();
+     ImGui::SetNextWindowPos(ImVec2(0,0)); ImGui::SetNextWindowSize(io.DisplaySize);
+-    ImGui::Begin("MGS Recomp launcher",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove);
+-    ImGui::TextUnformatted("MGS RECOMP - ALPHA");
+-    ImGui::TextWrapped("USA v1.0 / fixed 16:9 / original game timing. Continuous completion is not yet certified.");
+-    ImGui::Separator();
++    const float scale=ps1::ui::menuScale(io.DisplaySize);
++    menu.pushStyle();
++    ImGui::Begin("MGS Recomp launcher",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|
++                 (choosing?0:ImGuiWindowFlags_NoNav));
+     if (choosing) {
+       ImGui::Text("Select disc %d (BIN or CUE)",choosing);
+       ImGui::TextWrapped("%s",folder.string().c_str());
+@@ -181,52 +220,101 @@
+         }
+       } catch (const std::exception &e) { ImGui::TextWrapped("%s",e.what()); }
+       ImGui::EndChild();
+-      if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight)) choosing=0;
++      if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight) || ImGui::IsKeyPressed(ImGuiKey_Escape)) choosing=0;
++      if (!choosing) menu.ignoreKeysOnce();
+     } else {
+-      ImGui::BeginDisabled(busy || waiting);
+-      if (focus) { ImGui::SetKeyboardFocusHere(); focus=false; }
++      using namespace ps1::ui;
++      const bool can=!busy && !waiting;
+       const bool installed=state.contains("installed") && toml::find<bool>(state,"installed");
+-      ImGui::BeginDisabled(!installed);
+-      if (ImGui::Button("PLAY",ImVec2(-1,46))) send(withSettings("run")); // as they are shown, saved or not
+-      ImGui::EndDisabled();
+-      if (ImGui::CollapsingHeader("Import original discs",installed?0:ImGuiTreeNodeFlags_DefaultOpen)) {
+-        if (ImGui::Button("Choose disc 1")) choosing=1;
+-        ImGui::SameLine(); ImGui::TextWrapped("%s",fs::path(disc1).filename().string().c_str());
+-        if (ImGui::Button("Choose disc 2")) choosing=2;
+-        ImGui::SameLine(); ImGui::TextWrapped("%s",fs::path(disc2).filename().string().c_str());
+-        ImGui::BeginDisabled(disc1.empty()||disc2.empty());
+-        if (ImGui::Button("Verify and import both discs",ImVec2(-1,42))) {
+-          auto v=action("import"); v["disc1"]=disc1; v["disc2"]=disc2; send(v);
++      if (focus) { menu.home(Start); focus=false; }
++      // The pages stand in the middle, not as wide as the window.
++      const float width=std::min(860.f*scale,io.DisplaySize.x-40.f);
++      ImGui::SetCursorPosX((io.DisplaySize.x-width)*.5f);
++      ImGui::BeginChild("page",ImVec2(width,0),0,ImGuiWindowFlags_NoNav|ImGuiWindowFlags_NoScrollbar|ImGuiWindowFlags_NoScrollWithMouse);
++      const int page=menu.screen();
++      static constexpr const char *titles[]{"METAL GEAR SOLID","SETTINGS","PICTURE","ACCESSIBILITY","CONTROLS",
++          "CHANGE THE BUTTONS","TEST THE CONTROLLER","CHANGE THE KEYS","GAME OPTIONS","","","ORIGINAL DISCS",
++          "SAVES AND SUPPORT",""};
++      menu.begin(titles[page],scale);
++      switch (page) {
++      case Start:
++        if (menu.action("PLAY",installed?"START THE GAME":"FIRST TAKE IN THE TWO ORIGINAL DISCS",can&&installed))
++          send(withSettings("run")); // as they are shown, saved or not
++        menu.link("SETTINGS",Settings,"PICTURE, SOUND, CONTROLS",can);
++        menu.link("ORIGINAL DISCS",Import,installed?"ALREADY TAKEN IN":"NEEDED ONCE, FROM YOUR OWN DISCS",can);
++        menu.link("SAVES AND SUPPORT",Support,"COPIES OF SAVES, REPORTS, FILE CHECK",can);
++        if (menu.action("EXIT","CLOSE THE LAUNCHER",can)) running=false;
++        menu.note(("\n"+status).c_str());
++        if (!error.empty()) menu.note(error.c_str());
++        break;
++      case Settings:
++        menu.link("PICTURE",Picture,"SIZE, FULL SCREEN, SHADOWS");
++        menu.link("ACCESSIBILITY",Accessibility,"FLASHING");
++        changed|=menu.slider("VOLUME",volume,0,100,5,"MUSIC, VOICES AND EFFECTS");
++        changed|=menu.toggle("MUTE",mute,"NO SOUND AT ALL");
++        menu.link("CONTROLS",Controls,"BUTTONS, KEYS AND THE STICK");
++        menu.link("GAME OPTIONS",Game,"HD MODELS AND LOADING");
++        break;
++      case Picture: {
++        int display=fullscreen;
++        static constexpr const char *displays[]{"WINDOW","FULL SCREEN"};
++        if (menu.choice("DISPLAY",display,displays,"WINDOW OR FULL SCREEN")) { fullscreen=display!=0; changed=true; }
++        changed|=menu.choice("PICTURE SIZE",resolution,labels,"HIGHER IS SHARPER AND SLOWER");
++        changed|=menu.toggle("VSYNC",vsync,"NO TORN PICTURES");
++        changed|=menu.toggle("SOFT SHADOWS",ambientOcclusion,"SHADE IN CORNERS (AMBIENT OCCLUSION)");
++        break; }
++      case Accessibility: changed|=accessibilityRows(menu,reducedFlashing); break;
++      case Controls: controlsRows(menu,controllers,true); break;
++      case Buttons: buttons.rows(menu,controllers); break;
++      case PadTest: padTestRows(menu,controllers); break;
++      case Keyboard:
++        if (waitingKey>=0) {
++          for (const auto &[key,name]:keyNames()) if (ImGui::IsKeyPressed(key,false)) {
++            auto &old=keys[kKeyActions[waitingKey]];
++            for (auto &[button,had]:keys) if (had==name) had=old; // the other action takes the old key
++            old=name; waitingKey=-1; changed=keysChanged=true; break;
++          }
++          if (ImGui::IsKeyPressed(ImGuiKey_Escape,false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight,false)) waitingKey=-1;
++          menu.ignoreKeysOnce();
+         }
+-        ImGui::EndDisabled();
+-        ImGui::TextWrapped("Select the extracted USA v1.0 BIN/CUE pairs from your storage.");
+-      }
+-      if (ImGui::CollapsingHeader("Settings",ImGuiTreeNodeFlags_DefaultOpen)) {
+-        ImGui::Combo("Vulkan resolution",&resolution,labels,4);
+-        ImGui::Checkbox("Fullscreen",&fullscreen); ImGui::SameLine(); ImGui::Checkbox("VSync",&vsync);
+-        ImGui::Checkbox("Fast loading",&fast); ImGui::SameLine(); ImGui::Checkbox("Mute",&mute);
+-        ImGui::Checkbox("Ambient occlusion",&ambientOcclusion);
+-        if (hdSnakeAvailable) { ImGui::SameLine(); ImGui::Checkbox("HD characters",&hdSnake); }
+-        if (hdRoomsAvailable) {
+-          ImGui::SameLine(); ImGui::Checkbox("HD rooms",&hdRooms);
++        for (int i=0;i<int(std::size(kKeyActions));++i)
++          if (menu.action(upper(kKeyActions[i]).c_str(),waitingKey==i?"PRESS THE NEW KEY, ESC TO KEEP THE OLD ONE":"OK, THEN PRESS THE NEW KEY",
++                          true,waitingKey==i?"...":upper(keys[kKeyActions[i]]).c_str()) && waitingKey<0) {
++            waitingKey=i; menu.ignoreKeysOnce();
++          }
++        break;
++      case Game:
++        if (hdSnakeAvailable) changed|=menu.toggle("HD CHARACTERS",hdSnake,"THE MODELS OF THE TWIN SNAKES");
++        else menu.info("HD CHARACTERS","FILE NOT FOUND");
++        if (hdRoomsAvailable) changed|=menu.toggle("HD ROOMS",hdRooms,"THE ROOMS OF THE TWIN SNAKES");
++        else menu.info("HD ROOMS","FILE NOT FOUND");
++        changed|=menu.toggle("FAST LOADING",fast,"SHORTER WAITS THAN ON THE CONSOLE");
++        break;
++      case Import:
++        if (menu.action("DISC 1","CHOOSE ITS BIN OR CUE FILE",can,disc1.empty()?"CHOOSE":fs::path(disc1).filename().string().c_str())) choosing=1;
++        if (menu.action("DISC 2","CHOOSE ITS BIN OR CUE FILE",can,disc2.empty()?"CHOOSE":fs::path(disc2).filename().string().c_str())) choosing=2;
++        if (menu.action("CHECK AND TAKE IN","BOTH DISCS, ONE TIME ONLY",can&&!disc1.empty()&&!disc2.empty())) {
++          auto v=action("import"); v["disc1"]=disc1; v["disc2"]=disc2; send(v);
+         }
+-        ImGui::SliderInt("Volume",&volume,0,100);
+-        if (ImGui::Button("Save settings",ImVec2(-1,42))) send(withSettings("settings"));
++        menu.note(("\nThe USA v1.0 discs of Metal Gear Solid, as BIN and CUE files.\n"+status).c_str());
++        break;
++      case Support:
++        if (menu.action("COPY THE SAVES","MEMORY CARDS AND SAVE STATES IN ONE ZIP FILE",can)) command("backup");
++        if (menu.action("MAKE A REPORT","FOR HELP WITH A FAULT; HOLDS NO GAME FILES",can)) command("diagnostics");
++        if (menu.action("CHECK THE GAME FILES","TAKES A WHILE",can)) command("verify");
++        menu.note(("\n"+status).c_str());
++        break;
+       }
+-      if (ImGui::CollapsingHeader("Saves and support")) {
+-        if (ImGui::Button("Back up saves")) command("backup");
+-        ImGui::SameLine(); if (ImGui::Button("Export diagnostics")) command("diagnostics");
+-        if (ImGui::Button("Verify installed files")) command("verify");
+-      }
+-      ps1::input::controllerPanel(controllers);
+-      if (ImGui::Button("Exit launcher")) running=false;
+-      ImGui::EndDisabled();
++      if (page!=Start && menu.action("BACK","") && !buttons.busy() && waitingKey<0) menu.back();
++      const auto shortName=[](const char *label) { return upper(std::string(label).substr(0,std::string(label).find(' '))); };
++      const std::string help="LEFT / RIGHT: CHANGE    "+shortName(controllers.confirmLabel())+": OK    "+
++          shortName(controllers.cancelLabel())+": BACK";
++      if (menu.end(help.c_str()) && !menu.atTop()) menu.back();
++      if (page==Settings && menu.screen()==Start && changed) send(withSettings("settings"));
++      ImGui::EndChild();
+     }
+-    ImGui::Separator(); ImGui::TextWrapped("%s",status.c_str());
+-    if (!error.empty()) ImGui::TextWrapped("%s",error.c_str());
+-    ImGui::TextWrapped("D-pad / left stick: navigate. %s: select. %s: back. R3: game menu.",controllers.confirmLabel(),controllers.cancelLabel());
+-    ImGui::End(); ImGui::Render();
+-    SDL_SetRenderDrawColor(renderer,10,14,18,255); SDL_RenderClear(renderer);
++    ImGui::End(); ps1::ui::HostMenu::popStyle(); ImGui::Render();
++    SDL_SetRenderDrawColor(renderer,menu.colors.back&255,menu.colors.back>>8&255,menu.colors.back>>16&255,255); SDL_RenderClear(renderer);
+     ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(),renderer);
+     if (testFrames && frameNumber+1==testFrames) {
+       if (const char *path=std::getenv("MGS_FRONTEND_CAPTURE")) {
+--- a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
++++ b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+@@ -898,6 +898,7 @@
+   static constexpr uint32_t kMaxGpuTimingPoints = 9u;
+ 
+   struct FrameContext {
++    uint64_t flashGuardRecorded = 0;
+     bool hostSceneDepthRecorded = false;
+     VkRect2D hostSceneDepthRenderArea{};
+     struct ReplayDiagnosticReadback {
+@@ -2234,6 +2235,54 @@
+   std::function<void()> hostOverlay;
+   bool hostUiInitialized = false;
+   bool hostUiDrawValid = false;
++  bool windowReadable = false;
++  bool held = false, heldIsCurrent = true; // a loaded state is another picture
++  std::string windowCapture;
++  BufferResource windowPixels;
++
++  void recordWindowCapture(VkCommandBuffer commandBuffer, VkImage image) {
++    const VkDeviceSize bytes = VkDeviceSize(swapchainExtent.width) * swapchainExtent.height * 4;
++    destroyBufferResource(windowPixels);
++    createBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
++                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
++                 windowPixels.buffer, windowPixels.memory);
++    requireVulkan(vkMapMemory(device, windowPixels.memory, 0, bytes, 0, &windowPixels.mapped),
++                  "vkMapMemory(window capture)");
++    VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
++    b.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
++    b.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
++    b.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
++    b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
++    b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++    b.image = image;
++    b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
++    vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
++                         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
++    VkBufferImageCopy copy{};
++    copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
++    copy.imageExtent = {swapchainExtent.width, swapchainExtent.height, 1};
++    vkCmdCopyImageToBuffer(commandBuffer, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
++                           windowPixels.buffer, 1, &copy);
++    std::swap(b.oldLayout, b.newLayout);
++    std::swap(b.srcAccessMask, b.dstAccessMask);
++    vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
++                         VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
++  }
++
++  void writeWindowCapture(VkFence finished) {
++    requireVulkan(vkWaitForFences(device, 1, &finished, VK_TRUE, UINT64_MAX),
++                  "vkWaitForFences(window capture)");
++    const bool blueFirst = swapchainFormat == VK_FORMAT_B8G8R8A8_UNORM || swapchainFormat == VK_FORMAT_B8G8R8A8_SRGB;
++    const auto *in = static_cast<const uint8_t *>(windowPixels.mapped);
++    std::vector<uint8_t> out(size_t(swapchainExtent.width) * swapchainExtent.height * 3);
++    for (size_t i = 0, n = out.size() / 3; i < n; ++i)
++      for (int c = 0; c < 3; ++c) out[i * 3 + c] = in[i * 4 + (blueFirst ? 2 - c : c)];
++    std::ofstream file(windowCapture, std::ios::binary);
++    file << "P6\n" << swapchainExtent.width << ' ' << swapchainExtent.height << "\n255\n";
++    file.write(reinterpret_cast<const char *>(out.data()), std::streamsize(out.size()));
++    windowCapture.clear();
++    destroyBufferResource(windowPixels);
++  }
+ 
+   void initHostUiBackend() {
+     ImGui_ImplVulkan_InitInfo info{};
+@@ -2314,6 +2363,26 @@
+     VkImageView sourceDepth = VK_NULL_HANDLE;
+     bool initialized = false;
+   } mgsSsao;
++  // "Reduced flashing" (flash_guard.comp): the picture as shown, kept from one
++  // to the next, and what the shader remembers of it. Made at first use.
++  struct FlashGuard {
++    ImageResource shown;
++    BufferResource state;
++    VkSampler nearest = VK_NULL_HANDLE;
++    VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
++    VkDescriptorPool pool = VK_NULL_HANDLE;
++    VkDescriptorSet compute = VK_NULL_HANDLE, present = VK_NULL_HANDLE;
++    VkPipelineLayout layout = VK_NULL_HANDLE;
++    VkPipeline pipeline = VK_NULL_HANDLE;
++    bool initialized = false, reset = true, used = false; // used: in this picture
++    uint64_t recorded = 0, logged = 0;
++  } flashGuard;
++  struct FlashGuardPush {
++    std::array<int32_t, 2> size{};
++    float limit = 12.0f / 255.0f; // twice this is seen: under 10 % (WCAG 2.3.1)
++    int32_t pass = 0, reset = 0;
++  };
++  static constexpr VkDeviceSize kFlashGuardStateBytes = 80 + 64 * 32;
+   struct MgsSsaoPush {
+     VulkanScanoutPushConstants scanout;
+     std::array<float, 4> camera{};
+@@ -4255,11 +4324,13 @@
+           VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+       scanoutToTransfer.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+       scanoutToTransfer.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+-      scanoutToTransfer.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
++      const VkImage picture = flashGuard.used ? flashGuard.shown.image : scanoutColorImage;
++      scanoutToTransfer.oldLayout = flashGuard.used ? VK_IMAGE_LAYOUT_GENERAL
++                                                    : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+       scanoutToTransfer.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+       scanoutToTransfer.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+       scanoutToTransfer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+-      scanoutToTransfer.image = scanoutColorImage;
++      scanoutToTransfer.image = picture;
+       scanoutToTransfer.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+       scanoutToTransfer.subresourceRange.levelCount = 1u;
+       scanoutToTransfer.subresourceRange.layerCount = 1u;
+@@ -4273,14 +4344,14 @@
+       scanoutCopy.imageSubresource.layerCount = 1u;
+       scanoutCopy.imageExtent = {readback.scanoutWidth, readback.scanoutHeight,
+                                  1u};
+-      vkCmdCopyImageToBuffer(commandBuffer, scanoutColorImage,
++      vkCmdCopyImageToBuffer(commandBuffer, picture,
+                              VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                              readback.buffer, 1u, &scanoutCopy);
+       VkImageMemoryBarrier scanoutToShader = scanoutToTransfer;
+       scanoutToShader.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+       scanoutToShader.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+       scanoutToShader.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+-      scanoutToShader.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
++      scanoutToShader.newLayout = scanoutToTransfer.oldLayout;
+       vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0u, 0u,
+                            nullptr, 0u, nullptr, 1u, &scanoutToShader);
+@@ -21892,6 +21963,9 @@
+     createInfo.imageExtent = extent;
+     createInfo.imageArrayLayers = 1;
+     createInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
++    windowReadable = std::getenv("PS1_HOST_MENU_TEST") &&
++                     (support.capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
++    if (windowReadable) createInfo.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+     const uint32_t familyIndices[] = {graphicsFamily, presentFamily};
+     if (graphicsFamily != presentFamily) {
+       createInfo.imageSharingMode = VK_SHARING_MODE_CONCURRENT;
+@@ -22039,6 +22113,7 @@
+   void destroyScanoutTarget() {
+     if (device == VK_NULL_HANDLE)
+       return;
++    destroyFlashGuard();
+     if (scanoutFramebuffer != VK_NULL_HANDLE)
+       vkDestroyFramebuffer(device, scanoutFramebuffer, nullptr);
+     if (scanoutColorView != VK_NULL_HANDLE)
+@@ -27282,6 +27357,181 @@
+     ps1::metrics::count("mgs.ssao.resource_creations");
+   }
+ 
++  void destroyFlashGuard() {
++    if (device == VK_NULL_HANDLE)
++      return;
++    if (flashGuard.pipeline)
++      vkDestroyPipeline(device, flashGuard.pipeline, nullptr);
++    if (flashGuard.layout)
++      vkDestroyPipelineLayout(device, flashGuard.layout, nullptr);
++    if (flashGuard.pool)
++      vkDestroyDescriptorPool(device, flashGuard.pool, nullptr);
++    if (flashGuard.setLayout)
++      vkDestroyDescriptorSetLayout(device, flashGuard.setLayout, nullptr);
++    if (flashGuard.nearest)
++      vkDestroySampler(device, flashGuard.nearest, nullptr);
++    destroyBufferResource(flashGuard.state);
++    destroyImageResource(flashGuard.shown);
++    flashGuard = {};
++  }
++
++  void createFlashGuard() {
++    auto &g = flashGuard;
++    createImageResource(g.shown, "reduced flashing", scanoutExtent, kScanoutColorFormat,
++                        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
++                            VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
++                        VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT |
++                            VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
++                            VK_FORMAT_FEATURE_TRANSFER_SRC_BIT,
++                        VK_IMAGE_ASPECT_COLOR_BIT);
++    createBuffer(kFlashGuardStateBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
++                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
++                 g.state.buffer, g.state.memory);
++    requireVulkan(vkMapMemory(device, g.state.memory, 0, kFlashGuardStateBytes, 0,
++                              &g.state.mapped),
++                  "vkMapMemory(reduced flashing)");
++    std::memset(g.state.mapped, 0, kFlashGuardStateBytes);
++    g.nearest = createSampler(VK_FILTER_NEAREST);
++    constexpr std::array types{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
++                               VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
++                               VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
++    std::array<VkDescriptorSetLayoutBinding, 3> bindings{};
++    std::array<VkDescriptorPoolSize, 3> sizes{};
++    for (uint32_t i = 0; i < 3; ++i) {
++      bindings[i].binding = i;
++      bindings[i].descriptorCount = 1;
++      bindings[i].descriptorType = types[i];
++      bindings[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
++      sizes[i] = {types[i], i == 0 ? 2u : 1u};
++    }
++    VkDescriptorSetLayoutCreateInfo setInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
++    setInfo.bindingCount = 3;
++    setInfo.pBindings = bindings.data();
++    requireVulkan(vkCreateDescriptorSetLayout(device, &setInfo, nullptr, &g.setLayout),
++                  "vkCreateDescriptorSetLayout(reduced flashing)");
++    VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
++    pool.maxSets = 2;
++    pool.poolSizeCount = 3;
++    pool.pPoolSizes = sizes.data();
++    requireVulkan(vkCreateDescriptorPool(device, &pool, nullptr, &g.pool),
++                  "vkCreateDescriptorPool(reduced flashing)");
++    const std::array layouts{g.setLayout, sampledImageLayout};
++    std::array<VkDescriptorSet, 2> sets{};
++    VkDescriptorSetAllocateInfo allocate{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
++    allocate.descriptorPool = g.pool;
++    allocate.descriptorSetCount = 2;
++    allocate.pSetLayouts = layouts.data();
++    requireVulkan(vkAllocateDescriptorSets(device, &allocate, sets.data()),
++                  "vkAllocateDescriptorSets(reduced flashing)");
++    g.compute = sets[0];
++    g.present = sets[1];
++    const std::array<VkDescriptorImageInfo, 3> images{{
++        {g.nearest, scanoutColorView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
++        {VK_NULL_HANDLE, g.shown.view, VK_IMAGE_LAYOUT_GENERAL},
++        {scanoutSampler, g.shown.view, VK_IMAGE_LAYOUT_GENERAL}}};
++    const VkDescriptorBufferInfo buffer{g.state.buffer, 0, kFlashGuardStateBytes};
++    std::array<VkWriteDescriptorSet, 4> writes{};
++    for (uint32_t i = 0; i < 4; ++i) {
++      writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
++      writes[i].dstSet = i == 3 ? g.present : g.compute;
++      writes[i].dstBinding = i == 3 ? 0 : i;
++      writes[i].descriptorCount = 1;
++      writes[i].descriptorType = types[i % 3];
++      if (i == 2) writes[i].pBufferInfo = &buffer;
++      else writes[i].pImageInfo = &images[i == 3 ? 2 : i];
++    }
++    vkUpdateDescriptorSets(device, writes.size(), writes.data(), 0, nullptr);
++    const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(FlashGuardPush)};
++    VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
++    layout.setLayoutCount = 1;
++    layout.pSetLayouts = &g.setLayout;
++    layout.pushConstantRangeCount = 1;
++    layout.pPushConstantRanges = &range;
++    requireVulkan(vkCreatePipelineLayout(device, &layout, nullptr, &g.layout),
++                  "vkCreatePipelineLayout(reduced flashing)");
++    VkShaderModule shader = createShaderModule("flash_guard.comp.spv");
++    VkComputePipelineCreateInfo pipeline{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
++    pipeline.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
++    pipeline.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
++    pipeline.stage.module = shader;
++    pipeline.stage.pName = "main";
++    pipeline.layout = g.layout;
++    const VkResult result = createPipeline(pipeline, &g.pipeline, "reduced flashing");
++    vkDestroyShaderModule(device, shader, nullptr);
++    requireVulkan(result, "vkCreateComputePipelines(reduced flashing)");
++  }
++
++  // Makes the picture to be shown from the finished one. Once a picture; a
++  // still picture goes on settling, as every shown one is counted.
++  void recordFlashGuard(VkCommandBuffer commandBuffer) {
++    auto &g = flashGuard;
++    if (g.used)
++      return;
++    if (!g.pipeline) {
++      try {
++        createFlashGuard();
++      } catch (...) {
++        destroyFlashGuard();
++        throw;
++      }
++    }
++    std::array<VkImageMemoryBarrier, 2> images{};
++    for (auto &b : images) {
++      b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
++      b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
++      b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
++      b.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
++      b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
++    }
++    images[0].image = scanoutColorImage;
++    images[0].oldLayout = images[0].newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
++    images[1].image = g.shown.image;
++    images[1].oldLayout = g.initialized ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED;
++    images[1].newLayout = VK_IMAGE_LAYOUT_GENERAL;
++    VkMemoryBarrier memory{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
++    memory.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
++    memory.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT;
++    vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
++                         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &memory, 0, nullptr, 2,
++                         images.data());
++    FlashGuardPush push;
++    push.size = {int32_t(scanoutExtent.width), int32_t(scanoutExtent.height)};
++    push.reset = g.reset || !g.initialized;
++    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, g.pipeline);
++    vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, g.layout, 0, 1,
++                            &g.compute, 0, nullptr);
++    for (push.pass = 0; push.pass < 2; ++push.pass) {
++      vkCmdPushConstants(commandBuffer, g.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
++      vkCmdDispatch(commandBuffer, push.pass ? (scanoutExtent.width + 7) / 8 : 1,
++                    push.pass ? (scanoutExtent.height + 7) / 8 : 1, 1);
++      vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
++                           push.pass ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT
++                                     : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
++                           0, 1, &memory, 0, nullptr, 0, nullptr);
++    }
++    g.initialized = g.used = true;
++    g.reset = false;
++    ++g.recorded;
++  }
++
++  // PS1_FLASH_GUARD_LOG=file, for tests: for each picture the mean colour as
++  // drawn, the step wanted, the mean as shown and the share taken of it.
++  void logFlashGuard(uint64_t finished) {
++    static const char *path = std::getenv("PS1_FLASH_GUARD_LOG");
++    auto &g = flashGuard;
++    if (!path || !*path || !g.state.mapped)
++      return;
++    static std::ofstream out(path);
++    const auto *entries = reinterpret_cast<const float *>(static_cast<const char *>(g.state.mapped) + 80);
++    for (; g.logged < finished; ++g.logged) {
++      const float *e = entries + (g.logged % 64) * 8;
++      out << g.logged;
++      for (int i = 0; i < 8; ++i) out << ' ' << e[i] * (i == 7 ? 1.f : 255.f);
++      out << '\n';
++    }
++    out.flush();
++  }
++
+   void rememberMgsSsaoCameras(const replay::VulkanReplayBakedBatch &batch) {
+     for (const auto &command : batch.commands) {
+       const auto *draw =
+@@ -27720,7 +27970,8 @@
+     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                       presentPipeline);
+     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+-                            presentPipelineLayout, 0, 1, &scanoutDescriptor, 0,
++                            presentPipelineLayout, 0, 1,
++                            flashGuard.used ? &flashGuard.present : &scanoutDescriptor, 0,
+                             nullptr);
+     vkCmdDraw(commandBuffer, 3, 1, 0, 0);
+     if (hostUiInitialized && hostUiDrawValid)
+@@ -27764,6 +28015,8 @@
+ 
+   void rebaseGuestTimeline() {
+     mgsSsaoCameras.clear();
++    flashGuard.reset = true;
++    heldIsCurrent = false;
+     if (replayScheduler == nullptr)
+       return;
+     requireVulkan(vkDeviceWaitIdle(device),
+@@ -27836,6 +28089,9 @@
+                                pixels->offset, pixels->bytes);
+     consumeGpuTimings(frame);
+     consumeReplayDiagnosticReadback(frame);
++    logFlashGuard(frame.flashGuardRecorded);
++    flashGuard.used = false;
++    if (!options.reducedFlashing) flashGuard.reset = true;
+     if (frame.replayCommit != nullptr) {
+       if (replayScheduler == nullptr)
+         throw std::runtime_error("replay commit outlived its scheduler");
+@@ -29031,6 +29287,7 @@
+         }
+         scanoutColorInitialized = true;
+       }
++      if (options.reducedFlashing) recordFlashGuard(frame.commandBuffer);
+       if (recordDiagnosticReadback && !diagnosticReadbackRecordedThisSubmit) {
+         recordReplayDiagnosticReadback(
+             frame.commandBuffer, frame,
+@@ -29040,6 +29297,9 @@
+                 : ReplayDiagnosticPresentation::Ordinary,
+             !presentPendingEndpoint);
+       }
++    } else if (held && heldIsCurrent && scanoutColorInitialized && games::mgs::active()) {
++      writeGpuTiming(frame, GpuTimingPoint::ReplayEnd);
++      ps1::metrics::count("host.renderer.held_below_menu");
+     } else if (!stablePresentationHold) {
+       writeGpuTiming(frame, GpuTimingPoint::ReplayEnd);
+       recordNativeSnapshotResolve(frame.commandBuffer, scanout);
+@@ -29051,10 +29311,14 @@
+     writeGpuTiming(frame, GpuTimingPoint::ResolveEnd);
+     if (!scanoutColorInitialized)
+       throw std::runtime_error("Vulkan presentation surface has no content");
++    if (options.reducedFlashing) recordFlashGuard(frame.commandBuffer);
++    frame.flashGuardRecorded = flashGuard.recorded;
+     recordPresent(frame.commandBuffer, imageIndex, options.preserveAspect,
+                   options.presentationAspectWidth,
+                   options.presentationAspectHeight);
+     writeGpuTiming(frame, GpuTimingPoint::PresentEnd);
++    const bool captureWindow = windowReadable && !windowCapture.empty();
++    if (captureWindow) recordWindowCapture(frame.commandBuffer, swapchainImages[imageIndex]);
+     requireVulkan(vkEndCommandBuffer(frame.commandBuffer),
+                   "vkEndCommandBuffer");
+ 
+@@ -29083,6 +29347,7 @@
+       requireVulkan(vkQueueSubmit(graphicsQueue, 1, &submit, frame.inFlight),
+                     "vkQueueSubmit");
+     }
++    if (captureWindow) writeWindowCapture(frame.inFlight);
+     if (preparedReplayGeometry.has_value() && replayBatch.has_value()) {
+       if (games::mgs::active()) {
+         uint64_t originals = 0, cachedTextures = 0, recovered = 0,
+@@ -29588,6 +29853,27 @@
+                                 controller ? &controller : nullptr, controller ? 1 : 0);
+ }
+ 
++void RendererVulkan::setReducedFlashing(bool on) { options_.reducedFlashing = on; }
++
++void RendererVulkan::setHeld(bool held) {
++  if (!impl_) return;
++  if (!held) impl_->heldIsCurrent = true;
++  impl_->held = held;
++}
++
++void RendererVulkan::captureWindow(std::string file) {
++  if (impl_) impl_->windowCapture = std::move(file);
++}
++
++bool RendererVulkan::isFullscreen() const {
++  return window_ && (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0;
++}
++
++void RendererVulkan::toggleFullscreen() {
++  if (window_ && SDL_SetWindowFullscreen(window_, isFullscreen() ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) != 0)
++    fmt::print(stderr, "[Window] fullscreen change failed: {}\n", SDL_GetError());
++}
++
+ void RendererVulkan::renderFrame() {
+   const timeline::Span frameSpan("renderFrame");
+   if (impl_ == nullptr || window_ == nullptr)
+--- a/engine/ps1Runtime/src/input/controller_hub.cpp
++++ b/engine/ps1Runtime/src/input/controller_hub.cpp
+@@ -39,9 +39,64 @@
+   default: return 0; // Guide belongs to Steam; R3 belongs to the host menu.
+   }
+ }
++const ControllerHub::Places &ControllerHub::standardPlaces() {
++  static constexpr Places standard{
++      SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y,
++      SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, leftTrigger, rightTrigger,
++      SDL_CONTROLLER_BUTTON_START, SDL_CONTROLLER_BUTTON_BACK};
++  return standard;
++}
++bool ControllerHub::validPlace(int place) {
++  if (place==leftTrigger || place==rightTrigger) return true;
++  // Not the Guide button (Steam's), the menu's click, nor the cross.
++  return place>=0 && place<SDL_CONTROLLER_BUTTON_MAX && place!=SDL_CONTROLLER_BUTTON_GUIDE &&
++      place!=SDL_CONTROLLER_BUTTON_RIGHTSTICK &&
++      (place<SDL_CONTROLLER_BUTTON_DPAD_UP || place>SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
++}
++bool ControllerHub::held(int place) const {
++  auto *pad=active(); if (!pad) return false;
++  if (place==leftTrigger) return SDL_GameControllerGetAxis(pad,SDL_CONTROLLER_AXIS_TRIGGERLEFT)>=16000;
++  if (place==rightTrigger) return SDL_GameControllerGetAxis(pad,SDL_CONTROLLER_AXIS_TRIGGERRIGHT)>=16000;
++  return SDL_GameControllerGetButton(pad,static_cast<SDL_GameControllerButton>(place))!=0;
++}
++int ControllerHub::placePressed() const {
++  for (int place=0;place<=rightTrigger;++place) if (validPlace(place) && held(place)) return place;
++  return -1;
++}
++void ControllerHub::setPlace(size_t action, int place) {
++  if (action>=places_.size() || !validPlace(place)) return;
++  const auto other=std::find(places_.begin(),places_.end(),place);
++  if (other!=places_.end()) *other=places_[action];
++  places_[action]=place; requireNeutral(); save();
++}
++void ControllerHub::setStandardPlaces() { places_=standardPlaces(); requireNeutral(); save(); }
++const char *ControllerHub::placeName(int place) const {
++  const auto confirm=std::string(confirmLabel());
++  const int look=confirm.starts_with("Cross")?1:confirm.starts_with("B")?2:0; // Xbox, PlayStation, Nintendo
++  switch (place) {
++  case SDL_CONTROLLER_BUTTON_A: return look==1?"CROSS":look==2?"B":"A";
++  case SDL_CONTROLLER_BUTTON_B: return look==1?"CIRCLE":look==2?"A":"B";
++  case SDL_CONTROLLER_BUTTON_X: return look==1?"SQUARE":look==2?"Y":"X";
++  case SDL_CONTROLLER_BUTTON_Y: return look==1?"TRIANGLE":look==2?"X":"Y";
++  case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: return look==1?"L1":look==2?"L":"LB";
++  case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return look==1?"R1":look==2?"R":"RB";
++  case leftTrigger: return look==1?"L2":look==2?"ZL":"LT";
++  case rightTrigger: return look==1?"R2":look==2?"ZR":"RT";
++  case SDL_CONTROLLER_BUTTON_START: return look==2?"PLUS":"START";
++  case SDL_CONTROLLER_BUTTON_BACK: return look==2?"MINUS":"SELECT";
++  case SDL_CONTROLLER_BUTTON_LEFTSTICK: return "LEFT STICK CLICK";
++  case SDL_CONTROLLER_BUTTON_MISC1: return "EXTRA BUTTON";
++  case SDL_CONTROLLER_BUTTON_PADDLE1: return "BACK BUTTON 1";
++  case SDL_CONTROLLER_BUTTON_PADDLE2: return "BACK BUTTON 2";
++  case SDL_CONTROLLER_BUTTON_PADDLE3: return "BACK BUTTON 3";
++  case SDL_CONTROLLER_BUTTON_PADDLE4: return "BACK BUTTON 4";
++  case SDL_CONTROLLER_BUTTON_TOUCHPAD: return "TOUCHPAD CLICK";
++  default: return "?";
++  }
++}
+ ControllerHub::~ControllerHub() { close(); }
+ void ControllerHub::initialize(const std::filesystem::path &preferences) {
+-  preferredGuid_.clear(); error_.clear(); deadzone_=12000; glyphs_=0; mappingsLoaded_=0;
++  preferredGuid_.clear(); error_.clear(); deadzone_=12000; glyphs_=0; mappingsLoaded_=0; places_=standardPlaces();
+   preferences_ = preferences;
+   if (preferences_.empty()) {
+     if (const char *p = std::getenv("MGS_CONTROLLER_CONFIG")) preferences_ = p;
+@@ -64,6 +119,14 @@
+       if (toml::find<int>(v, "schema") != 1 || deadzone < 4000 || deadzone > 24000 || glyphs < 0 || glyphs > 3 ||
+           (!guid.empty() && (guid.size()!=32 || guid.find_first_not_of("0123456789abcdef")!=std::string::npos)))
+         throw std::runtime_error("Invalid controller preferences; defaults retained.");
++      if (v.contains("buttons")) { // newer than the schema; older programs pass over it
++        const auto given=toml::find<std::vector<int>>(v,"buttons");
++        auto sorted=given;std::sort(sorted.begin(),sorted.end());
++        if (given.size()!=places_.size() || !std::all_of(given.begin(),given.end(),validPlace) ||
++            std::adjacent_find(sorted.begin(),sorted.end())!=sorted.end())
++          throw std::runtime_error("Invalid controller preferences; defaults retained.");
++        std::copy(given.begin(),given.end(),places_.begin());
++      }
+       preferredGuid_ = guid; deadzone_ = deadzone; glyphs_ = glyphs;
+     }
+   } catch (const std::exception &e) { error_ = e.what(); }
+@@ -132,6 +195,7 @@
+   try {
+     std::filesystem::create_directories(preferences_.parent_path());
+     toml::value v(toml::table{}); v["schema"]=1;v["preferred_guid"]=preferredGuid_;v["deadzone"]=deadzone_;v["glyphs"]=glyphs_;
++    if (places_!=standardPlaces()) v["buttons"]=std::vector<int>(places_.begin(),places_.end());
+     auto tmp=preferences_;tmp += ".tmp";
+     {std::ofstream out(tmp);out<<toml::format(v);out.flush();if (!out) throw std::runtime_error("Cannot save controller preferences.");}
+     std::filesystem::rename(tmp,preferences_);
+@@ -150,9 +214,23 @@
+ ControllerHub::Sample ControllerHub::sample() const {
+   Sample result;
+   auto *pad=active(); if (!pad || !SDL_GameControllerGetAttached(pad)) return result;
+-  for (int i=0;i<SDL_CONTROLLER_BUTTON_MAX;++i)
+-    if (SDL_GameControllerGetButton(pad,static_cast<SDL_GameControllerButton>(i))) result.buttons |= ps1Button(static_cast<SDL_GameControllerButton>(i));
++  const bool standard=places_==standardPlaces();
++  for (int i=0;i<SDL_CONTROLLER_BUTTON_MAX;++i) {
++    const auto button=static_cast<SDL_GameControllerButton>(i);
++    const bool fixed=button==SDL_CONTROLLER_BUTTON_LEFTSTICK ? std::find(places_.begin(),places_.end(),i)==places_.end()
++        : i>=SDL_CONTROLLER_BUTTON_DPAD_UP && i<=SDL_CONTROLLER_BUTTON_DPAD_RIGHT;
++    if ((standard || fixed) && SDL_GameControllerGetButton(pad,button)) result.buttons |= ps1Button(button);
++  }
+   for (int i=0;i<6;++i) result.axes[i]=SDL_GameControllerGetAxis(pad,static_cast<SDL_GameControllerAxis>(i));
++  if (!standard) {
++    result.axes[4]=result.axes[5]=0;
++    for (size_t i=0;i<places_.size();++i) if (held(places_[i])) {
++      // L2 and R2 travel as the triggers, whatever button gives them.
++      if (actions[i]==BTN_L2) result.axes[4]=32767;
++      else if (actions[i]==BTN_R2) result.axes[5]=32767;
++      else result.buttons |= actions[i];
++    }
++  }
+   result.menu=SDL_GameControllerGetButton(pad,SDL_CONTROLLER_BUTTON_RIGHTSTICK)!=0;
+   return result;
+ }
+--- a/engine/ps1Runtime/src/main_host.cpp
++++ b/engine/ps1Runtime/src/main_host.cpp
+@@ -12,7 +12,9 @@
+ #include <imgui.h>
+ #include <runtime/input/host_input.h>
+ #include <runtime/input/controller_hub.h>
+-#include <runtime/input/controller_ui.h>
++#include <runtime/ui/settings_screens.h>
++#include <map>
++#include <sstream>
+ #include <algorithm>
+ #include <atomic>
+ #include <cctype>
+@@ -1050,6 +1052,8 @@
+     rendererOptions.presentationWidth = height * 16 / 9;
+     rendererOptions.presentationHeight = height;
+     rendererOptions.ambientOcclusion = runtimeConfig.game.ambientOcclusion;
++    if (const char *on = std::getenv("PS1_MGS_REDUCED_FLASHING"))
++      rendererOptions.reducedFlashing = std::strcmp(on, "1") == 0;
+     rendererOptions.internalScale = rendererOptions.presentationWidth / 320;
+     rendererOptions.preserveAspect = true;
+     rendererOptions.presentationAspectWidth = 16;
+@@ -1322,7 +1326,25 @@
+   };
+   ps1::input::HostInput hostInput;
+   const bool playerHostUi = mgsProfile && !tas.enabled() && !ignoreDiagnosticInput;
+-  bool hostMenu = false, hostMenuFocus = false, confirmQuit = false;
++  bool hostMenu = false, confirmQuit = false;
++  ps1::ui::HostMenu pages;
++  ps1::ui::ButtonChanger padButtons;
++  bool reducedFlashing = rendererOptions.reducedFlashing;
++  // What the player changed in the menu of the game, for the launcher to keep.
++  std::map<std::string, std::string> changedHere;
++  const auto keepChanges = [&] {
++    const char *path = std::getenv("MGS_GAME_SETTINGS");
++    if (changedHere.empty() || !path || !*path) return;
++    const std::string temporary = std::string(path) + ".tmp";
++    { std::ofstream out(temporary, std::ios::trunc);
++      const char *between = "{";
++      for (const auto &[key, value] : changedHere) { out << between << '"' << key << "\": " << value; between = ", "; }
++      out << "}\n";
++      if (!out) { fmt::print(stderr, "[Host UI] settings could not be kept\n"); return; } }
++    std::error_code error;
++    std::filesystem::rename(temporary, path, error);
++    if (error) fmt::print(stderr, "[Host UI] settings could not be kept: {}\n", error.message());
++  };
+   bool hostAudioPaused = false;
+   std::string recoveryNotice;
+   std::string hostNotice;
+@@ -1333,7 +1355,8 @@
+     fmt::print("[Host UI] {}\n", hostNotice);
+   };
+   const auto showHostMenu = [&](bool show) {
+-    hostMenu = show; hostMenuFocus = show; confirmQuit = false;
++    hostMenu = show; confirmQuit = false;
++    if (show) pages.home(ps1::ui::Settings); else keepChanges();
+     hostInput.clear(); controllers.requireNeutral();
+     if (playerHostUi) hostInput.apply(input, true);
+     stateCoordinator.setHostPaused(show);
+@@ -1654,17 +1677,17 @@
+     renderer.setHostOverlay([&] {
+       const auto &io = ImGui::GetIO();
+       if (hostMenu) {
++        using namespace ps1::ui;
++        const float scale = menuScale(io.DisplaySize);
+         ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * .5f, io.DisplaySize.y * .5f),
+                                ImGuiCond_Always, ImVec2(.5f, .5f));
+-        ImGui::SetNextWindowSize(ImVec2(std::min(600.f, io.DisplaySize.x - 32.f), 0));
+-        ImGui::SetNextWindowSizeConstraints(ImVec2(300,0),ImVec2(io.DisplaySize.x-32,io.DisplaySize.y-32));
+-        ImGui::Begin("MGS Recomp", nullptr, ImGuiWindowFlags_AlwaysAutoResize |
+-                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove);
+-        if (!recoveryNotice.empty()) ImGui::TextWrapped("%s", recoveryNotice.c_str());
+-        if (hostMenuFocus) { ImGui::SetWindowFocus(); ImGui::SetKeyboardFocusHere(); hostMenuFocus = false; }
+-        if (ImGui::Button("Resume", ImVec2(-1, 42))) showHostMenu(false);
++        ImGui::SetNextWindowSize(ImVec2(std::min(820.f * scale, io.DisplaySize.x - 24.f),
++                                        std::min(600.f * scale, io.DisplaySize.y - 24.f)));
++        pages.pushStyle();
++        ImGui::Begin("Settings", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
++                     ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoSavedSettings);
++        if (confirmQuit && pages.screen() != Quit) pages.open(Quit);
+         const bool paused = stateCoordinator.hostPaused();
+-        if (!paused) ImGui::TextUnformatted("Pausing at the next safe game boundary...");
+         const auto now = std::chrono::steady_clock::now();
+         if (inspectedSlot != saveStateSlot || now - inspectedAt > std::chrono::seconds(2)) {
+           for (unsigned slot = 0; slot < slotInfo.size(); ++slot)
+@@ -1674,60 +1697,92 @@
+           for (const auto &path : slotBackups) backupInfo.push_back(ps1::SaveState::inspect(path.string()));
+           inspectedSlot = saveStateSlot; inspectedAt = now;
+         }
+-        ImGui::BeginDisabled(!paused || stateCoordinator.pending());
+-        const auto slotLabel = [](unsigned slot, const ps1::SaveState::Info &info) {
+-          return fmt::format("Slot {} - {}", slot, info.exists ?
+-              fmt::format("{} | format v{}{}", info.savedAt, info.version, info.supported ? "" : " (unsupported/damaged)") : "Empty");
++        const bool can = paused && !stateCoordinator.pending();
++        const auto stateText = [](const ps1::SaveState::Info &info) {
++          return !info.exists ? std::string("EMPTY") : info.supported ? info.savedAt : info.savedAt + " (CANNOT BE READ)";
+         };
+-        if (ImGui::BeginCombo("Save slot", slotLabel(saveStateSlot, slotInfo[saveStateSlot]).c_str())) {
+-          for (unsigned slot = 0; slot < slotInfo.size(); ++slot)
+-            if (ImGui::Selectable(slotLabel(slot, slotInfo[slot]).c_str(), slot == saveStateSlot)) saveStateSlot = slot;
+-          ImGui::EndCombo();
+-        }
+-        if (ImGui::Button("Save state", ImVec2(-1, 42)))
+-          requestHostState(ps1::SaveStateCoordinator::Action::Save);
+-        if (ImGui::Button("Load state", ImVec2(-1, 42)))
+-          requestHostState(ps1::SaveStateCoordinator::Action::Load);
+-        if (ImGui::Button("Previous slot")) saveStateSlot = (saveStateSlot + 9) % 10;
+-        ImGui::SameLine(); ImGui::Text("%u", saveStateSlot); ImGui::SameLine();
+-        if (ImGui::Button("Next slot")) saveStateSlot = (saveStateSlot + 1) % 10;
+-        if (!slotBackups.empty() && inspectedSlot == saveStateSlot && ImGui::TreeNode("Previous versions")) {
+-          ImGui::TextWrapped("Loads older progress; the current slot stays on disk until you save again.");
+-          for (size_t index = 0; index < slotBackups.size(); ++index) {
+-            ImGui::PushID(int(index));
+-            const auto &info = backupInfo[index];
+-            ImGui::BeginDisabled(!info.supported);
+-            if (ImGui::Button(fmt::format("Load {} | format v{}", info.savedAt, info.version).c_str())) {
+-              if (stateCoordinator.request(ps1::SaveStateCoordinator::Action::Load, slotBackups[index].string()))
+-                notifyHost("Loading previous version...");
+-            }
+-            ImGui::EndDisabled(); ImGui::PopID();
++        const int page = pages.screen();
++        const char *title = page == Picture ? "PICTURE" : page == Accessibility ? "ACCESSIBILITY" :
++            page == Controls ? "CONTROLS" : page == Buttons ? "CHANGE THE BUTTONS" : page == PadTest ? "TEST THE CONTROLLER" :
++            page == Game ? "GAME OPTIONS" : page == States ? "SAVE STATES" : page == OlderStates ? "EARLIER STATES" :
++            page == Quit ? "QUIT GAME" : "SETTINGS";
++        pages.begin(title, scale);
++        switch (page) {
++        case Picture: {
++          int display = renderer.isFullscreen();
++          static constexpr const char *displays[]{"WINDOW", "FULL SCREEN"};
++          if (pages.choice("DISPLAY", display, displays, "WINDOW OR FULL SCREEN")) {
++            renderer.toggleFullscreen();
++            changedHere["fullscreen"] = renderer.isFullscreen() ? "true" : "false";
+           }
+-          ImGui::TreePop();
+-        }
+-        const auto portLabel = fmt::format("Controller port: {} (change)", hostInput.port + 1);
+-        if (ImGui::Button(portLabel.c_str(), ImVec2(-1, 42))) {
+-          hostInput.port = 1 - hostInput.port; hostInput.clear(); hostInput.apply(input, true);
+-          notifyHost(fmt::format("Controller connected to original port {}", hostInput.port + 1));
+-        }
+-        ps1::input::controllerPanel(controllers);
+-        ImGui::SliderInt("Volume", &g_audioVolume, 0, 100);
+-        ImGui::Checkbox("Mute", &g_audioMute);
+-        ImGui::EndDisabled(); // quitting must work even if no save boundary is reachable
+-        if (!confirmQuit) {
+-          if (ImGui::Button("Quit game...", ImVec2(-1, 42))) confirmQuit = true;
+-        } else {
+-          ImGui::TextWrapped("Quit this session? Unsaved progress will be lost.");
+-          if (ImGui::Button("Keep playing")) confirmQuit = false;
+-          ImGui::SameLine();
+-          if (ImGui::Button("Quit now")) quitHostGame();
++          pages.info("SIZE, VSYNC, SOFT SHADOWS", "IN THE LAUNCHER");
++          break; }
++        case Accessibility:
++          if (accessibilityRows(pages, reducedFlashing)) {
++            renderer.setReducedFlashing(reducedFlashing);
++            changedHere["reduced_flashing"] = reducedFlashing ? "true" : "false";
++          }
++          break;
++        case Controls: controlsRows(pages, controllers, false); break;
++        case Buttons: padButtons.rows(pages, controllers); break;
++        case PadTest: padTestRows(pages, controllers); break;
++        case Game: {
++          static constexpr const char *ports[]{"1", "2"};
++          int port = hostInput.port;
++          if (pages.choice("CONTROLLER PORT", port, ports, "PORT 2 HELPS AGAINST PSYCHO MANTIS", can)) {
++            hostInput.port = port; hostInput.clear(); hostInput.apply(input, true);
++            notifyHost(fmt::format("Controller connected to original port {}", hostInput.port + 1));
++          }
++          pages.info("HD MODELS, FAST LOADING", "IN THE LAUNCHER");
++          break; }
++        case States: {
++          static constexpr const char *slots[]{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"};
++          int slot = int(saveStateSlot);
++          if (pages.choice("SLOT", slot, slots, "TEN PLACES", can)) saveStateSlot = unsigned(slot);
++          pages.info("IN THIS SLOT", stateText(slotInfo[saveStateSlot]).c_str());
++          if (pages.action("SAVE", "KEEPS THIS VERY MOMENT", can)) requestHostState(ps1::SaveStateCoordinator::Action::Save);
++          if (pages.action("LOAD", "WHAT IS NOT SAVED IS LOST", can && slotInfo[saveStateSlot].supported))
++            requestHostState(ps1::SaveStateCoordinator::Action::Load);
++          pages.link("EARLIER STATES", OlderStates, "WHAT WAS IN THIS SLOT BEFORE", can && !slotBackups.empty());
++          pages.note("Save on the Codec as well: a later version of the program may not read these.");
++          break; }
++        case OlderStates:
++          for (size_t index = 0; index < slotBackups.size() && index < backupInfo.size(); ++index)
++            if (pages.action(stateText(backupInfo[index]).c_str(), "LOADS IT; THE SLOT STAYS AS IT IS", can && backupInfo[index].supported) &&
++                stateCoordinator.request(ps1::SaveStateCoordinator::Action::Load, slotBackups[index].string()))
++              notifyHost("Loading an earlier state...");
++          break;
++        case Quit:
++          pages.note("What was not saved is lost.\n");
++          if (pages.action("KEEP PLAYING", "BACK TO THE GAME")) showHostMenu(false);
++          if (pages.action("QUIT NOW", "CLOSES THE GAME")) quitHostGame();
++          break;
++        default:
++          pages.link("PICTURE", Picture, "WINDOW OR FULL SCREEN");
++          pages.link("ACCESSIBILITY", Accessibility, "FLASHING");
++          if (pages.slider("VOLUME", g_audioVolume, 0, 100, 5, "MUSIC, VOICES AND EFFECTS"))
++            changedHere["volume"] = std::to_string(g_audioVolume);
++          if (pages.toggle("MUTE", g_audioMute, "NO SOUND AT ALL")) changedHere["mute"] = g_audioMute ? "true" : "false";
++          pages.link("CONTROLS", Controls, "BUTTONS AND THE STICK");
++          pages.link("GAME OPTIONS", Game, "THE CONTROLLER PORT");
++          pages.link("SAVE STATES", States, "SAVE OR LOAD ANYWHERE");
++          if (pages.action("RESUME", "BACK TO THE GAME")) showHostMenu(false);
++          // Quitting must work even if no place to pause is reached.
++          pages.link("QUIT GAME", Quit, "SAVE IN THE GAME FIRST");
++          if (!recoveryNotice.empty()) pages.note(recoveryNotice.c_str());
++          if (!paused) pages.note("Pausing at the next safe place...");
+         }
+-        ImGui::Separator();
+-        ImGui::TextWrapped("D-pad / left stick: navigate. %s: select. %s: back.\nR3 / Esc: host menu.", controllers.confirmLabel(), controllers.cancelLabel());
+-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight)) {
+-          if (confirmQuit) confirmQuit = false; else showHostMenu(false);
++        const auto closeQuit = [&] { confirmQuit = false; pages.back(); };
++        if (page != Settings && page != Quit && pages.action("BACK", "") && !padButtons.busy()) pages.back();
++        const auto shortName = [](std::string label) { return label.substr(0, label.find(' ')); };
++        std::string keys = fmt::format("LEFT / RIGHT: CHANGE    {}: OK    {}: BACK    RIGHT STICK CLICK: CLOSE",
++                                       shortName(controllers.confirmLabel()), shortName(controllers.cancelLabel()));
++        std::transform(keys.begin(), keys.end(), keys.begin(), [](unsigned char c) { return char(std::toupper(c)); });
++        if (pages.end(keys.c_str()) && hostMenu) {
++          if (page == Quit) closeQuit(); else if (pages.atTop()) showHostMenu(false); else pages.back();
+         }
+         ImGui::End();
++        HostMenu::popStyle();
+       }
+       if (!hostNotice.empty() && std::chrono::steady_clock::now() < hostNoticeUntil) {
+         ImGui::SetNextWindowPos(ImVec2(20, 20));
+@@ -1753,6 +1808,31 @@
+   uint32_t hostProbeRam = 0;
+   auto hostProbeHold = std::chrono::steady_clock::now();
+   const auto hostProbeDeadline = hostProbeHold + std::chrono::seconds(20);
++  // PS1_HOST_MENU_TEST=folder;key,key,shot:name,wait,... for tests: keys which
++  // go the way of real ones, and pictures of the window with its menu.
++  std::string menuTestFolder;
++  std::vector<std::string> menuTest;
++  size_t menuTestStep = 0;
++  auto menuTestNext = std::chrono::steady_clock::now() + std::chrono::seconds(4);
++  if (const char *test = std::getenv("PS1_HOST_MENU_TEST"); test && playerHostUi && !diagnosticHeadless) {
++    const std::string text = test;
++    menuTestFolder = text.substr(0, text.find(';'));
++    std::stringstream steps(text.find(';') == std::string::npos ? "" : text.substr(text.find(';') + 1));
++    for (std::string step; std::getline(steps, step, ',');) menuTest.push_back(step);
++  }
++  const auto menuTestTick = [&] {
++    const auto now = std::chrono::steady_clock::now();
++    if (menuTestStep >= menuTest.size() || now < menuTestNext) return;
++    const std::string step = menuTest[menuTestStep++];
++    menuTestNext = now + std::chrono::milliseconds(step == "wait" ? 900 : 250);
++    if (step.starts_with("shot:")) { renderer.captureWindow(menuTestFolder + "/" + step.substr(5) + ".ppm"); return; }
++    const SDL_Keycode key = SDL_GetKeyFromName(step.c_str());
++    if (key == SDLK_UNKNOWN) return;
++    SDL_Event event{};
++    event.key.keysym.sym = key; event.key.keysym.scancode = SDL_GetScancodeFromKey(key); event.key.windowID = 1;
++    event.type = SDL_KEYDOWN; event.key.state = SDL_PRESSED; SDL_PushEvent(&event);
++    event.type = SDL_KEYUP; event.key.state = SDL_RELEASED; SDL_PushEvent(&event);
++  };
+   const auto probeKey = [](SDL_Keycode key) {
+     SDL_Event event{}; event.type = SDL_KEYDOWN; event.key.keysym.sym = key;
+     SDL_PushEvent(&event);
+@@ -1763,6 +1843,7 @@
+     return hash;
+   };
+   while (running) {
++    menuTestTick();
+     if (soak.enabled()) {
+       soak.tick(stateCoordinator, ps1::psyq::psyq_state().vsyncCounter.load(), memory.ramPtr());
+       if (soak.finished()) { running = false; break; }
+@@ -2120,6 +2201,7 @@
+       }
+     }
+ 
++    if (playerHostUi) renderer.setHeld(stateCoordinator.hostPaused());
+     if ((playerHostUi || soak.enabled()) && stateCoordinator.hostPaused()) {
+       if (!hostAudioPaused && audioDevice > 0) SDL_PauseAudioDevice(audioDevice, 1);
+       hostAudioPaused = true;
+--- a/engine/ps1Test/runtime/test_controller_hub.cpp
++++ b/engine/ps1Test/runtime/test_controller_hub.cpp
+@@ -1,5 +1,6 @@
+ #include "runtime/input/controller_hub.h"
+ #include "runtime/input/host_input.h"
++#include "runtime/ui/settings_screens.h"
+ #include <gtest/gtest.h>
+ #include <imgui.h>
+ #include <imgui_impl_sdl2.h>
+@@ -164,6 +165,62 @@
+   std::ifstream f(path);EXPECT_EQ(std::string(std::istreambuf_iterator<char>(f),{}),invalid);
+ }
+ 
++TEST_F(ControllerHubTest, GivenPlacesSwapReachTheGameAndAreKept) {
++  auto *j=attach();start();
++  EXPECT_EQ(hub.places(),ControllerHub::standardPlaces());
++  hub.setPlace(0,SDL_CONTROLLER_BUTTON_B);                    // cross on B, circle takes A
++  hub.setPlace(6,SDL_CONTROLLER_BUTTON_LEFTSHOULDER);         // L2 on the shoulder, L1 on the trigger
++  hub.setPlace(8,SDL_CONTROLLER_BUTTON_RIGHTSTICK);           // the menu's click cannot be given
++  hub.setPlace(8,SDL_CONTROLLER_BUTTON_DPAD_UP);              // nor the cross
++  for (int round=0;round<2;++round) {
++    HostInput host;auto held=[&] { const auto pad=hub.sample();host.gamepad=pad.buttons;host.axes=pad.axes;return host.buttons(); };
++    button(j,SDL_CONTROLLER_BUTTON_B,true);EXPECT_EQ(held(),BTN_CROSS);button(j,SDL_CONTROLLER_BUTTON_B,false);
++    button(j,SDL_CONTROLLER_BUTTON_A,true);EXPECT_EQ(held(),BTN_CIRCLE);button(j,SDL_CONTROLLER_BUTTON_A,false);
++    button(j,SDL_CONTROLLER_BUTTON_LEFTSHOULDER,true);EXPECT_EQ(held(),BTN_L2);button(j,SDL_CONTROLLER_BUTTON_LEFTSHOULDER,false);
++    SDL_JoystickSetVirtualAxis(j,4,32767);pump();EXPECT_EQ(held(),BTN_L1);SDL_JoystickSetVirtualAxis(j,4,-32768);pump();
++    button(j,SDL_CONTROLLER_BUTTON_START,true);EXPECT_EQ(held(),BTN_START);button(j,SDL_CONTROLLER_BUTTON_START,false);
++    button(j,SDL_CONTROLLER_BUTTON_DPAD_UP,true);EXPECT_EQ(held(),BTN_UP);button(j,SDL_CONTROLLER_BUTTON_DPAD_UP,false);
++    button(j,SDL_CONTROLLER_BUTTON_RIGHTSTICK,true);EXPECT_TRUE(hub.sample().menu);button(j,SDL_CONTROLLER_BUTTON_RIGHTSTICK,false);
++    EXPECT_EQ(held(),0);
++    hub.close();hub.initialize(directory/"controllers.toml");pump();hub.gameplay(false); // kept in the file
++  }
++  hub.setStandardPlaces();button(j,SDL_CONTROLLER_BUTTON_A,true);EXPECT_EQ(hub.sample().buttons,BTN_CROSS);
++}
++
++// The menu, with keys pressed one after the other and no window.
++TEST(HostMenuTest, KeysMoveChangeOpenAndGoBack) {
++  using namespace ps1::ui;
++  ImGui::CreateContext();auto &io=ImGui::GetIO();io.IniFilename=nullptr;io.DisplaySize=ImVec2(1280,800);io.DeltaTime=1/60.f;
++  io.ConfigFlags|=ImGuiConfigFlags_NavEnableGamepad;io.BackendFlags|=ImGuiBackendFlags_HasGamepad; // as in the programs, else pad keys are dropped
++  unsigned char *pixels;int w,h;io.Fonts->GetTexDataAsRGBA32(&pixels,&w,&h);
++  HostMenu menu;menu.home(Settings);
++  bool flag=false,left=false;int volume=50,done=0;
++  auto frame=[&] {
++    ImGui::NewFrame();ImGui::SetNextWindowSize(ImVec2(800,600));ImGui::Begin("menu",nullptr,ImGuiWindowFlags_NoNav);
++    const int page=menu.screen();menu.begin("TEST");
++    if (page==Settings) {
++      menu.info("CANNOT BE CHOSEN");
++      menu.toggle("SWITCH",flag,"");menu.action("NOT NOW","",false);
++      menu.slider("VOLUME",volume,0,100,5,"");menu.link("PAGE",Accessibility,"");
++    } else if (menu.action("DO","")) ++done;
++    if (menu.end("")) { if (menu.atTop()) left=true; else menu.back(); }
++    ImGui::End();ImGui::Render();
++  };
++  auto key=[&](ImGuiKey k) { io.AddKeyEvent(k,true);frame();io.AddKeyEvent(k,false);frame(); };
++  frame();frame();
++  key(ImGuiKey_Enter);EXPECT_TRUE(flag);                      // the first row which can be chosen
++  key(ImGuiKey_LeftArrow);EXPECT_FALSE(flag);
++  key(ImGuiKey_DownArrow);key(ImGuiKey_RightArrow);EXPECT_EQ(volume,55); // past the row which cannot
++  key(ImGuiKey_GamepadDpadDown);key(ImGuiKey_GamepadFaceDown);EXPECT_EQ(menu.screen(),Accessibility);
++  EXPECT_EQ(done,0);                                           // opening does not press the first row
++  key(ImGuiKey_GamepadFaceDown);EXPECT_EQ(done,1);
++  key(ImGuiKey_GamepadFaceRight);EXPECT_EQ(menu.screen(),Settings);EXPECT_FALSE(left);
++  key(ImGuiKey_LeftArrow);EXPECT_EQ(volume,55);                // back on the row it was opened from
++  key(ImGuiKey_DownArrow);key(ImGuiKey_Enter);EXPECT_TRUE(flag); // from the last to the first
++  key(ImGuiKey_Backspace);EXPECT_TRUE(left);
++  ImGui::DestroyContext();
++}
++
+ struct MappingCase {
+   const char *name,*guid;
+   uint16_t vendor,product;
+--- a/engine/ps1Test/runtime/test_gpu_modern_replay_vulkan_copy.cpp
++++ b/engine/ps1Test/runtime/test_gpu_modern_replay_vulkan_copy.cpp
+@@ -18,6 +18,7 @@
+ #include <fstream>
+ 
+ #include <gtest/gtest.h>
++#include <map>
+ #include <SDL2/SDL.h>
+ #include <SDL2/SDL_vulkan.h>
+ 
+@@ -2519,6 +2520,71 @@
+   renderer.destroy();
+ }
+ 
++// "Reduced flashing" on a strobe of black and white, 15 times a second, then a
++// lasting change. Measured on the pictures which are shown.
++TEST(FlashGuardTest, OptInGpuStrobeIsSoftenedAndACutIsNot) {
++  if (!std::getenv("PS1_RUN_VULKAN_INTEGRATION"))
++    GTEST_SKIP();
++  const auto folder = std::filesystem::temp_directory_path() / "mgs-flash-guard-test";
++  std::filesystem::remove_all(folder);
++  struct Cleanup {
++    ~Cleanup() { games::mgs::configure(false, false); metrics::reset(); metrics::setEnabledForTesting(false); }
++  } cleanup;
++  ScopedEnvironment readback("PS1_VULKAN_REPLAY_READBACK", "all");
++  ScopedEnvironment dump("PS1_VULKAN_REPLAY_READBACK_DUMP_DIRECTORY", folder.string().c_str());
++  games::mgs::configure(true, false);
++  metrics::reset();
++  metrics::setEnabledForTesting(true);
++  const auto run = [&](bool on) {
++    std::filesystem::remove_all(folder);
++    GPU gpu;
++    configureVulkanNativeOracle(gpu, true);
++    RendererOptions options;
++    options.internalScale = 2; options.pgxp = true; options.trueDepth = true;
++    options.trueDepthMode = "hybrid"; options.trueColor = true; options.reducedFlashing = on;
++    RendererVulkan renderer(gpu, options);
++    EXPECT_TRUE(renderer.init("MGS flash test", 320, 224, false, false));
++    gpu.writeGP1(0x03000000); gpu.writeGP1(0x05000000);
++    gpu.snapshotDisplayBuffer(1);
++    renderer.renderFrame();
++    gpu.writeGP0(0xe3000000); gpu.writeGP0(0xe4000000 | 319 | (223 << 10));
++    for (uint64_t frame = 2; frame < 160; ++frame) {
++      const bool light = frame < 62 ? (frame / 2) % 2 : frame >= 130;
++      gpu.writeGP0(0x02000000 | (light ? 0xf0f0f0 : 0x080808));
++      gpu.writeGP0(0); gpu.writeGP0(320 | (224 << 16));
++      gpu.snapshotDisplayBuffer(frame);
++      renderer.renderFrame();
++      renderer.drainReplayDiagnostics();
++    }
++    std::map<unsigned, int> level; // of the shown picture's middle
++    for (const auto &entry : std::filesystem::directory_iterator(folder)) {
++      const auto name = entry.path().filename().string();
++      if (name.find("scanout.ppm") == std::string::npos) continue;
++      std::ifstream in(entry.path(), std::ios::binary);
++      std::string magic; int w = 0, h = 0, most = 0;
++      in >> magic >> w >> h >> most; in.get();
++      in.seekg(std::streamoff((h / 2 * w + w / 2) * 3), std::ios::cur);
++      level[unsigned(std::stoul(name.substr(6)))] = in.get();
++    }
++    return level;
++  };
++  const auto off = run(false), on = run(true);
++  ASSERT_GT(off.size(), 100u); ASSERT_GT(on.size(), 100u);
++  const auto step = [](const std::map<unsigned, int> &level, unsigned from, unsigned to) {
++    int most = 0;
++    for (auto a = level.begin(), b = std::next(a); b != level.end(); ++a, ++b)
++      if (a->first >= from && b->first < to) most = std::max(most, std::abs(a->second - b->second));
++    return most;
++  };
++  EXPECT_GT(step(off, 2, 62), 220);  // the strobe itself
++  // The first turn is known only once it is there; from then on 12 a picture.
++  EXPECT_LE(step(on, 8, 62), 13);
++  EXPECT_EQ(on.at(126), off.at(126));          // settled exactly, not nearly
++  EXPECT_EQ(on.at(136), off.at(136));        // the lasting change is there at once
++  EXPECT_LT(on.at(130), 60);
++  std::filesystem::remove_all(folder);
++}
++
+ TEST(MgsScreenEffectsTest, OptInGpuFadeEndpointsAndEnvelopeUseTrueColor) {
+   if (!std::getenv("PS1_RUN_VULKAN_INTEGRATION"))
+     GTEST_SKIP();
+--- a/packaging/THIRD_PARTY_NOTICES.md
++++ b/packaging/THIRD_PARTY_NOTICES.md
+@@ -34,6 +34,11 @@
+ `engine/third_party/n8ao_radius/`; `licenses/N8AO-CC0.txt` contains its license.
+ No MXAO or HBAO+ source is included in this adapter.
+ 
++The "Reduced flashing" switch follows the method of `recomp_flash_guard` from
++recomp-ui (Copyright 2026 Matthew Stanley, MIT), written anew as a compute
++shader (`engine/ps1Runtime/shaders/flash_guard.comp`); its license is
++`licenses/recomp-ui.txt`.
++
+ SDL_GameControllerDB (zlib) is included unchanged with its license under
+ `licenses/SDL_GameControllerDB.txt`; the source snapshot's SHA256 provenance
+ is in `engine/third_party/SDL_GameControllerDB/provenance.json`. Dusklight and
+--- a/scripts/mgs_alpha.py
++++ b/scripts/mgs_alpha.py
+@@ -150,7 +150,8 @@
+                 e='l2', r='r2', return_='start', backspace='select')
+ BINDINGS['return'] = BINDINGS.pop('return_')
+ DEFAULTS = dict(schema=1, presentation_height=2160, fullscreen=False, vsync=False,
+-                volume=100, mute=False, fast_loading=True, ambient_occlusion=True, hd_snake=True, hd_rooms=True, bindings=BINDINGS)
++                volume=100, mute=False, fast_loading=True, ambient_occlusion=True, hd_snake=True, hd_rooms=True,
++                reduced_flashing=False, bindings=BINDINGS)
+ # Optional and made by the player from their own discs; never packaged.
+ HD_MODELS = Path('hd/characters.mgshd'), Path('hd/snake.mgshd')  # the older file holds Snake only
+ 
+@@ -280,7 +281,7 @@
+ def validate_settings(value):
+     # Schema 1 profiles written before SSAO keep all preferences; the new
+     # presentation toggle receives its default without rewriting the file.
+-    newer = {'ambient_occlusion', 'hd_snake', 'hd_rooms'}
++    newer = {'ambient_occlusion', 'hd_snake', 'hd_rooms', 'reduced_flashing'}
+     if isinstance(value, dict) and set(DEFAULTS) - newer <= set(value) <= set(DEFAULTS):
+         value = {k: value.get(k, DEFAULTS[k]) for k in DEFAULTS}
+     if (not isinstance(value, dict) or set(value) != set(DEFAULTS) or
+@@ -290,7 +291,7 @@
+         raise ValueError('Presentation height must be 720, 1080, 1440 or 2160.')
+     if type(value['volume']) is not int or not 0 <= value['volume'] <= 100:
+         raise ValueError('Volume must be between 0 and 100.')
+-    for key in ('fullscreen', 'vsync', 'mute', 'fast_loading', 'ambient_occlusion', 'hd_snake', 'hd_rooms'):
++    for key in ('fullscreen', 'vsync', 'mute', 'fast_loading', 'ambient_occlusion', 'hd_snake', 'hd_rooms', 'reduced_flashing'):
+         if type(value[key]) is not bool:
+             raise ValueError(f'{key} must be true or false.')
+     if not isinstance(value['bindings'], dict) or not value['bindings']:
+@@ -307,6 +308,30 @@
+     return validate_settings(value)
+ 
+ 
++# What may be changed in the menu of the game itself.
++IN_GAME = 'volume', 'mute', 'fullscreen', 'reduced_flashing'
++
++
++def take_in_game(paths):
++    """What the player changed in the paused game, kept for the next start."""
++    source = paths.config / 'in-game.json'
++    if not source.is_file():return
++    try:
++        changed = json.loads(source.read_text(encoding='utf-8'))
++        value = settings(paths)
++        value.update((k, changed[k]) for k in IN_GAME if k in changed)
++        atomic_json(paths.settings, validate_settings(value))
++    except (ValueError, TypeError):pass  # not whole: the settings stay as they were
++    source.unlink(missing_ok=True)
++
++
++def rebind(bindings, keys):
++    """Gives each named button one key; the other buttons keep theirs."""
++    taken = set(keys.values())
++    kept = {k: b for k, b in bindings.items() if b not in keys and k not in taken}
++    return kept | {key: button for button, key in keys.items()}
++
++
+ def track_path(source):
+     source = Path(source).expanduser().resolve(strict=True)
+     if source.suffix.lower() == '.bin':
+@@ -449,6 +474,7 @@
+ def launch(paths, root=ROOT, reference=False, headless_frames=0, progress=print, big_picture=False):
+     with user_lock(paths) as profile_lock:
+         media,_ = installed(paths)
++        take_in_game(paths) # of a game which ended without its launcher
+         options=settings(paths)
+         if big_picture:options['fullscreen']=True
+         runtime=runtime_path(root)
+@@ -462,6 +488,9 @@
+         finally:Path(tmp).unlink(missing_ok=True)
+         env={k:v for k,v in os.environ.items() if not k.startswith(('PS1_', 'PS1RECOMP_'))}
+         env['MGS_CONTROLLER_CONFIG']=str(paths.config/'controllers.toml')
++        env['MGS_GAME_SETTINGS']=str(paths.config/'in-game.json')
++        paths.config.mkdir(parents=True,exist_ok=True)
++        env['PS1_MGS_REDUCED_FLASHING']='1' if options['reduced_flashing'] else '0'
+         env.update(PS1_MGS_MESH_REPLAY='0' if reference else '1',
+           PS1_MGS_ASSET_CACHE=str(media/'assets.mgsc'),
+           PS1_PRESENT_WINDOWED='0' if options['fullscreen'] else '1',
+@@ -489,6 +518,7 @@
+         with os.fdopen(fd,'wb') as out:
+             completed=run_runtime([str(runtime),'--config',str(config)],cwd=root,env=env,
+                 stdout=out,stderr=subprocess.STDOUT,pass_fds=(profile_lock.fileno(),))
++        take_in_game(paths)
+         atomic_json(logs/'last-session.json',dict(schema=1,version=metadata(root)['version'],
+           runtime_sha256=digest(runtime),returncode=completed.returncode,
+           termination_signal=getattr(completed,'termination_signal',None),
+@@ -658,7 +688,7 @@
+     sub.add_parser('verify');sub.add_parser('paths');sub.add_parser('gui')
+     run=sub.add_parser('run');run.add_argument('--reference',action='store_true');run.add_argument('--headless-frames',type=int,default=0)
+     cfg=sub.add_parser('settings');cfg.add_argument('--height',type=int,choices=HEIGHTS);cfg.add_argument('--volume',type=int)
+-    for name in ('fullscreen','vsync','mute','fast-loading','ambient-occlusion','hd-snake','hd-rooms'):cfg.add_argument('--'+name,action=argparse.BooleanOptionalAction,default=None)
++    for name in ('fullscreen','vsync','mute','fast-loading','ambient-occlusion','hd-snake','hd-rooms','reduced-flashing'):cfg.add_argument('--'+name,action=argparse.BooleanOptionalAction,default=None)
+     for name in ('backup','diagnostics'):
+         cmd=sub.add_parser(name);cmd.add_argument('output',type=Path)
+     args=parser.parse_args(argv);paths=user_paths(override=args.user_dir)
+@@ -673,7 +703,7 @@
+         elif args.command=='paths':print(json.dumps(dict(data=str(paths.data),config=str(paths.config)),indent=2))
+         elif args.command=='settings':
+             value=settings(paths)
+-            for key in ('fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake','hd_rooms','volume'):
++            for key in ('fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake','hd_rooms','reduced_flashing','volume'):
+                 if getattr(args,key) is not None:value[key]=getattr(args,key)
+             if args.height is not None:value['presentation_height']=args.height
+             atomic_json(paths.settings,validate_settings(value));print(json.dumps(value,indent=2))
+--- a/scripts/mgs_couch.py
++++ b/scripts/mgs_couch.py
+@@ -34,8 +34,10 @@
+     command=action.get('action')
+     if command in ('run','settings'): # Play takes the switches as they are shown
+         opts=alpha.settings(paths)
+-        for k in ('presentation_height','volume','fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake','hd_rooms'):
++        for k in ('presentation_height','volume','fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake','hd_rooms','reduced_flashing'):
+             if k in action:opts[k]=action[k]
++        keys={k[4:]:v for k,v in action.items() if k.startswith('key_') and v}
++        if keys:opts['bindings']=alpha.rebind(opts['bindings'],keys)
+         alpha.atomic_json(paths.settings,alpha.validate_settings(opts))
+     if command=='run':
+         alpha.launch(paths,big_picture=big_picture,progress=progress)
+@@ -69,7 +71,8 @@
+                 hd_snake_available=alpha.hd_snake_file(paths) is not None,
+                 hd_rooms_available=alpha.hd_rooms_file(paths) is not None,
+                 data=str(paths.data),version=alpha.metadata()['version'],
+-                **{k:opts[k] for k in ('presentation_height','volume','fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake','hd_rooms')}))
++                **{k:opts[k] for k in ('presentation_height','volume','fullscreen','vsync','mute','fast_loading','ambient_occlusion','hd_snake','hd_rooms','reduced_flashing')},
++                **{'key_'+b:next((k for k,v in opts['bindings'].items() if v==b),'') for b in sorted(alpha.BUTTONS)}))
+         update('Import both USA v1.0 discs, or play your installed game. '+alpha.hd_found(paths))
+         env=dict(os.environ,MGS_CONTROLLER_CONFIG=str(paths.config/'controllers.toml'))
+         process=subprocess.Popen([str(frontend),str(state),str(request),'1' if big_picture else '0'],cwd=root,env=env,
+--- a/scripts/package_alpha.py
++++ b/scripts/package_alpha.py
+@@ -19,6 +19,7 @@
+             'engine/third_party/godot_ssao/ASSAO-LICENSE.txt': 'licenses/Intel-ASSAO.txt',
+             'engine/third_party/n8ao_radius/LICENSE': 'licenses/N8AO-CC0.txt',
+             'engine/third_party/SDL_GameControllerDB/LICENSE.txt': 'licenses/SDL_GameControllerDB.txt',
++            'engine/third_party/recomp-ui/LICENSE': 'licenses/recomp-ui.txt',
+             'engine/third_party/toml11/LICENSE': 'licenses/toml11.txt'}
+ PRIVATE_SUFFIXES = {'.bin','.cue','.iso','.img','.chd','.sub','.ps1s','.mcd','.mgsc','.xex','.rom'}
+ SOURCE_ROOTS = {'engine','scripts','config','docs','packaging','.github'}
+--- a/scripts/tests/test_mgs_alpha.py
++++ b/scripts/tests/test_mgs_alpha.py
+@@ -256,6 +256,31 @@
+         (folder/'disc.bin').unlink();(folder/'readme.txt').write_text('changed')
+         with self.assertRaises(ValueError):package_alpha.audit(folder)
+ 
++    def test_what_was_changed_in_the_game_is_kept_and_nothing_else(self):
++        self.paths.config.mkdir(parents=True)
++        note=self.paths.config/'in-game.json'
++        note.write_text('{"volume": 35, "reduced_flashing": true, "presentation_height": 720}')
++        alpha.take_in_game(self.paths)
++        now=alpha.settings(self.paths)
++        self.assertEqual((now['volume'],now['reduced_flashing']),(35,True))
++        self.assertEqual(now['presentation_height'],alpha.DEFAULTS['presentation_height'])
++        self.assertFalse(note.exists())
++        for bad in ('{"volume": 900}','{"volume": 3','[1]'): # refused as a whole
++            note.write_text(bad);alpha.take_in_game(self.paths)
++            self.assertEqual(alpha.settings(self.paths)['volume'],35)
++            self.assertFalse(note.exists())
++
++    def test_reduced_flashing_is_off_until_asked_for_also_in_older_profiles(self):
++        self.assertIs(alpha.DEFAULTS['reduced_flashing'],False)
++        old=deepcopy(alpha.DEFAULTS);del old['reduced_flashing']
++        self.assertIs(alpha.validate_settings(old)['reduced_flashing'],False)
++
++    def test_a_key_given_to_an_action_leaves_the_others_alone(self):
++        new=alpha.rebind(alpha.BINDINGS,dict(cross='x',circle='z'))
++        self.assertEqual((new['x'],new['z'],new['a']),('cross','circle','square'))
++        self.assertEqual(sorted(new.values()),sorted(alpha.BINDINGS.values()))
++        value=deepcopy(alpha.DEFAULTS);value['bindings']=new;alpha.validate_settings(value)
++
+     def test_package_audit_rejects_directory_symlinks(self):
+         folder=self.base/'package';folder.mkdir()
+         alpha.atomic_json(folder/'package-manifest.json',dict(files={}))
+--- /dev/null
++++ b/engine/ps1Runtime/include/runtime/ui/host_menu.h
+@@ -0,0 +1,230 @@
++#pragma once
++// The settings menu of the launcher and of the paused game, in the layout the
++// owner's projects share: a list of rows, a value at the right, one line of
++// help below. Left/right changes a value, OK opens or does, back goes back.
++// Own code; only the arrangement of the rows follows the shared layout.
++#include <imgui.h>
++#include <algorithm>
++#include <cstdio>
++#include <string>
++#include <vector>
++
++namespace ps1::ui {
++
++struct MenuColors {
++  ImU32 back = IM_COL32(26, 28, 44, 246), edge = IM_COL32(86, 108, 134, 255);
++  ImU32 title = IM_COL32(255, 205, 117, 255), text = IM_COL32(244, 244, 244, 255);
++  ImU32 chosen = IM_COL32(51, 60, 87, 255), on = IM_COL32(167, 240, 112, 255);
++  ImU32 value = IM_COL32(115, 200, 250, 255), off = IM_COL32(148, 176, 194, 255);
++  ImU32 help = IM_COL32(200, 214, 224, 255), dim = IM_COL32(118, 136, 158, 255);
++};
++
++// Colours after the game's own title screen: its copper and red, or the mint
++// green of its menus. The shared colours stay unless one of these is chosen.
++inline MenuColors titleColors() {
++  MenuColors c;
++  c.back = IM_COL32(14, 8, 5, 246); c.edge = IM_COL32(150, 88, 52, 255);
++  c.title = IM_COL32(236, 200, 160, 255); c.text = IM_COL32(250, 238, 224, 255);
++  c.chosen = IM_COL32(82, 26, 20, 255); c.on = IM_COL32(134, 214, 172, 255);
++  c.value = IM_COL32(240, 168, 112, 255); c.off = IM_COL32(190, 152, 126, 255);
++  c.help = IM_COL32(222, 194, 168, 255); c.dim = IM_COL32(152, 116, 94, 255);
++  return c;
++}
++inline MenuColors gameMenuColors() {
++  MenuColors c;
++  c.back = IM_COL32(6, 14, 14, 246); c.edge = IM_COL32(64, 112, 100, 255);
++  c.title = IM_COL32(158, 226, 198, 255); c.text = IM_COL32(230, 246, 238, 255);
++  c.chosen = IM_COL32(20, 62, 52, 255); c.on = IM_COL32(134, 232, 160, 255);
++  c.value = IM_COL32(126, 210, 176, 255); c.off = IM_COL32(132, 170, 156, 255);
++  c.help = IM_COL32(184, 214, 202, 255); c.dim = IM_COL32(98, 134, 122, 255);
++  return c;
++}
++
++class HostMenu {
++public:
++  MenuColors colors;
++
++  // Which list is shown. Going back lands on the row it was opened from.
++  int screen() const { return path_.empty() ? 0 : path_.back().screen; }
++  void open(int screen) { path_.push_back({screen, 0}); can_.clear(); fresh_ = true; }
++  void back() { if (path_.size() > 1) path_.pop_back(); can_.clear(); fresh_ = true; }
++  bool atTop() const { return path_.size() <= 1; }
++  void home(int screen) { path_.assign(1, {screen, 0}); can_.clear(); fresh_ = true; }
++  // One key press must not act twice, nor act on a list which just opened.
++  void ignoreKeysOnce() { fresh_ = true; }
++
++  // The keys, read once for a picture. OK and back come from the keyboard, the
++  // pad's lower and right buttons, or the mouse.
++  void begin(const char *title, float scale = 1.f) {
++    scale_ = scale; count_ = 0; help_.clear(); clicked_ = -1;
++    if (path_.empty()) path_.push_back({0, 0});
++    up_ = pressed({ImGuiKey_UpArrow, ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp}, true);
++    down_ = pressed({ImGuiKey_DownArrow, ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown}, true);
++    left_ = pressed({ImGuiKey_LeftArrow, ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft}, true);
++    right_ = pressed({ImGuiKey_RightArrow, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight}, true);
++    ok_ = pressed({ImGuiKey_Enter, ImGuiKey_KeypadEnter, ImGuiKey_Space, ImGuiKey_GamepadFaceDown}, false);
++    back_ = pressed({ImGuiKey_Backspace, ImGuiKey_GamepadFaceRight}, false);
++    if (fresh_) { up_ = down_ = left_ = right_ = ok_ = back_ = false; }
++    moved_ = fresh_ || up_ || down_;
++    fresh_ = false;
++    const int rows = static_cast<int>(can_.size());
++    int &row = path_.back().row;
++    if (rows) {
++      row = std::clamp(row, 0, rows - 1);
++      const int step = down_ ? 1 : up_ ? -1 : 0;
++      if (step) {
++        int next = row;
++        do next = (next + step + rows) % rows; while (!can_[next] && next != row);
++        row = next;
++      } else if (!can_[row]) {
++        for (int next = 0; next < rows; ++next) if (can_[next]) { row = next; break; }
++      }
++    }
++    can_.clear();
++    ImGui::SetWindowFontScale(scale_ * 1.15f);
++    centered(title, colors.title);
++    ImGui::SetWindowFontScale(scale_);
++    ImGui::Dummy(ImVec2(0, 4 * scale_));
++    ImGui::BeginChild("rows", ImVec2(0, -footer()), 0, ImGuiWindowFlags_NoNav);
++    ImGui::SetWindowFontScale(scale_);
++  }
++
++  bool toggle(const char *label, bool &value, const char *help, bool can = true) {
++    const bool act = row(label, value ? "ON" : "OFF", value ? colors.on : colors.off, help, can, true);
++    if (!act && !(selected() && can && (left_ || right_))) return false;
++    value = !value;
++    return true;
++  }
++
++  template <int N>
++  bool choice(const char *label, int &value, const char *const (&names)[N], const char *help, bool can = true) {
++    const bool act = row(label, names[std::clamp(value, 0, N - 1)], colors.value, help, can, true);
++    int step = act ? 1 : 0;
++    if (selected() && can) step += right_ ? 1 : left_ ? -1 : 0;
++    if (!step) return false;
++    value = (value + step + N) % N;
++    return true;
++  }
++
++  bool slider(const char *label, int &value, int low, int high, int step, const char *help, bool can = true) {
++    char text[16]; std::snprintf(text, sizeof text, "%d%%", value);
++    const float from = 0.45f, to = 0.86f;
++    row(label, text, colors.value, help, can, true);
++    auto *draw = ImGui::GetWindowDrawList();
++    const float width = last_.z - last_.x, middle = (last_.y + last_.w) * .5f, thick = 4 * scale_;
++    const ImVec2 a(last_.x + width * from, middle - thick), b(last_.x + width * to, middle + thick);
++    draw->AddRectFilled(a, b, colors.edge, thick);
++    const float part = float(value - low) / float(high - low);
++    draw->AddRectFilled(a, ImVec2(a.x + (b.x - a.x) * part, b.y), can ? colors.value : colors.off, thick);
++    const int before = value;
++    const auto &io = ImGui::GetIO();
++    if (can && held_ && io.MousePos.x >= a.x - 12 && io.MousePos.x <= b.x + 12)
++      value = low + int(std::clamp((io.MousePos.x - a.x) / (b.x - a.x), 0.f, 1.f) * float(high - low) + .5f);
++    else if (selected() && can)
++      value = std::clamp(value + (right_ ? step : left_ ? -step : 0), low, high);
++    return value != before;
++  }
++
++  bool action(const char *label, const char *help, bool can = true, const char *value = "") {
++    return row(label, value, colors.value, help, can, true);
++  }
++  void link(const char *label, int screen, const char *help, bool can = true) {
++    if (row(label, ">>", colors.off, help, can, true)) next_ = screen;
++  }
++  void info(const char *label, const char *value = "") {
++    row(label, value, colors.text, "", true, false);
++  }
++  // Any text of more than one line, as wide as the list.
++  void note(const char *text) {
++    ImGui::PushStyleColor(ImGuiCol_Text, colors.help);
++    ImGui::TextWrapped("%s", text);
++    ImGui::PopStyleColor();
++  }
++
++  // True when back was pressed; the caller goes back or closes.
++  bool end(const char *keys) {
++    ImGui::EndChild();
++    ImGui::SetWindowFontScale(scale_);
++    ImGui::PushStyleColor(ImGuiCol_Separator, colors.edge);
++    ImGui::Separator();
++    ImGui::PopStyleColor();
++    centered(help_.empty() ? " " : help_.c_str(), colors.help);
++    ImGui::SetWindowFontScale(scale_ * .82f);
++    centered(keys, colors.off);
++    ImGui::SetWindowFontScale(scale_);
++    if (next_ >= 0) { open(next_); next_ = -1; return false; }
++    return back_;
++  }
++
++  // The frame round the list, to be called before Begin() and after End().
++  void pushStyle() const {
++    ImGui::PushStyleColor(ImGuiCol_WindowBg, colors.back);
++    ImGui::PushStyleColor(ImGuiCol_Border, colors.edge);
++    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
++    ImGui::PushStyleColor(ImGuiCol_Text, colors.text);
++    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.f);
++    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(22, 16));
++  }
++  static void popStyle() { ImGui::PopStyleVar(2); ImGui::PopStyleColor(4); }
++
++private:
++  struct Place { int screen, row; };
++  std::vector<Place> path_;
++  std::vector<bool> can_;       // which rows of the last picture can be chosen
++  std::string help_;
++  float scale_ = 1.f;
++  int count_ = 0, clicked_ = -1, next_ = -1;
++  bool up_ = false, down_ = false, left_ = false, right_ = false, ok_ = false, back_ = false;
++  bool moved_ = false, held_ = false, fresh_ = true;
++  ImVec4 last_{};
++
++  static bool pressed(std::initializer_list<ImGuiKey> keys, bool repeat) {
++    return std::any_of(keys.begin(), keys.end(), [&](ImGuiKey key) { return ImGui::IsKeyPressed(key, repeat); });
++  }
++  float footer() const { return ImGui::GetTextLineHeightWithSpacing() * 2.f + 10 * scale_; }
++  bool selected() const { return path_.back().row == count_ - 1; }
++
++  void centered(const char *text, ImU32 color) const {
++    const float room = ImGui::GetContentRegionAvail().x, width = ImGui::CalcTextSize(text).x;
++    if (width < room) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (room - width) * .5f);
++    ImGui::PushStyleColor(ImGuiCol_Text, color);
++    if (width >= room) ImGui::SetWindowFontScale(scale_ * .7f); // never a second line
++    ImGui::TextUnformatted(text);
++    ImGui::PopStyleColor();
++  }
++
++  // Draws a row; true when it was acted on by OK or a click.
++  bool row(const char *label, const char *value, ImU32 color, const char *help, bool can, bool choosable) {
++    const int index = count_++;
++    can_.push_back(can && choosable);
++    const float height = ImGui::GetFontSize() * 1.5f, width = std::max(ImGui::GetContentRegionAvail().x, 1.f);
++    const ImVec2 at = ImGui::GetCursorScreenPos();
++    ImGui::PushID(index);
++    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 2 * scale_));
++    const bool click = ImGui::InvisibleButton("row", ImVec2(width, height)) && can && choosable;
++    ImGui::PopStyleVar();
++    held_ = ImGui::IsItemActive();
++    const auto &io = ImGui::GetIO();
++    if (can && choosable && ImGui::IsItemHovered() && (io.MouseDelta.x || io.MouseDelta.y || click || held_))
++      path_.back().row = index;
++    ImGui::PopID();
++    const bool here = path_.back().row == index && choosable;
++    last_ = ImVec4(at.x, at.y, at.x + width, at.y + height);
++    auto *draw = ImGui::GetWindowDrawList();
++    if (here) {
++      draw->AddRectFilled(at, ImVec2(at.x + width, at.y + height), colors.chosen, 4 * scale_);
++      draw->AddRectFilled(at, ImVec2(at.x + 5 * scale_, at.y + height), colors.title, 2 * scale_);
++      if (moved_) ImGui::SetScrollHereY(.5f);
++      help_ = help;
++    }
++    const float y = at.y + (height - ImGui::GetFontSize()) * .5f, side = 16 * scale_;
++    const ImU32 ink = !choosable ? colors.off : can ? colors.text : colors.dim;
++    draw->AddText(ImVec2(at.x + side, y), ink, label);
++    if (*value)
++      draw->AddText(ImVec2(at.x + width - side - ImGui::CalcTextSize(value).x, y),
++                    can || !choosable ? color : colors.dim, value);
++    return can && choosable && (click || (here && ok_));
++  }
++};
++
++} // namespace ps1::ui
+--- /dev/null
++++ b/engine/ps1Runtime/include/runtime/ui/settings_screens.h
+@@ -0,0 +1,95 @@
++#pragma once
++// The pages which the launcher and the paused game have in common.
++#include "runtime/input/controller_hub.h"
++#include "runtime/ui/host_menu.h"
++#include <chrono>
++
++namespace ps1::ui {
++
++enum Screen : int {
++  Start, Settings, Picture, Accessibility, Controls, Buttons, PadTest, Keyboard,
++  Game, States, OlderStates, Import, Support, Quit
++};
++
++inline float menuScale(const ImVec2 &display) {
++  return std::clamp(std::min(display.x / 1280.f, display.y / 760.f), .55f, 3.f);
++}
++
++inline bool accessibilityRows(HostMenu &menu, bool &reducedFlashing) {
++  const bool changed = menu.toggle("REDUCED FLASHING", reducedFlashing, "SOFTENS FAST FLASHES OF THE WHOLE PICTURE");
++  menu.note("Explosions, alarms and stun grenades flash more softly. It lowers the risk for people "
++            "who are sensitive to flashing light, but it cannot rule it out.");
++  return changed;
++}
++
++inline void controlsRows(HostMenu &menu, input::ControllerHub &hub, bool keyboardHere) {
++  // "Automatic" first, then the pads which are there.
++  const auto &devices = hub.devices();
++  int current = 0;
++  if (!hub.prefersAutomatic())
++    for (size_t i = 0; i < devices.size(); ++i) if (devices[i].id == hub.activeId()) current = int(i) + 1;
++  const std::string shown = current == 0 ? "AUTOMATIC" : hub.name();
++  if (menu.action("CONTROLLER", "WHICH ONE PLAYS, IF THERE ARE SEVERAL", !devices.empty(), shown.c_str())) {
++    const int next = (current + 1) % int(devices.size() + 1);
++    if (next) hub.select(devices[next - 1].id); else hub.automatic();
++  }
++  menu.link("CHANGE THE BUTTONS", Buttons, "GIVE AN ACTION ANOTHER BUTTON");
++  if (keyboardHere) menu.link("CHANGE THE KEYS", Keyboard, "FOR PLAY WITH THE KEYBOARD");
++  else menu.info("KEYBOARD", "IN THE LAUNCHER");
++  int zone = (hub.deadzone() * 100 + 16383) / 32767;
++  if (menu.slider("STICK DEAD ZONE", zone, 13, 73, 1, "HOW FAR TO PUSH BEFORE SNAKE MOVES"))
++    hub.setDeadzone(zone * 32767 / 100);
++  static constexpr const char *looks[]{"AUTOMATIC", "XBOX / STEAM", "PLAYSTATION", "NINTENDO"};
++  int look = hub.glyphs();
++  if (menu.choice("BUTTON NAMES", look, looks, "HOW THE BUTTONS ARE CALLED IN THESE MENUS")) hub.setGlyphs(look);
++  menu.link("TEST THE CONTROLLER", PadTest, "SHOWS WHAT ARRIVES IN THE GAME");
++}
++
++// Giving an action another button: OK, then the new button is waited for.
++class ButtonChanger {
++public:
++  bool busy() const { return state_ != Idle; }
++  void rows(HostMenu &menu, input::ControllerHub &hub) {
++    using Hub = input::ControllerHub;
++    const auto now = std::chrono::steady_clock::now();
++    const int pressed = hub.active() ? hub.placePressed() : -1;
++    if (state_ == Armed && pressed < 0) state_ = Waiting;
++    else if (state_ == Waiting && pressed >= 0) { hub.setPlace(action_, pressed); state_ = Done; }
++    else if (state_ == Done && pressed < 0) state_ = Idle;
++    if ((state_ == Armed || state_ == Waiting) && now > until_) state_ = Done;
++    for (size_t i = 0; i < Hub::actions.size(); ++i) {
++      const bool mine = busy() && state_ != Done && action_ == i;
++      if (menu.action(Hub::actionNames[i], mine ? "PRESS THE NEW BUTTON, OR WAIT" : "OK, THEN PRESS THE NEW BUTTON",
++                      hub.active() != nullptr, mine ? "..." : hub.placeName(hub.places()[i])) && !busy()) {
++        action_ = i; state_ = Armed; until_ = now + std::chrono::seconds(6);
++      }
++    }
++    if (menu.action("STANDARD BUTTONS", "AS ON THE FIRST DAY") && !busy()) hub.setStandardPlaces();
++    if (busy()) menu.ignoreKeysOnce();
++  }
++private:
++  enum { Idle, Armed, Waiting, Done } state_ = Idle;
++  size_t action_ = 0;
++  std::chrono::steady_clock::time_point until_{};
++};
++
++inline void padTestRows(HostMenu &menu, input::ControllerHub &hub) {
++  menu.info(hub.name().c_str());
++  const auto now = hub.sample();
++  char text[64];
++  std::snprintf(text, sizeof text, "%.2f  %.2f", now.axes[0] / 32767.f, now.axes[1] / 32767.f);
++  menu.info("STICK", text);
++  static constexpr struct { uint16_t bit; const char *name; } names[]{
++      {0x4000, "CROSS "}, {0x2000, "CIRCLE "}, {0x8000, "SQUARE "}, {0x1000, "TRIANGLE "}, {0x0400, "L1 "},
++      {0x0800, "R1 "}, {0x0008, "START "}, {0x0001, "SELECT "}, {0x0002, "L3 "}, {0x0010, "UP "},
++      {0x0040, "DOWN "}, {0x0080, "LEFT "}, {0x0020, "RIGHT "}};
++  std::string held;
++  for (const auto &n : names) if (now.buttons & n.bit) held += n.name;
++  if (now.axes[4] >= 16000) held += "L2 ";
++  if (now.axes[5] >= 16000) held += "R2 ";
++  if (now.menu) held += "MENU ";
++  menu.info("PRESSED", held.c_str());
++  if (!hub.error().empty()) menu.note(hub.error().c_str());
++}
++
++} // namespace ps1::ui
+--- /dev/null
++++ b/engine/ps1Runtime/shaders/flash_guard.comp
+@@ -0,0 +1,88 @@
++#version 450
++// "Reduced flashing": limits how far the brightness of the whole picture may
++// move from one shown picture to the next. Off, this shader is not used at all.
++//
++// The method (a limit on the step of the picture's mean, a release for cuts, a
++// hold once the step turns back; that the turn must come soon is ours) is that of recomp_flash_guard by Matthew
++// Stanley (recomp-ui, MIT, see licenses/recomp-ui.txt). It works there on
++// pixels in memory; here it is written anew for the graphics card.
++layout(local_size_x = 8, local_size_y = 8) in;
++
++layout(set = 0, binding = 0) uniform sampler2D u_picture; // as the game drew it
++layout(rgba8, set = 0, binding = 1) uniform image2D u_shown; // as it is shown
++
++struct Entry { vec4 drawn; vec4 shown; }; // mean colour; w: step, share taken
++layout(std430, set = 0, binding = 2) buffer State {
++  vec4 shown_mean, drawn_mean;
++  float share; // of the new picture, 1 = exactly as drawn
++  int run, sign_before, hold, valid;
++  uint pictures, limited, events;
++  int since; // the last great step; a turn long after it is a cut, not a flash
++  Entry entries[64];
++} s;
++
++layout(push_constant) uniform Push {
++  ivec2 size;
++  float limit; // 0..1, one step of the mean, any colour
++  int pass;    // 0 measures and decides, 1 mixes
++  int reset;   // the picture before is not what the player was looking at
++} p;
++
++const int RELEASE = 2;  // a cut is let through after so many softened pictures
++const int HOLD = 45;    // so long a turn back forbids that, 0.75 s
++
++shared uint total[3];
++
++float step_of(vec3 a, vec3 b, out int direction) {
++  vec3 d = a - b;
++  float sum = d.x + d.y + d.z;
++  direction = sum > 0.0 ? 1 : sum < 0.0 ? -1 : 0;
++  d = abs(d);
++  return max(d.x, max(d.y, d.z));
++}
++
++void decide(vec3 drawn) {
++  int direction;
++  if (p.reset != 0) { s.valid = 0; s.run = 0; s.sign_before = 0; s.hold = 0; s.since = 0; }
++  if (++s.since > HOLD) s.sign_before = 0;
++  if (s.valid != 0 && step_of(drawn, s.drawn_mean.rgb, direction) >= p.limit && direction != 0) {
++    if (s.sign_before != 0 && direction != s.sign_before) {
++      if (s.hold == 0) ++s.events;
++      s.hold = HOLD;
++    }
++    s.sign_before = direction; s.since = 0;
++  }
++  if (s.hold > 0) --s.hold;
++  s.drawn_mean = vec4(drawn, 0);
++  float moved = s.valid != 0 ? step_of(drawn, s.shown_mean.rgb, direction) : 0.0;
++  if (s.valid == 0 || moved <= p.limit || (s.run >= RELEASE && s.hold == 0)) {
++    s.share = 1.0; s.run = 0;
++  } else {
++    s.share = p.limit / moved; ++s.run; ++s.limited;
++  }
++  s.shown_mean = s.share == 1.0 ? vec4(drawn, 0) : vec4(mix(s.shown_mean.rgb, drawn, s.share), 0);
++  s.valid = 1;
++  s.entries[s.pictures % 64u] = Entry(vec4(drawn, moved), vec4(s.shown_mean.rgb, s.share));
++  ++s.pictures;
++}
++
++void main() {
++  if (p.pass == 0) { // one group: 64 callers with 144 places each
++    if (gl_LocalInvocationIndex < 3u) total[gl_LocalInvocationIndex] = 0u;
++    memoryBarrierShared(); barrier();
++    uvec3 sum = uvec3(0);
++    for (int i = 0; i < 144; ++i) {
++      int n = int(gl_LocalInvocationIndex) * 144 + i; // of 128 x 72
++      ivec2 at = ivec2((vec2(n % 128, n / 128) + 0.5) / vec2(128, 72) * vec2(p.size));
++      sum += uvec3(round(texelFetch(u_picture, at, 0).rgb * 255.0));
++    }
++    atomicAdd(total[0], sum.r); atomicAdd(total[1], sum.g); atomicAdd(total[2], sum.b);
++    memoryBarrierShared(); barrier();
++    if (gl_LocalInvocationIndex == 0u) decide(vec3(total[0], total[1], total[2]) / (9216.0 * 255.0));
++    return;
++  }
++  ivec2 at = ivec2(gl_GlobalInvocationID.xy);
++  if (any(greaterThanEqual(at, p.size))) return;
++  vec4 drawn = texelFetch(u_picture, at, 0);
++  imageStore(u_shown, at, s.share == 1.0 ? drawn : vec4(mix(imageLoad(u_shown, at).rgb, drawn.rgb, s.share), drawn.a));
++}
+--- /dev/null
++++ b/engine/third_party/recomp-ui/LICENSE
+@@ -0,0 +1,21 @@
++MIT License
++
++Copyright (c) 2026 Matthew Stanley
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.

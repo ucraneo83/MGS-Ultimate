@@ -19,6 +19,12 @@ Kit in `~/mgs/deck`, all verified by SHA-256: Steam Runtime 4 *Platform* sysroot
 `-DMGS_ABI_LIBRARY_DIR=<sysroot>/usr/lib/x86_64-linux-gnu`, build `ps1Runtime mgsFrontend`, then
 `scripts/package_alpha.py` and `scripts/package_portable.py appimage`.
 
+The finished program asks for glibc 2.38 and GLIBCXX 3.4.32, because it is linked against Steam Runtime 4. An older Linux cannot start it.
+
+## Tests of the menu and the flash filter
+`PS1_HOST_MENU_TEST="folder;Escape,wait,shot:menu,Down,Return,shot:page"` presses keys in the running game as if they were real and writes pictures of the window, also of a hidden one.
+`PS1_FLASH_GUARD_LOG=file` writes the brightness of each picture as drawn and as shown while the switch is on. `MGS_FRONTEND_TEST_PAGE`, `_FRAMES` and `_CAPTURE` make a picture of a page of the launcher.
+
 ## HD characters (local only)
 In WSL, with numpy and Pillow, from the project folder (about 6 minutes for all):
 ```

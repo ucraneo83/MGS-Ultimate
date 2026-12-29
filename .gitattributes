@@ -1,0 +1,2 @@
+# patches are applied under Linux: never change their line ends
+*.patch -text

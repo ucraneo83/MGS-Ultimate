@@ -1,4 +1,4 @@
---- /dev/null a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+--- a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
 +++ b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
 @@ -42,6 +42,7 @@
  #include <algorithm>
@@ -283,7 +283,7 @@
        vkDestroyDevice(device, nullptr);
      }
      device = VK_NULL_HANDLE;
---- /dev/null a/scripts/mgs_alpha.py
+--- a/scripts/mgs_alpha.py
 +++ b/scripts/mgs_alpha.py
 @@ -446,6 +446,9 @@
            PS1_MGS_ASSET_CACHE=str(media/'assets.mgsc'),

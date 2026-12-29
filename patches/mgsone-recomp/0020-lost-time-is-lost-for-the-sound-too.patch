@@ -1,4 +1,4 @@
---- /dev/null a/engine/ps1Runtime/include/runtime/spu/spu.h
+--- a/engine/ps1Runtime/include/runtime/spu/spu.h
 +++ b/engine/ps1Runtime/include/runtime/spu/spu.h
 @@ -128,6 +128,8 @@
    void enableGuestClock() { guestClock_ = true; }
@@ -9,7 +9,7 @@
    bool serviceClock();
    bool clockDue();
  
---- /dev/null a/engine/ps1Runtime/src/spu/spu.cpp
+--- a/engine/ps1Runtime/src/spu/spu.cpp
 +++ b/engine/ps1Runtime/src/spu/spu.cpp
 @@ -1223,6 +1223,14 @@
  void SPU::accrueSamples(uint32_t count) {
@@ -26,7 +26,7 @@
  }
  
  bool SPU::clockDue() {
---- /dev/null a/engine/ps1Test/runtime/test_spu.cpp
+--- a/engine/ps1Test/runtime/test_spu.cpp
 +++ b/engine/ps1Test/runtime/test_spu.cpp
 @@ -675,6 +675,23 @@
    }

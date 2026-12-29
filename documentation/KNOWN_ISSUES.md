@@ -1,5 +1,8 @@
 # KNOWN ISSUES
 
+- **Not tested on a Deck: sleep and wake in the middle of the game**, and the speed since candidate 33.
+- **The Steam Deck program needs glibc 2.38**, because it is linked against Steam Runtime 4. Earlier candidates, built the same way, start on the owner's Deck; an older Linux may refuse it.
+
 - **Fixed by us (patch 0018): ticks in the sound, and sound behind the picture after loading.** Measured on this PC, not on a Deck. See `CHANGELOG.md`.
 - **Fixed by us (patch 0021): HD rooms were missing in every game started with NEW GAME.** Many rooms have been seen only from test starts, not while playing through.
 - **Fixed by us (patch 0020): a film's sound could stop for seconds** after the machine had held the game up. What remains: while something else blocks the disk or all cores, the film itself waits for that time.

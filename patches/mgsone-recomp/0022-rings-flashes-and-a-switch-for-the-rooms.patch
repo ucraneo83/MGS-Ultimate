@@ -1,4 +1,4 @@
---- /dev/null a/engine/ps1Runtime/src/frontend.cpp
+--- a/engine/ps1Runtime/src/frontend.cpp
 +++ b/engine/ps1Runtime/src/frontend.cpp
 @@ -51,7 +51,7 @@
    bool running=true, busy=false, hidden=false, waiting=false, focus=true;
@@ -36,7 +36,7 @@
            v["mute"]=mute; v["volume"]=volume; send(v);
          }
        }
---- /dev/null a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
+--- a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 @@ -2394,7 +2394,12 @@
    metrics::count("mgs.mesh.candidate_packets");
@@ -52,7 +52,7 @@
      metrics::count("mgs.mesh.pose_rejected");
      for (uint32_t k = 0; k < 4; ++k)
        metrics::trace(
---- /dev/null a/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
+--- a/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_surface_effects.cpp
 @@ -703,7 +703,9 @@
            {"lamp.c",32,SurfaceKind::Glow}, {"asiato.c",32,SurfaceKind::Footprint}, {"asiato2.c",32,SurfaceKind::Footprint},
@@ -65,7 +65,7 @@
            {"plasma_h.c",40,SurfaceKind::Electricity}, {"plasma_l.c",40,SurfaceKind::Electricity},
            {"blood.c",36,SurfaceKind::Blood}, {"d_bloodr.c",32,SurfaceKind::Blood},
            {"blood_cl.c",32,SurfaceKind::Liquid}, {"d_bloods.c",32,SurfaceKind::Liquid},
---- /dev/null a/scripts/mgs_alpha.py
+--- a/scripts/mgs_alpha.py
 +++ b/scripts/mgs_alpha.py
 @@ -9,6 +9,7 @@
  from dataclasses import dataclass
@@ -152,7 +152,7 @@
          ttk.Checkbutton(prefs,text=label,variable=toggles[k]).pack(anchor='w')
      ttk.Label(prefs,text='Volume').pack(anchor='w');tk.Scale(prefs,from_=0,to=100,orient='horizontal',variable=volume).pack(fill='x')
      ttk.Label(prefs,text='Tastiera: un tasto = pulsante per riga (es. z = cross)').pack(anchor='w',pady=(8,0))
---- /dev/null a/scripts/mgs_couch.py
+--- a/scripts/mgs_couch.py
 +++ b/scripts/mgs_couch.py
 @@ -38,7 +38,7 @@
          alpha.import_discs(paths,[Path(action['disc1']),Path(action['disc2'])],progress)
@@ -174,7 +174,7 @@
          update('Import both USA v1.0 discs, or play your installed game. '+alpha.hd_found(paths))
          env=dict(os.environ,MGS_CONTROLLER_CONFIG=str(paths.config/'controllers.toml'))
          process=subprocess.Popen([str(frontend),str(state),str(request),'1' if big_picture else '0'],cwd=root,env=env,
---- /dev/null a/scripts/tests/test_mgs_alpha.py
+--- a/scripts/tests/test_mgs_alpha.py
 +++ b/scripts/tests/test_mgs_alpha.py
 @@ -2,6 +2,7 @@
  from copy import deepcopy

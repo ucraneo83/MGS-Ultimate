@@ -1,4 +1,4 @@
---- /dev/null a/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl
+--- a/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl
 +++ b/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl
 @@ -451,6 +451,11 @@
      // samples have no physical depth and must not invent an occluder.

@@ -1,4 +1,4 @@
---- /dev/null a/engine/ps1Runtime/include/runtime/games/mgs_profile.h
+--- a/engine/ps1Runtime/include/runtime/games/mgs_profile.h
 +++ b/engine/ps1Runtime/include/runtime/games/mgs_profile.h
 @@ -10,6 +10,10 @@
  inline constexpr std::string_view PROFILE_NAME = "mgs_usa_v1_0";
@@ -11,7 +11,7 @@
  // The name of a stage as the game keeps it, eight bytes: what stands behind its
  // end is left over from a longer name before. After the opening every stage of a
  // played game had the g of "opening" behind it, and no HD room was recognised.
---- /dev/null a/engine/ps1Runtime/shaders/games/mgs_lighting.glsl
+--- a/engine/ps1Runtime/shaders/games/mgs_lighting.glsl
 +++ b/engine/ps1Runtime/shaders/games/mgs_lighting.glsl
 @@ -81,6 +81,12 @@
      color=vec3(dot(color,vec3(1.0/3.0))*(mode==1.0 ? 0.5 : 1.0));
@@ -26,7 +26,7 @@
  uvec3 mgs_modulate(uvec3 texel5, vec3 authored_color) {
    bool modern_color = (u_draw.texture_state.z & (1u << 10)) != 0u;
    if (!modern_color && u_draw.mgs_ambient.w == 0.0)
---- /dev/null a/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
+--- a/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
 +++ b/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
 @@ -81,6 +81,45 @@
    return true;
@@ -74,7 +74,7 @@
  // Continuous reconstruction of authored effect artwork, in RGB8. Filtering
  // includes transparent black in premultiplied color, avoiding bright fringes.
  bool mgs_original_filtered(vec2 uv, out vec4 sampleColor, out bool stp) {
---- /dev/null a/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl
+--- a/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl
 +++ b/engine/ps1Runtime/shaders/games/mgs_surface_effects.glsl
 @@ -130,6 +130,9 @@
      return before*smoothstep(-1.0,max(8.0,centerDepth*0.0025),sceneDepth-centerDepth);
@@ -86,7 +86,7 @@
    return smoothstep(-1.0,max(8.0,particle*0.025),sceneDepth-particle);
  }
  bool mgs_authored_effect(int kind,vec2 uv,vec3 shade,out uvec3 color,
---- /dev/null a/engine/ps1Runtime/shaders/replay_opaque_textured.frag
+--- a/engine/ps1Runtime/shaders/replay_opaque_textured.frag
 +++ b/engine/ps1Runtime/shaders/replay_opaque_textured.frag
 @@ -116,6 +116,7 @@
  
@@ -106,7 +106,7 @@
    } else {
      const uint texel = samplePs1Texel(mgs_surface_uv(v_uv));
      if (texel == 0u) discard;
---- /dev/null a/engine/ps1Runtime/shaders/replay_precise.frag
+--- a/engine/ps1Runtime/shaders/replay_precise.frag
 +++ b/engine/ps1Runtime/shaders/replay_precise.frag
 @@ -187,9 +187,13 @@
    uvec3 foreground;
@@ -122,7 +122,7 @@
      } else {
        texel = samplePs1Texel(mgs_surface_uv(v_uv));
        // Only raw zero is transparent.  0x8000 is visible black with STP/mask.
---- /dev/null a/engine/ps1Runtime/shaders/replay_semi_textured.frag
+--- a/engine/ps1Runtime/shaders/replay_semi_textured.frag
 +++ b/engine/ps1Runtime/shaders/replay_semi_textured.frag
 @@ -118,10 +118,14 @@
  
@@ -139,7 +139,7 @@
    } else {
      const uint texel = samplePs1Texel(mgs_surface_uv(v_uv));
      if (texel == 0u) discard;
---- /dev/null a/engine/ps1Runtime/src/bios/bios.cpp
+--- a/engine/ps1Runtime/src/bios/bios.cpp
 +++ b/engine/ps1Runtime/src/bios/bios.cpp
 @@ -807,6 +807,8 @@
      const auto event = cardEvents_.front(); cardEvents_.pop();
@@ -150,7 +150,7 @@
    // PS1_MGS_PLAY_FILM=<vblank>:<sector of the film in DEMO.DAT>, for tests: run
    // the statement of the present stage's script which starts this film. With a
    // third number, the procedure of this name first: one which sets the light.
---- /dev/null a/engine/ps1Runtime/src/games/mgs_profile.cpp
+--- a/engine/ps1Runtime/src/games/mgs_profile.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_profile.cpp
 @@ -5,6 +5,8 @@
  #include "runtime/metrics.h"
@@ -275,7 +275,7 @@
  bool audioClockReady(const Memory &memory, uint32_t irqCallback) noexcept {
    if (!enabledProfile || irqCallback != 0x80085150u)
      return true;
---- /dev/null a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+--- a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
 +++ b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
 @@ -502,6 +502,8 @@
    uint64_t frameFrom = 0;

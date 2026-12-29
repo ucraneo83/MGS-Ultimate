@@ -1,4 +1,4 @@
---- /dev/null a/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
+--- a/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
 +++ b/engine/ps1Runtime/shaders/games/mgs_original_texture.glsl
 @@ -83,15 +83,21 @@
  

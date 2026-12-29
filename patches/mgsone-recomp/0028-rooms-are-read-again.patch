@@ -1,0 +1,157 @@
+--- a/engine/ps1Runtime/src/games/mgs_hd_model.cpp
++++ b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
+@@ -13,6 +13,7 @@
+ #include <map>
+ #include <mutex>
+ #include <string>
++#include <thread>
+ 
+ namespace ps1::games::mgs {
+ namespace {
+@@ -108,12 +109,17 @@
+ };
+ struct LoadedRoom {
+   bool good = false;
++  bool unread = false; // the file could not be read; else its contents are wrong
+   std::vector<Model> bodies;
+   std::vector<uint8_t> pixels;
+ };
+ RoomFile rooms;
+ std::atomic<uint64_t> stageNow{0};
+ std::future<LoadedRoom> roomOnItsWay;
++std::atomic<bool> roomNoLongerWanted{false};
++struct NobodyWaitsAtTheEnd { // a card which is gone must not hold up the way out
++  ~NobodyWaitsAtTheEnd() { roomNoLongerWanted = true; }
++} nobodyWaitsAtTheEnd;
+ std::mutex roomPixelsMutex;
+ std::vector<HdRoomPixels> roomPixels; // on their way to the graphics device
+ 
+@@ -539,7 +545,7 @@
+ namespace {
+ // Runs beside the game: reading and halving the pictures can take a while from
+ // a memory card. It only looks at the lists of the file, which do not change.
+-LoadedRoom loadRoom(const RoomFile &from, RoomFile::Stage entry) {
++LoadedRoom readRoom(const RoomFile &from, const RoomFile::Stage &entry) {
+   LoadedRoom room;
+   std::ifstream f(from.path, std::ios::binary);
+   std::vector<uint8_t> file(entry.bytes);
+@@ -548,8 +554,26 @@
+   room.good = f.read(reinterpret_cast<char *>(file.data()), std::streamsize(file.size())) &&
+               parseAll(file, from.assetCount, room.pixels, room.bodies, none, &f) &&
+               room.pixels.size() <= from.space;
++  room.unread = !room.good && !f;
+   return room;
+ }
++// A disk which is busy or a memory card which is just waking up can refuse once.
++// One failed read used to leave the original's room until the player came back to
++// it. Now it is tried again for some six seconds, unless the player goes on.
++LoadedRoom loadRoom(const RoomFile &from, RoomFile::Stage entry) {
++  for (int waits = 0;; ++waits) {
++    LoadedRoom room = readRoom(from, entry);
++    if (!room.unread || waits == 7 || roomNoLongerWanted) {
++      if (room.good && waits)
++        std::printf("[MGS HD] the rooms of stage %.8s were there at the %d. try\n",
++                    reinterpret_cast<const char *>(&entry.name), waits + 1);
++      return room;
++    }
++    metrics::count("mgs.hd.rooms_read_again");
++    for (int slept = 0; slept < 50 << waits && !roomNoLongerWanted; slept += 25)
++      std::this_thread::sleep_for(std::chrono::milliseconds(25));
++  }
++}
+ void placeRoom(LoadedRoom room) {
+   if (room.good) {
+     const uint32_t base = rooms.place[rooms.turn ^= 1];
+@@ -561,8 +585,9 @@
+     std::erase_if(roomPixels, [&](const auto &p) { return p.offset == base; });
+     roomPixels.push_back({base, std::move(room.pixels)});
+   } else {
+-    std::printf("[MGS HD] the rooms of stage %.8s are damaged, the originals are used\n",
+-                reinterpret_cast<const char *>(&rooms.entered));
++    std::printf("[MGS HD] the rooms of stage %.8s %s, the originals are used\n",
++                reinterpret_cast<const char *>(&rooms.entered),
++                room.unread ? "could not be read" : "are damaged");
+     metrics::count("mgs.hd.rooms_damaged");
+     room.bodies.clear();
+   }
+@@ -576,8 +601,10 @@
+   if (rooms.path.empty())
+     return;
+   if (stage != rooms.entered) {
++    roomNoLongerWanted = true;
+     if (roomOnItsWay.valid()) // the player went on before it was there
+       placeRoom(roomOnItsWay.get());
++    roomNoLongerWanted = false;
+     rooms.entered = stage;
+     const auto entry = std::find_if(rooms.stages.begin(), rooms.stages.end(),
+                                     [&](const auto &s) { return s.name == stage; });
+@@ -604,8 +631,10 @@
+ void loadHdModel(AssetCache &cache, uint64_t limit) {
+   models.clear();
+   films.clear();
++  roomNoLongerWanted = true;
+   if (roomOnItsWay.valid())
+     roomOnItsWay.get();
++  roomNoLongerWanted = false;
+   rooms = {};
+   while (takeHdRoomPixels())
+     ;
+--- a/engine/ps1Test/runtime/test_mgs_hd_model.cpp
++++ b/engine/ps1Test/runtime/test_mgs_hd_model.cpp
+@@ -8,6 +8,7 @@
+ #include <fstream>
+ #include <random>
+ #include <string>
++#include <thread>
+ 
+ using namespace ps1;
+ using namespace ps1::games;
+@@ -679,9 +680,13 @@
+   file << 0xff0000ffu << 0xff00ff00u;
+   return file;
+ }
+-void loadWithRooms(const Bytes &file, mgs::AssetCache &cache) {
++const std::filesystem::path &roomPath() {
+   static const auto path = std::filesystem::path(testing::TempDir()) /
+                            ("rooms-" + std::to_string(std::random_device{}()) + ".mgshd");
++  return path;
++}
++void loadWithRooms(const Bytes &file, mgs::AssetCache &cache) {
++  const auto &path = roomPath();
+   std::ofstream(path, std::ios::binary)
+       .write(reinterpret_cast<const char *>(file.data()), std::streamsize(file.size()));
+   environment(path.string().c_str(), "PS1_MGS_HD_ROOMS");
+@@ -812,6 +817,33 @@
+   }
+ }
+ 
++// The file is taken away and comes back, as a memory card does which wakes up.
++TEST(MgsHdModel, RoomsAreReadAgainWhenTheFileWasAwayForAMoment) {
++  auto cache = realCache();
++  if (cache.bytes().empty())
++    GTEST_SKIP() << "needs the local asset cache";
++  loadWithRooms(roomFile({{"s00a", 3}, {"s01a", 3}}), cache);
++  const std::filesystem::path file = roomPath(), away = roomPath().string() + ".away";
++  std::filesystem::rename(file, away);
++  std::thread card([&] {
++    std::this_thread::sleep_for(std::chrono::milliseconds(300));
++    std::filesystem::rename(away, file);
++  });
++  mgs::enterHdStage(stageName("s00a"), true);
++  card.join();
++  EXPECT_TRUE(mgs::hasHdModel(3));
++  EXPECT_TRUE(mgs::takeHdRoomPixels());
++  // Who goes on does not wait for a card which stays away.
++  std::filesystem::rename(file, away);
++  mgs::enterHdStage(stageName("s01a"));
++  std::this_thread::sleep_for(std::chrono::milliseconds(200));
++  const auto now = std::chrono::steady_clock::now();
++  mgs::enterHdStage(stageName("title"));
++  EXPECT_LT(std::chrono::steady_clock::now() - now, std::chrono::milliseconds(200));
++  EXPECT_FALSE(mgs::takeHdRoomPixels());
++  std::filesystem::rename(away, file);
++}
++
+ TEST(MgsHdModel, DamagedRoomsLeaveTheOriginals) {
+   auto cache = realCache();
+   if (cache.bytes().empty())

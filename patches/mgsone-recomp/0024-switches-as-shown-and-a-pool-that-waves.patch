@@ -1,4 +1,4 @@
---- /dev/null a/engine/ps1Runtime/src/frontend.cpp
+--- a/engine/ps1Runtime/src/frontend.cpp
 +++ b/engine/ps1Runtime/src/frontend.cpp
 @@ -73,6 +73,13 @@
    };
@@ -45,7 +45,7 @@
        }
        if (ImGui::CollapsingHeader("Saves and support")) {
          if (ImGui::Button("Back up saves")) command("backup");
---- /dev/null a/engine/ps1Runtime/src/games/mgs_hd_model.cpp
+--- a/engine/ps1Runtime/src/games/mgs_hd_model.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_hd_model.cpp
 @@ -610,17 +610,20 @@
    while (takeHdRoomPixels())
@@ -108,7 +108,7 @@
        depth -= part < raises.size() ? raises[part] : 0;
        unsigned slot = unsigned(std::clamp(depth / 256, 0.f, 254.f));
        if (!lying && slot > 16)
---- /dev/null a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
+--- a/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 +++ b/engine/ps1Runtime/src/games/mgs_mesh_replay.cpp
 @@ -1905,6 +1905,36 @@
          }
@@ -147,7 +147,7 @@
        replaced.emplace(body.instance, &body);
        if (body.room) {
          for (size_t d = 0; d < body.draws.size(); ++d)
---- /dev/null a/scripts/mgs_alpha.py
+--- a/scripts/mgs_alpha.py
 +++ b/scripts/mgs_alpha.py
 @@ -470,9 +470,9 @@
          graphics_cache=paths.data/'graphics.cache'
@@ -179,7 +179,7 @@
                  if getattr(args,key) is not None:value[key]=getattr(args,key)
              if args.height is not None:value['presentation_height']=args.height
              atomic_json(paths.settings,validate_settings(value));print(json.dumps(value,indent=2))
---- /dev/null a/scripts/mgs_couch.py
+--- a/scripts/mgs_couch.py
 +++ b/scripts/mgs_couch.py
 @@ -32,15 +32,16 @@
  
@@ -202,7 +202,7 @@
          progress('Settings saved for the next launch.')
      elif command=='verify':
          alpha.installed(paths,full=True);progress('Installed discs and cache verified.')
---- /dev/null a/scripts/tests/test_mgs_couch.py
+--- a/scripts/tests/test_mgs_couch.py
 +++ b/scripts/tests/test_mgs_couch.py
 @@ -32,6 +32,13 @@
          with self.assertRaises(ValueError):couch.dispatch(self.paths,dict(action='settings',volume=999),False,lambda _:None)

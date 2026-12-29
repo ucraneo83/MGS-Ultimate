@@ -16,13 +16,17 @@ and the resolution is set to 1080p in a window. Saves and settings live in `user
 | Triangle | S | | | |
 
 Controllers work too. Esc or a right-stick click opens the pause menu, F11 toggles fullscreen,
-F5 / F9 save and load a quick state.
+F5 / F9 save and load a quick state. Buttons and keys can be changed under **Settings - Controls**.
+
+**Settings** (launcher and pause menu): up/down moves, left/right changes, A opens, B goes back. What is changed is kept without saving.
+Under **Accessibility** is **Reduced flashing**, off unless you switch it on: fast flashes of the whole picture become softer. It lowers the
+risk for people who are sensitive to flashing light, it cannot rule it out.
 
 **Save through the Codec (140.96), as in the original.** Quick states can stop loading in a later build.
 
 ## HD characters
-The people of The Twin Snakes inside the original game. Switch them with the **HD characters** box in the launcher
-settings (it shows only when the model file is there) and press **Save settings**; it applies at the next start.
+The people of The Twin Snakes inside the original game. Switch them with **HD characters** under
+**Settings - Game options** in the launcher (without the file it says so); it applies at the next start.
 
 - Snake in all his outfits, Meryl, Otacon, Liquid, Ocelot, Mantis, Wolf, Raven, the Ninja, Baker, the DARPA chief, every
   kind of soldier, and the men in the submarine.
@@ -57,6 +61,8 @@ If the AppImage does not start, the Windows ZIP can be tried through Proton in t
   hanging above the wooden crates? The puddles by the lift and by the forklift: do they mirror the lamp and the lift's front? The forklift close up: is its frame calm enough?
 - [ ] New on 2026-12-28, later still (candidate 31, **only `rooms.mgshd` is new**): the dock under water as Snake arrives: do the lamps in the pool's walls shine? And from the landing in play: do they glow under the water, and does the water look
   right to you without Twin Snakes' reflections?
+- [ ] New on 2026-12-29 (candidate 34, **only the AppImage is new**; allow running as a program again): the new menus in the launcher and in the pause (right stick click): can everything be read on the Deck's screen, does the stick move through them well? Settings - Controls - Change the buttons:
+  give one action another button and play. Reduced flashing on: does an explosion look calmer, does anything look wrong? Put the Deck to sleep in the middle of the game and wake it: do picture and sound go on?
 - [ ] New on 2026-12-28, later (candidate 30, **only the AppImage is new**; allow running as a program again): the heliport, the helicopter with the guard in the blue coat before it: is the hull clear now, with the wind only on the ground?
   Does the same show anywhere else, with smoke or steam before a person or a machine?
 - [ ] New on 2026-12-28, afternoon (candidate 29, **all three files are new**: AppImage, `characters.mgshd`, `rooms.mgshd`; allow running as a program again): the opening: does the small camera on the pod stay on its rail while
