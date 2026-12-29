@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 2026-12-29, later - Slower flicker is calmed too, menus in the title's colours (Windows candidate 33, Steam Deck candidate 35, patch 0030; only the AppImage is new for the Deck)
+- **Reduced flashing calms slower flicker as well.** The limit on each step let 3 to 10 flashes a second through, because the steps add up between two turns (found by the owner's other projects). Now the turns of the brightness are counted, each colour by itself, and while there were five within a second
+  the picture is nearly held. Own code; the step limit stays that of `recomp_flash_guard` (Matthew Stanley, MIT). The light is measured from the squares of the colour values, so that a bright flash on a quarter of the picture counts too.
+- **Measured:** white and black at 3 to 10 flashes a second on a simulated graphics device: the old filter let the brightness swing by 39 to 130 of 255, the new one by 24 at most. As a calculation outside the game, 2 to 30 flashes a second and 120 irregular flickers: at most 3 flashes in the worst second (8.5 before). Fades, cuts, doors
+  and slow sirens come out as before. In eight scenes of the real game nothing was taken for flicker, and the old filter, fed with the same pictures, gives the same result except for up to three pictures after a state is loaded. **Limits:** see `KNOWN_ISSUES.md`.
+- **The launcher and the pause menu wear the colours of the title screen**, copper on dark brown (contrast 4.5 to 1 or more, rows that cannot be used included).
+- **The packed programs no longer name the PC account they were built on.** Compilers write source paths into them; the packers blank these and refuse a package which still holds the name.
+- Tests: two of the filter on a simulated graphics device (the new one fails with the old filter), 133 of the game, 27 of controllers and menu, 217 of the launcher and tools (8 skipped). The pause menu worked through by scripted keys. A real NEW GAME to the dock with the packed Windows version (HD rooms entered: 2); the AppImage starts under
+  Linux on a simulated graphics device and shows the HD rooms (the HD characters are too large for that device, as before). With the switch off the new program differs from the old one no more than the old one from itself: the runs meet other moments of the film. **Not tested on a Deck.**
+- Files: AppImage 93,317,624 bytes, CRC32 6D169A45, SHA-256 b7d54967...; Windows program CRC32 CB581443. `rooms.mgshd` and `characters.mgshd` as before.
+- Proved: the upstream source and all 30 patches give the built source, 88 files compared.
+
 ## 2026-12-29 - Settings in pages, buttons to choose, reduced flashing, rooms read again (Windows candidate 32, Steam Deck candidate 34, patches 0028 and 0029; only the AppImage is new for the Deck)
 - **One layout for the launcher and the paused game**, the one the owner's projects share: Settings with Picture, Accessibility, Volume, Mute, Controls, Game options, Save states, Resume and Quit. Own code; only the arrangement follows the shared layout. Left out: Widescreen (the picture is always 16:9) and
   Reset (the program has none). The launcher keeps what is changed as soon as Settings is left; there is no "Save settings" any more.

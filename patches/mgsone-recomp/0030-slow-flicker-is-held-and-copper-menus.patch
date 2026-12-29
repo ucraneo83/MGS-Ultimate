@@ -1,0 +1,403 @@
+--- a/engine/ps1Runtime/include/runtime/ui/host_menu.h
++++ b/engine/ps1Runtime/include/runtime/ui/host_menu.h
+@@ -20,14 +20,14 @@
+ };
+ 
+ // Colours after the game's own title screen: its copper and red, or the mint
+-// green of its menus. The shared colours stay unless one of these is chosen.
++// green of its menus. The launcher and the pause menu use the first.
+ inline MenuColors titleColors() {
+   MenuColors c;
+   c.back = IM_COL32(14, 8, 5, 246); c.edge = IM_COL32(150, 88, 52, 255);
+   c.title = IM_COL32(236, 200, 160, 255); c.text = IM_COL32(250, 238, 224, 255);
+   c.chosen = IM_COL32(82, 26, 20, 255); c.on = IM_COL32(134, 214, 172, 255);
+   c.value = IM_COL32(240, 168, 112, 255); c.off = IM_COL32(190, 152, 126, 255);
+-  c.help = IM_COL32(222, 194, 168, 255); c.dim = IM_COL32(152, 116, 94, 255);
++  c.help = IM_COL32(222, 194, 168, 255); c.dim = IM_COL32(178, 140, 116, 255);
+   return c;
+ }
+ inline MenuColors gameMenuColors() {
+--- a/engine/ps1Runtime/shaders/flash_guard.comp
++++ b/engine/ps1Runtime/shaders/flash_guard.comp
+@@ -6,6 +6,11 @@
+ // hold once the step turns back; that the turn must come soon is ours) is that of recomp_flash_guard by Matthew
+ // Stanley (recomp-ui, MIT, see licenses/recomp-ui.txt). It works there on
+ // pixels in memory; here it is written anew for the graphics card.
++//
++// That limit alone lets slower flicker through, ten flashes a second and less:
++// its steps add up. So the turns of the brightness are counted as well, each
++// colour by itself, and while there were five within a second the picture is
++// nearly held. Fades, cuts and doors have fewer. This part is our own.
+ layout(local_size_x = 8, local_size_y = 8) in;
+ 
+ layout(set = 0, binding = 0) uniform sampler2D u_picture; // as the game drew it
+@@ -18,6 +23,10 @@
+   int run, sign_before, hold, valid;
+   uint pictures, limited, events;
+   int since; // the last great step; a turn long after it is a cut, not a flash
++  int unused[3];
++  vec4 edge;    // light (not colour value) at the last turn, or the furthest since
++  ivec4 way;    // up or down from there
++  uvec4 turned, turned_before; // one bit for each picture, 64 of them
+   Entry entries[64];
+ } s;
+ 
+@@ -30,8 +39,12 @@
+ 
+ const int RELEASE = 2;  // a cut is let through after so many softened pictures
+ const int HOLD = 45;    // so long a turn back forbids that, 0.75 s
++const float TURN = 0.06;     // of full light: a flash counts from 0.1
++const int TURNS = 5;         // two flashes and a half within 60 pictures
++const uint LATELY = 0xffffu; // the last turn at most 16 pictures ago
++const float STILL = 1.0 / 255.0;
+ 
+-shared uint total[3];
++shared uint total[6]; // sums of the colours, and of their squares: about their light
+ 
+ float step_of(vec3 a, vec3 b, out int direction) {
+   vec3 d = a - b;
+@@ -41,9 +54,31 @@
+   return max(d.x, max(d.y, d.z));
+ }
+ 
+-void decide(vec3 drawn) {
++bool flickers(vec3 light) {
++  bool yes = false;
++  for (int c = 0; c < 3; ++c) {
++    float d = light[c] - s.edge[c];
++    int way = d > 0.0 ? 1 : -1;
++    uint turn = 0u;
++    if (s.valid == 0) {
++      s.edge[c] = light[c]; s.way[c] = 0; s.turned[c] = s.turned_before[c] = 0u;
++    } else if (s.way[c] == way) {
++      s.edge[c] = light[c];
++    } else if (abs(d) >= TURN) {
++      s.way[c] = way; s.edge[c] = light[c]; turn = 1u;
++    }
++    s.turned_before[c] = s.turned_before[c] << 1 | s.turned[c] >> 31;
++    s.turned[c] = s.turned[c] << 1 | turn;
++    if (bitCount(s.turned[c]) + bitCount(s.turned_before[c] & 0x0fffffffu) >= TURNS &&
++        (s.turned[c] & LATELY) != 0u) yes = true;
++  }
++  return yes;
++}
++
++void decide(vec3 drawn, vec3 light) {
+   int direction;
+   if (p.reset != 0) { s.valid = 0; s.run = 0; s.sign_before = 0; s.hold = 0; s.since = 0; }
++  bool flicker = flickers(light);
+   if (++s.since > HOLD) s.sign_before = 0;
+   if (s.valid != 0 && step_of(drawn, s.drawn_mean.rgb, direction) >= p.limit && direction != 0) {
+     if (s.sign_before != 0 && direction != s.sign_before) {
+@@ -55,30 +90,40 @@
+   if (s.hold > 0) --s.hold;
+   s.drawn_mean = vec4(drawn, 0);
+   float moved = s.valid != 0 ? step_of(drawn, s.shown_mean.rgb, direction) : 0.0;
+-  if (s.valid == 0 || moved <= p.limit || (s.run >= RELEASE && s.hold == 0)) {
++  if (flicker) {
++    // Far from what is shown almost nothing is taken, however small the part
++    // that flashes; close to it (the picture between two flashes) all of it.
++    s.hold = HOLD;
++    s.share = moved <= STILL ? 1.0 : min(STILL / moved, moved > 6.0 * STILL ? 1.0 / 128.0 : 1.0);
++    if (s.share == 1.0) s.run = 0; else { ++s.run; ++s.limited; }
++  } else if (s.valid == 0 || moved <= p.limit || (s.run >= RELEASE && s.hold == 0)) {
+     s.share = 1.0; s.run = 0;
+   } else {
+     s.share = p.limit / moved; ++s.run; ++s.limited;
+   }
+   s.shown_mean = s.share == 1.0 ? vec4(drawn, 0) : vec4(mix(s.shown_mean.rgb, drawn, s.share), 0);
+   s.valid = 1;
+-  s.entries[s.pictures % 64u] = Entry(vec4(drawn, moved), vec4(s.shown_mean.rgb, s.share));
++  s.entries[s.pictures % 64u] = Entry(vec4(drawn, flicker ? -moved : moved), vec4(s.shown_mean.rgb, s.share));
+   ++s.pictures;
+ }
+ 
+ void main() {
+   if (p.pass == 0) { // one group: 64 callers with 144 places each
+-    if (gl_LocalInvocationIndex < 3u) total[gl_LocalInvocationIndex] = 0u;
++    if (gl_LocalInvocationIndex < 6u) total[gl_LocalInvocationIndex] = 0u;
+     memoryBarrierShared(); barrier();
+-    uvec3 sum = uvec3(0);
++    uvec3 sum = uvec3(0), squares = uvec3(0);
+     for (int i = 0; i < 144; ++i) {
+       int n = int(gl_LocalInvocationIndex) * 144 + i; // of 128 x 72
+       ivec2 at = ivec2((vec2(n % 128, n / 128) + 0.5) / vec2(128, 72) * vec2(p.size));
+-      sum += uvec3(round(texelFetch(u_picture, at, 0).rgb * 255.0));
++      uvec3 color = uvec3(round(texelFetch(u_picture, at, 0).rgb * 255.0));
++      sum += color; squares += color * color;
+     }
+     atomicAdd(total[0], sum.r); atomicAdd(total[1], sum.g); atomicAdd(total[2], sum.b);
++    atomicAdd(total[3], squares.r); atomicAdd(total[4], squares.g); atomicAdd(total[5], squares.b);
+     memoryBarrierShared(); barrier();
+-    if (gl_LocalInvocationIndex == 0u) decide(vec3(total[0], total[1], total[2]) / (9216.0 * 255.0));
++    if (gl_LocalInvocationIndex == 0u) 
++      decide(vec3(total[0], total[1], total[2]) / (9216.0 * 255.0),
++             vec3(total[3], total[4], total[5]) / (9216.0 * 255.0 * 255.0));
+     return;
+   }
+   ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+--- a/engine/ps1Runtime/src/frontend.cpp
++++ b/engine/ps1Runtime/src/frontend.cpp
+@@ -79,7 +79,7 @@
+   bool ambientOcclusion=true;
+   bool reducedFlashing=false, changed=false, keysChanged=false;
+   std::map<std::string,std::string> keys; // action -> key
+-  ps1::ui::HostMenu menu; menu.home(ps1::ui::Start);
++  ps1::ui::HostMenu menu; menu.colors=ps1::ui::titleColors(); menu.home(ps1::ui::Start);
+   ps1::ui::ButtonChanger buttons;
+   int waitingKey=-1; // the action which waits for a key
+   bool hdSnake=true, hdSnakeAvailable=false, hdRooms=true, hdRoomsAvailable=false;
+--- a/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
++++ b/engine/ps1Runtime/src/gpu/renderer_vulkan.cpp
+@@ -2382,7 +2382,7 @@
+     float limit = 12.0f / 255.0f; // twice this is seen: under 10 % (WCAG 2.3.1)
+     int32_t pass = 0, reset = 0;
+   };
+-  static constexpr VkDeviceSize kFlashGuardStateBytes = 80 + 64 * 32;
++  static constexpr VkDeviceSize kFlashGuardStateHead = 144, kFlashGuardStateBytes = kFlashGuardStateHead + 64 * 32;
+   struct MgsSsaoPush {
+     VulkanScanoutPushConstants scanout;
+     std::array<float, 4> camera{};
+@@ -27515,14 +27515,14 @@
+   }
+ 
+   // PS1_FLASH_GUARD_LOG=file, for tests: for each picture the mean colour as
+-  // drawn, the step wanted, the mean as shown and the share taken of it.
++  // drawn, the step wanted (negative while a flicker is held), the mean as shown and the share taken of it.
+   void logFlashGuard(uint64_t finished) {
+     static const char *path = std::getenv("PS1_FLASH_GUARD_LOG");
+     auto &g = flashGuard;
+     if (!path || !*path || !g.state.mapped)
+       return;
+     static std::ofstream out(path);
+-    const auto *entries = reinterpret_cast<const float *>(static_cast<const char *>(g.state.mapped) + 80);
++    const auto *entries = reinterpret_cast<const float *>(static_cast<const char *>(g.state.mapped) + kFlashGuardStateHead);
+     for (; g.logged < finished; ++g.logged) {
+       const float *e = entries + (g.logged % 64) * 8;
+       out << g.logged;
+--- a/engine/ps1Runtime/src/main_host.cpp
++++ b/engine/ps1Runtime/src/main_host.cpp
+@@ -1328,6 +1328,7 @@
+   const bool playerHostUi = mgsProfile && !tas.enabled() && !ignoreDiagnosticInput;
+   bool hostMenu = false, confirmQuit = false;
+   ps1::ui::HostMenu pages;
++  pages.colors = ps1::ui::titleColors();
+   ps1::ui::ButtonChanger padButtons;
+   bool reducedFlashing = rendererOptions.reducedFlashing;
+   // What the player changed in the menu of the game, for the launcher to keep.
+--- a/engine/ps1Test/runtime/test_gpu_modern_replay_vulkan_copy.cpp
++++ b/engine/ps1Test/runtime/test_gpu_modern_replay_vulkan_copy.cpp
+@@ -15,6 +15,7 @@
+ #include "runtime/pgxp.h"
+ #include <cstring>
+ #include <filesystem>
++#include <functional>
+ #include <fstream>
+ 
+ #include <gtest/gtest.h>
+@@ -2522,9 +2523,9 @@
+ 
+ // "Reduced flashing" on a strobe of black and white, 15 times a second, then a
+ // lasting change. Measured on the pictures which are shown.
+-TEST(FlashGuardTest, OptInGpuStrobeIsSoftenedAndACutIsNot) {
+-  if (!std::getenv("PS1_RUN_VULKAN_INTEGRATION"))
+-    GTEST_SKIP();
++// Brightness (0..255) of the middle of each shown picture, with the game's
++// whole picture in the grey that `grey` names for it.
++std::map<unsigned, int> shownThroughFlashGuard(bool on, unsigned last, const std::function<int(unsigned)> &grey) {
+   const auto folder = std::filesystem::temp_directory_path() / "mgs-flash-guard-test";
+   std::filesystem::remove_all(folder);
+   struct Cleanup {
+@@ -2535,40 +2536,43 @@
+   games::mgs::configure(true, false);
+   metrics::reset();
+   metrics::setEnabledForTesting(true);
+-  const auto run = [&](bool on) {
+-    std::filesystem::remove_all(folder);
+-    GPU gpu;
+-    configureVulkanNativeOracle(gpu, true);
+-    RendererOptions options;
+-    options.internalScale = 2; options.pgxp = true; options.trueDepth = true;
+-    options.trueDepthMode = "hybrid"; options.trueColor = true; options.reducedFlashing = on;
+-    RendererVulkan renderer(gpu, options);
+-    EXPECT_TRUE(renderer.init("MGS flash test", 320, 224, false, false));
+-    gpu.writeGP1(0x03000000); gpu.writeGP1(0x05000000);
+-    gpu.snapshotDisplayBuffer(1);
++  GPU gpu;
++  configureVulkanNativeOracle(gpu, true);
++  RendererOptions options;
++  options.internalScale = 2; options.pgxp = true; options.trueDepth = true;
++  options.trueDepthMode = "hybrid"; options.trueColor = true; options.reducedFlashing = on;
++  RendererVulkan renderer(gpu, options);
++  EXPECT_TRUE(renderer.init("MGS flash test", 320, 224, false, false));
++  gpu.writeGP1(0x03000000); gpu.writeGP1(0x05000000);
++  gpu.snapshotDisplayBuffer(1);
++  renderer.renderFrame();
++  gpu.writeGP0(0xe3000000); gpu.writeGP0(0xe4000000 | 319 | (223 << 10));
++  for (uint64_t frame = 2; frame < last; ++frame) {
++    gpu.writeGP0(0x02000000 | uint32_t(grey(unsigned(frame))) * 0x010101u);
++    gpu.writeGP0(0); gpu.writeGP0(320 | (224 << 16));
++    gpu.snapshotDisplayBuffer(frame);
+     renderer.renderFrame();
+-    gpu.writeGP0(0xe3000000); gpu.writeGP0(0xe4000000 | 319 | (223 << 10));
+-    for (uint64_t frame = 2; frame < 160; ++frame) {
+-      const bool light = frame < 62 ? (frame / 2) % 2 : frame >= 130;
+-      gpu.writeGP0(0x02000000 | (light ? 0xf0f0f0 : 0x080808));
+-      gpu.writeGP0(0); gpu.writeGP0(320 | (224 << 16));
+-      gpu.snapshotDisplayBuffer(frame);
+-      renderer.renderFrame();
+-      renderer.drainReplayDiagnostics();
+-    }
+-    std::map<unsigned, int> level; // of the shown picture's middle
+-    for (const auto &entry : std::filesystem::directory_iterator(folder)) {
+-      const auto name = entry.path().filename().string();
+-      if (name.find("scanout.ppm") == std::string::npos) continue;
+-      std::ifstream in(entry.path(), std::ios::binary);
+-      std::string magic; int w = 0, h = 0, most = 0;
+-      in >> magic >> w >> h >> most; in.get();
+-      in.seekg(std::streamoff((h / 2 * w + w / 2) * 3), std::ios::cur);
+-      level[unsigned(std::stoul(name.substr(6)))] = in.get();
+-    }
+-    return level;
+-  };
+-  const auto off = run(false), on = run(true);
++    renderer.drainReplayDiagnostics();
++  }
++  std::map<unsigned, int> level; // of the shown picture's middle
++  for (const auto &entry : std::filesystem::directory_iterator(folder)) {
++    const auto name = entry.path().filename().string();
++    if (name.find("scanout.ppm") == std::string::npos) continue;
++    std::ifstream in(entry.path(), std::ios::binary);
++    std::string magic; int w = 0, h = 0, most = 0;
++    in >> magic >> w >> h >> most; in.get();
++    in.seekg(std::streamoff((h / 2 * w + w / 2) * 3), std::ios::cur);
++    level[unsigned(std::stoul(name.substr(6)))] = in.get();
++  }
++  std::filesystem::remove_all(folder);
++  return level;
++}
++
++TEST(FlashGuardTest, OptInGpuStrobeIsSoftenedAndACutIsNot) {
++  if (!std::getenv("PS1_RUN_VULKAN_INTEGRATION"))
++    GTEST_SKIP();
++  const auto strobe = [](unsigned frame) { return (frame < 62 ? (frame / 2) % 2 != 0 : frame >= 130) ? 0xf0 : 8; };
++  const auto off = shownThroughFlashGuard(false, 160, strobe), on = shownThroughFlashGuard(true, 160, strobe);
+   ASSERT_GT(off.size(), 100u); ASSERT_GT(on.size(), 100u);
+   const auto step = [](const std::map<unsigned, int> &level, unsigned from, unsigned to) {
+     int most = 0;
+@@ -2582,7 +2586,36 @@
+   EXPECT_EQ(on.at(126), off.at(126));          // settled exactly, not nearly
+   EXPECT_EQ(on.at(136), off.at(136));        // the lasting change is there at once
+   EXPECT_LT(on.at(130), 60);
+-  std::filesystem::remove_all(folder);
++}
++
++// Slower flicker: each step may be small, but they add up between two turns.
++TEST(FlashGuardTest, OptInGpuSlowerFlickerIsHeldAndFadesAreNot) {
++  if (!std::getenv("PS1_RUN_VULKAN_INTEGRATION"))
++    GTEST_SKIP();
++  for (unsigned each : {10u, 8u, 6u, 4u, 3u}) { // 3 to 10 flashes a second
++    const auto on = shownThroughFlashGuard(true, 170, [&](unsigned frame) { return (frame / each) % 2 ? 0xf0 : 8; });
++    ASSERT_GT(on.size(), 100u);
++    int low = 255, high = 0;
++    for (const auto &[frame, level] : on)
++      if (frame >= 75 && frame < 165) { low = std::min(low, level); high = std::max(high, level); }
++    EXPECT_LE(high - low, 24) << each << " pictures light, as many dark"; // of 232
++  }
++  // Out to black and in again within a second, then a door: 3 turns, no flicker.
++  const auto fade = [](unsigned frame) {
++    if (frame >= 110) return frame < 125 ? 8 : 200;
++    return frame < 30 || frame > 90 ? 200 : int(std::abs(int(frame) - 60)) * 200 / 30;
++  };
++  const auto off = shownThroughFlashGuard(false, 160, fade), on = shownThroughFlashGuard(true, 160, fade);
++  ASSERT_GT(off.size(), 100u);
++  for (const auto &[frame, level] : off)
++    // The start itself is a cut, from black: softened for its first pictures.
++    if (frame >= 10 && frame < 110 && on.contains(frame)) EXPECT_EQ(on.at(frame), level) << "picture " << frame;
++  for (unsigned frame = 2; frame < 10; ++frame)
++    if (on.contains(frame)) RecordProperty("picture" + std::to_string(frame), on.at(frame));
++  int compared = 0;
++  for (const auto &[frame, level] : off) compared += frame >= 10 && frame < 110 && on.contains(frame);
++  EXPECT_GT(compared, 80);
++  EXPECT_EQ(on.at(157), off.at(157));
+ }
+ 
+ TEST(MgsScreenEffectsTest, OptInGpuFadeEndpointsAndEnvelopeUseTrueColor) {
+--- a/scripts/package_alpha.py
++++ b/scripts/package_alpha.py
+@@ -55,6 +55,19 @@
+     return result
+ 
+ 
++def forget_home(path):
++    """Blank this account's home folder in a program: compilers write source paths into it."""
++    home=str(Path.home()).encode()+b'/'
++    data=path.read_bytes()
++    if home in data:path.write_bytes(data.replace(home,b'/'+b'-'*(len(home)-2)+b'/'))
++
++
++def names_account(data,home=None):
++    home=Path(home or Path.home())
++    name=home.name.encode()
++    return str(home).encode() in data or any(a+name+b in data for a in (b'/',b'\\') for b in (b'/',b'\\'))
++
++
+ def audit(folder):
+     """Reject extra files, symlinks or content changes after manifest creation."""
+     if any(p.is_symlink() for p in folder.rglob('*')):
+@@ -67,6 +80,7 @@
+         p=folder/name
+         if p.is_symlink() or p.suffix.lower() in PRIVATE_SUFFIXES or digest(p)!=sha:
+             raise ValueError('Package audit failed: '+name)
++        if names_account(p.read_bytes()):raise ValueError('The name of this account stands in '+name)
+     return data
+ 
+ 
+@@ -95,6 +109,7 @@
+     subprocess.run(['strip','--strip-debug',str(folder/'bin/mgs-runtime')],check=True)
+     copy(build_dir/'ps1Runtime/mgsFrontend','bin/mgs-frontend')
+     subprocess.run(['strip','--strip-debug',str(folder/'bin/mgs-frontend')],check=True)
++    for name in ('mgs-runtime','mgs-frontend'):forget_home(folder/'bin'/name)
+     copy('engine/third_party/SDL_GameControllerDB/gamecontrollerdb.txt','bin/gamecontrollerdb.txt')
+     shaders=build_dir/'ps1Runtime/shaders'
+     shader_files=sorted(shaders.glob('*.spv'))
+--- a/scripts/package_windows.py
++++ b/scripts/package_windows.py
+@@ -10,7 +10,7 @@
+ import tarfile
+ import zipfile
+ from mgs_alpha import ROOT, atomic_json, digest
+-from package_alpha import SCRIPTS, LICENSES, audit, source_files, command
++from package_alpha import SCRIPTS, LICENSES, audit, forget_home, source_files, command
+ 
+ 
+ def build(output, build_dir, sdk):
+@@ -52,7 +52,8 @@
+                          ('MGSRecomp.exe', 'MGSRecomp.exe')]:
+         path = copy(build_dir/'ps1Runtime'/source, dest)
+         subprocess.run([str(llvm/'bin/llvm-strip'), '--strip-debug', str(path)], check=True)
+-    copy(sdk/'target/bin/SDL2.dll', 'bin/SDL2.dll')
++        forget_home(path)
++    forget_home(copy(sdk/'target/bin/SDL2.dll', 'bin/SDL2.dll'))
+     shutil.copytree(sdk/'python', folder/'python')
+     for pth in (folder/'python').glob('*._pth'):
+         pth.write_text(pth.read_text()+'\n../scripts\n', encoding='utf-8')
+--- a/scripts/tests/test_mgs_alpha.py
++++ b/scripts/tests/test_mgs_alpha.py
+@@ -281,6 +281,16 @@
+         self.assertEqual(sorted(new.values()),sorted(alpha.BINDINGS.values()))
+         value=deepcopy(alpha.DEFAULTS);value['bindings']=new;alpha.validate_settings(value)
+ 
++    def test_packed_programs_do_not_name_the_account_that_built_them(self):
++        home=str(Path.home());folder=self.base/'named';folder.mkdir();program=folder/'program'
++        program.write_bytes(b'\0'+home.encode()+b'/src/a.cpp\0');size=program.stat().st_size
++        alpha.atomic_json(folder/'package-manifest.json',dict(files=dict(program=alpha.digest(program))))
++        with self.assertRaisesRegex(ValueError,'account'):package_alpha.audit(folder)
++        package_alpha.forget_home(program)
++        self.assertEqual(program.stat().st_size,size);self.assertIn(b'/src/a.cpp',program.read_bytes())
++        alpha.atomic_json(folder/'package-manifest.json',dict(files=dict(program=alpha.digest(program))))
++        package_alpha.audit(folder)
++
+     def test_package_audit_rejects_directory_symlinks(self):
+         folder=self.base/'package';folder.mkdir()
+         alpha.atomic_json(folder/'package-manifest.json',dict(files={}))

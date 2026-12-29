@@ -20,7 +20,7 @@ F5 / F9 save and load a quick state. Buttons and keys can be changed under **Set
 
 **Settings** (launcher and pause menu): up/down moves, left/right changes, A opens, B goes back. What is changed is kept without saving.
 Under **Accessibility** is **Reduced flashing**, off unless you switch it on: fast flashes of the whole picture become softer. It lowers the
-risk for people who are sensitive to flashing light, it cannot rule it out.
+risk for people who are sensitive to flashing light, it cannot rule it out. While the whole picture flickers fast, it nearly stands still for that moment.
 
 **Save through the Codec (140.96), as in the original.** Quick states can stop loading in a later build.
 
@@ -61,6 +61,7 @@ If the AppImage does not start, the Windows ZIP can be tried through Proton in t
   hanging above the wooden crates? The puddles by the lift and by the forklift: do they mirror the lamp and the lift's front? The forklift close up: is its frame calm enough?
 - [ ] New on 2026-12-28, later still (candidate 31, **only `rooms.mgshd` is new**): the dock under water as Snake arrives: do the lamps in the pool's walls shine? And from the landing in play: do they glow under the water, and does the water look
   right to you without Twin Snakes' reflections?
+- [ ] New on 2026-12-29, later (candidate 35, **only the AppImage is new**; allow running as a program again): the menus in the colours of the title screen: can they be read well on the Deck? Reduced flashing on: does anything look wrong in ordinary play (fades, doors, menus, cuts)?
 - [ ] New on 2026-12-29 (candidate 34, **only the AppImage is new**; allow running as a program again): the new menus in the launcher and in the pause (right stick click): can everything be read on the Deck's screen, does the stick move through them well? Settings - Controls - Change the buttons:
   give one action another button and play. Reduced flashing on: does an explosion look calmer, does anything look wrong? Put the Deck to sleep in the middle of the game and wake it: do picture and sound go on?
 - [ ] New on 2026-12-28, later (candidate 30, **only the AppImage is new**; allow running as a program again): the heliport, the helicopter with the guard in the blue coat before it: is the hull clear now, with the wind only on the ground?

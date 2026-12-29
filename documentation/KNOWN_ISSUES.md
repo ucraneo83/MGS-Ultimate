@@ -1,5 +1,7 @@
 # KNOWN ISSUES
 
+- **Reduced flashing lowers a risk, it does not rule it out.** It knows the brightness of the whole picture only: a small part that flashes is not found. The first two or three flashes of a flicker still come through. Cuts between light and dark pictures stay. While a fast flicker lasts the
+  picture nearly stands still, on purpose. Measured with made-up flicker and in films of the game, not judged by anyone who is sensitive to light.
 - **Not tested on a Deck: sleep and wake in the middle of the game**, and the speed since candidate 33.
 - **The Steam Deck program needs glibc 2.38**, because it is linked against Steam Runtime 4. Earlier candidates, built the same way, start on the owner's Deck; an older Linux may refuse it.
 
