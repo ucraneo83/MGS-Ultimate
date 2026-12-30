@@ -8,6 +8,10 @@ The Twin Snakes from **your own discs** and fit them to the original game.
 and notes. You need your own lawfully obtained copies of both games. This is a work in progress: a play-through from start to end has not been
 done yet, see `documentation/KNOWN_ISSUES.md`. It is not connected with or approved by Konami, Nintendo or Silicon Knights.
 
+## AI disclosure
+
+What this project adds was written with Claude, an AI model from Anthropic, under the maintainer's supervision.
+
 ## Status — Phase 0 (research & validation), 2026‑12‑23
 
 Environment and the seven candidate projects have been **independently verified** (see
