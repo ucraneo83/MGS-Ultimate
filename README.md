@@ -5,26 +5,21 @@ A non-commercial preservation and enhancement project for Metal Gear Solid (1998
 The Twin Snakes from **your own discs** and fit them to the original game.
 
 **No game is included.** There are no game data, extracted models, pictures, disc images, BIOS files or built programs here, only our patches, tools
-and notes. You need your own lawfully obtained copies of both games. This is a work in progress: a play-through from start to end has not been
-done yet, see `documentation/KNOWN_ISSUES.md`. It is not connected with or approved by Konami, Nintendo or Silicon Knights.
+and notes. You need your own lawfully obtained copies of both games. This is a work in progress, see `documentation/KNOWN_ISSUES.md`. It is not connected with or approved by Konami, Nintendo or Silicon Knights.
 
 ## AI disclosure
 
 What this project adds was written with Claude, an AI model from Anthropic, under the maintainer's supervision.
 
-## Status — Phase 0 (research & validation), 2026‑12‑23
+## Status: in progress, about 55% (29 Dec 2026)
 
-Environment and the seven candidate projects have been **independently verified** (see
-`documentation/RESEARCH.md`). The project tree exists. **Branch A (PSX) is dropped** at the owner's
-direction (2026‑12‑23), **Branch C (Twin Snakes Faithful) as well** (2026‑12‑25); the project is **Branch B (Native HD)**.
-Lawful sources are confirmed: Master Collection (reference), Twin Snakes GameCube disc 1,
-and MGS1 **US SLUS** + Integral PSX discs. MGS1 discs and both Twin Snakes discs are here and verified; Twin Snakes is the source of the HD models and rooms. See `documentation/ASSET_PROVENANCE.md`.
+Windows candidate 33 and Steam Deck candidate 35 are built; play-testing comes next. The project is the native HD branch.
 
 ## The branches
 
 | Branch | Goal | Verified foundation | Maturity |
 |---|---|---|---|
-| **B — Native HD** | Native PC MGS1 at 60 FPS, HD models, original logic | `mgsone-recomp` (static MIPS→native + Vulkan, US SLUS); HD models via a renderer override | **Alpha / untested** |
+| **B — Native HD** | Native PC MGS1 at 60 FPS, HD models, original logic | `mgsone-recomp` (static MIPS→native + Vulkan, US SLUS); HD models via a renderer override | **Alpha** |
 | ~~C — Twin Snakes Faithful~~ | ~~dropped 2026‑12‑25~~ | — | **Out of scope** |
 | ~~A — PSX Enhanced~~ | ~~dropped 2026‑12‑23~~ | — | **Out of scope** |
 

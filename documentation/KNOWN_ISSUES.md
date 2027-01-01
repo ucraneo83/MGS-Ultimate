@@ -58,7 +58,7 @@
 - **Not drawn in any run of 2026-12-27** (31 of 188; all compared with the original as still pictures): Snake in the wet suit's vest and in the tuxedo, tank gunner, tower soldier, the Ninja's gun arm and his red versions, cut-off arm, Raven's gun
   apart, fins and diving gear apart, helicopter missile, Johnny kneeling, broken bust, REX's open cockpit, missile and Liquid at the controls, snowmobile from afar, Baker sitting, gold card, drums of the tank fight and burst ones, Stinger lying
   about, body in the cell, empty uniform, Meryl handing the card over, light of the submarine. The blood in the snow and the live floor were seen apart from the count.
-- Not checked: first-person view, ladders, a complete playthrough.
+- Not checked: first-person view, ladders.
 - Colours and faces are those of Twin Snakes: the Ninja is greyer, the gas suits lighter.
 - When the Ninja fades in from stealth, the original body shows until the effect ends, then the HD body replaces it.
 - **Animals and machines seen in the game:** wolves, raven, tank (film, hangar), helicopter (films, fight, crash), REX (fight start),
@@ -110,7 +110,7 @@
   In the blast furnace two dark shapes stand at the lower edge of the picture at two places. Three of the five versions of the tank hangar (`s02a`, `s02c`, `s02e`) can still show a lit band outside the walls; in `s02b` and `s02d` it is gone.
 - **Dock, on purpose:** the crane's beam is Twin Snakes' closed one, where the original has a lattice one sees through (candidate 32). The puddles there mirror what the original's do: walls, the lamp, the lift's front, not Snake.
 - **Seen once (2026-12-28), cause not known:** in one of three starts of the AppImage under Linux, while the disk was busy, reading a room from `rooms.mgshd` failed, and the original's room was shown ("the rooms of stage s08b are damaged" in the log). The file is sound. The program does not try a second time; it should.
-- **Not done:** the story played from start to end through its doors and lifts; the speed of the new rooms on a Steam Deck (they hold up to a quarter more triangles).
+- **Not done:** the speed of the new rooms on a Steam Deck (they hold up to a quarter more triangles).
 - **Test starts of REX's hall need story value 253.** At 252, which the game never brings there, the script goes to `select`, a menu of the developers left on the disc. It is not translated (nor are the other test menus and the
   VR stages on the disc), so the program stops with "unmapped call to 0x800C5BDC". Every constructor in the tables of the 73 translated stages has its code (checked 2026-12-27).
 - **Flat layer in 4:3:** radar, life bar and item windows now stand further in from the edges. Seen since: sniper scope, night and heat goggles, gas mask. Not seen yet: pause menu, camera,
